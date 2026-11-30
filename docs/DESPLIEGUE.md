@@ -128,14 +128,89 @@ python manage.py check --deploy
 Tiene que salir limpio. Hay un test que lo corre, así que si algo se afloja se nota
 en CI.
 
+Con `ENTORNO=produccion`, `check --deploy` suma tres avisos propios (#188,
+`backend/apps/auditoria/checks.py`):
+
+| Aviso | Cuándo aparece | Cómo se resuelve |
+|---|---|---|
+| `plexo.W001` | El respaldo continuo no está prendido (`RESPALDO_CONTINUO` distinto de `1`): `/api/estado/` no vigila `wal_archivado`, `respaldo_base` ni `respaldo_archivos`. | Levantar con `docker-compose.respaldo.yml` (runbook §1.3). |
+| `plexo.W002` | `DJANGO_ALLOWED_HOSTS` sólo tiene hosts locales (`localhost`, `127.0.0.1`, `::1`, `backend`). | Poner el dominio real. |
+| `plexo.W003` | `CORS_ALLOWED_ORIGINS` está vacío o sólo tiene orígenes locales. | Poner el origen real del navegador. |
+
+Sólo corren con `--deploy`, nunca al arrancar: el entorno local
+`docker-compose.vacio.yml` usa `ENTORNO=produccion` sobre http a propósito y
+sigue arrancando. Por eso `check --deploy` tiene que correrse a mano en cada
+instalación real.
+
+Si el dueño elige otro mecanismo de respaldo fuera del dominio de falla (por
+ejemplo, el PITR de un proveedor administrado), el aviso se silencia con
+`DJANGO_CHECKS_SILENCIADOS=plexo.W001` (ids separados por coma). **Silenciar no
+arregla nada.** Hacelo sólo con la decisión registrada en el #188: quién decidió,
+qué mecanismo se usa y cómo se vigila.
+
 ### Lo que falta resolver antes de un despliegue real
 
-Esto no está construido y hay que decidirlo con el cliente:
+Hoy no existe un entorno de producción. La demo de Railway (`ENTORNO=demo`)
+tiene datos ficticios. Esta sección junta lo verificado en el código y lo que
+espera una decisión del dueño. Seguimiento en el #188 y en el #172.
 
-- **Dónde se hospeda.** Es el bloqueo declarado del proyecto.
-- **Herramienta de monitoreo** que consulte `/api/estado/` y a quién alerta.
-- **Política de alertas, guardias técnicas y escalamiento.**
-- **Indicadores de disponibilidad** exigidos por contrato o jurisdicción.
+#### Estado verificado en el código (30/11/2026)
+
+Se verificó leyendo `main`. No se verificó ninguna infraestructura en vivo.
+
+- **Producción incompleta no arranca (AUD-026): hecho.** Con
+  `ENTORNO=produccion`, el backend se niega a arrancar si `DJANGO_DEBUG` está
+  prendido, si no hay PostgreSQL o si hay algún `SEED_*` prendido
+  (`backend/config/settings.py:582`). También se niega con la clave de
+  desarrollo (`settings.py:56`) y con RENAPER simulado (`settings.py:495`).
+- **Respaldo continuo (AUD-017): hecho, apagado.**
+  - `docker-compose.respaldo.yml` agrega WAL-G y restic, cifrados en el cliente.
+  - La base no arranca si la configuración está a medias
+    (`docker/postgres/iniciar-db.sh:14-25`). Ese contrato tiene test desde este
+    cambio: `apps/auditoria/test_iniciar_db_188.py`.
+  - `/api/estado/` vigila `wal_archivado`, `respaldo_base` y
+    `respaldo_archivos` sólo con `RESPALDO_CONTINUO=1`
+    (`backend/apps/auditoria/latidos.py:91-108,232`).
+  - Falta todo lo que depende del destino: bucket, claves y ensayo en una VM
+    nueva.
+- **TLS y ruta FHIR (AUD-024): no hecho, depende de la topología.**
+  - `frontend/nginx.conf:21,31` **reemplaza** `X-Forwarded-Proto` con el
+    esquema que ve nginx. Detrás de un terminador TLS externo que le habla http,
+    Django ve http y redirige sin fin.
+  - `/fhir/` existe en Django (`backend/config/urls.py:185`), pero nginx no lo
+    proxea: cae en la SPA (`nginx.conf:9`).
+  - El cambio correcto depende de quién termina el TLS y de si se expone FHIR
+    (diseño §6.4, puntos 1 y 10). Por eso no se tocó.
+- **Retención (AUD-032): mecanismo hecho, plazos sin validar.**
+  - `purgar_datos` funciona en seco por defecto y protege la historia clínica
+    y los accesos (`backend/apps/auditoria/retencion.py:88-115`).
+  - Ningún compose lo programa.
+  - La retención de las copias (`WALG_CONSERVAR_BASES=3`, `RESTIC_CONSERVAR=14d`)
+    es la sugerida por el diseño, sin validación legal.
+- **Despliegue operable (AUD-036): no hecho.** Hay un solo stack Compose
+  (`docker-compose.yml`). Sólo `repartos` y `geografia` tienen
+  `restart: unless-stopped` (`docker-compose.yml:103,184`). No hay SLO ni
+  guardia definidos. Las tareas periódicas y sus latidos los trabaja el #30.
+
+#### Decisiones pendientes del dueño
+
+Las recomendaciones son del agente y **no son decisiones humanas**. Ninguna
+autoriza gastos, contrataciones ni despliegues.
+
+| # | Decisión | Opciones | Recomendación del agente | Qué destraba |
+|---|---|---|---|---|
+| D1 | Hospedaje | VM + Docker Compose (diseño del agente) o Kubernetes (#127), y en qué proveedor y región | VM + Compose: es lo que ya está construido y ensayado, y lo puede operar un equipo de 1 a 4 personas. | Todo lo demás: TLS, respaldo, alertas, ensayo de restauración. |
+| D2 | Residencia de los datos (Ley 25.326, art. 12) | Base, archivos y copias en el país, o afuera con el marco que corresponda | Ninguna: requiere un responsable jurídico competente. El agente no da asesoramiento legal. | D1, D3 y el bucket de adjuntos (#171: hoy está en Tigris, fuera de Argentina). |
+| D3 | Destino de las copias (AUD-017) | Otro proveedor u otra región con el respaldo de este repo, o el PITR nativo del proveedor (no sale del dominio de falla) | Otro proveedor con `docker-compose.respaldo.yml`. El PITR nativo sólo como complemento; si se elige solo, registrar la decisión y silenciar `plexo.W001`. | Activar el respaldo continuo y hacer el ensayo de restauración. |
+| D4 | Custodia de claves | Quién guarda `.env`, `WALG_LIBSODIUM_KEY`, `RESTIC_PASSWORD` y las credenciales de los buckets, dónde, y quién es la segunda custodia | Dos personas, gestor de secretos fuera de la VM y copia offline sellada. **Sin las claves, las copias no sirven.** | D3. |
+| D5 | RPO/RTO | 15 min / 1 h (aceptado) o revisarlos | Confirmar 15 min / 1 h y medirlos en el ensayo, contando VM, build, DNS y TLS. | Criterio de aceptación del ensayo. |
+| D6 | Retención (AUD-032) | Plazos de las copias y de `purgar_datos`, validados contra las obligaciones legales | Mantener los sugeridos (3 completas semanales, ≥14 días de PITR, `14d` de archivos) hasta la validación legal. Correr la retención con una credencial que no viva en la VM. | Programar `purgar_datos` y la poda de copias. |
+| D7 | Canal de alertas y guardias | Herramienta que consulte `/api/estado/`, a quién avisa y cómo escala | Un monitor externo con un usuario de solo lectura, que avise ante cualquier `atrasado`, con una guardia nombrada. | Alerta de archivado atrasado y de disco; verificar las tareas del #30. |
+| D8 | Indicadores de disponibilidad | Los que exija el contrato o la jurisdicción | Ninguna sin el contrato. | AUD-036. |
+| D9 | Dominio, DNS y HSTS | Dominio definitivo, TTL, fecha para el HSTS de un año | Primer despliegue con `DJANGO_HSTS_SECONDS` bajo; subirlo cuando el dominio esté confirmado. | `plexo.W002`, `plexo.W003` y TLS. |
+| D10 | Terminación TLS y FHIR (AUD-024) | TLS en el nginx propio o en un balanceador externo; FHIR expuesto o no | TLS en el nginx propio con `SALUD_PROXIES_DE_CONFIANZA=1` (diseño §6.4). FHIR sólo si hay una contraparte acordada (#188, §6). | El cambio de `frontend/nginx.conf`. |
+| D11 | Detalles del respaldo continuo (runbook §8) | `gcompat` o WAL-G compilado; base que no arranca con configuración a medias o que arranca sin archivar; con el disco lleno, detener la base o descartar WAL | Lo implementado: `gcompat`, no arrancar y detener la base. | Activar D3 sin sorpresas. |
+| D12 | Acceso operativo | SSH y restricción de `/admin/` por IP | Sólo SSH con clave y `/admin/` limitado a IPs de operación. | Exponer el sistema. |
 
 ## 3. Primer arranque
 
