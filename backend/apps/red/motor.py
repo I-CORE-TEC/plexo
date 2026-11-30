@@ -9,7 +9,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.casos import motor as motor_casos
+from apps.casos import contrato as contrato_casos
 from apps.casos.models import Caso
 from .models import Red, Traslado
 
@@ -172,7 +172,7 @@ def solicitar(caso: Caso, destino, motivo, detalle="", area_destino=None, autor=
     caso.esperando = True
     caso.estado = Caso.Estado.EN_ESPERA
     caso.save(update_fields=["esperando", "estado", "actualizado"])
-    motor_casos._registrar(
+    contrato_casos.registrar_evento(
         caso, f"Traslado solicitado a {destino}",
         detalle=t.get_motivo_display(), autor=autor, nodo=caso.nodo_actual,
     )
@@ -242,8 +242,8 @@ def aceptar(t: Traslado, autor=None, area_destino=None) -> Traslado:
         raise ErrorTraslado("El área no pertenece a este establecimiento.")
 
     try:
-        ver = motor_casos.version_receptora_para_area(area, institucion=t.destino)
-    except motor_casos.ErrorMotor as exc:
+        ver = contrato_casos.version_receptora_para_area(area, institucion=t.destino)
+    except contrato_casos.ErrorMotor as exc:
         raise ErrorTraslado(str(exc)) from exc
 
     # El paciente se resuelve del lado del destino ANTES de crear el caso: el
@@ -255,11 +255,11 @@ def aceptar(t: Traslado, autor=None, area_destino=None) -> Traslado:
         institucion=t.destino, version=ver, ciudadano=paciente, area_actual=area,
         prioridad=Caso.Prioridad.URGENTE if t.urgente else t.caso_origen.prioridad,
     )
-    motor_casos._registrar(
+    contrato_casos.registrar_evento(
         caso, f"Recibido por traslado desde {t.origen}",
         detalle=t.detalle[:200] or t.get_motivo_display(), autor=autor,
     )
-    motor_casos.iniciar(caso, autor=autor)
+    contrato_casos.iniciar(caso, autor=autor)
 
     t.caso_destino = caso
     t.ciudadano_destino = paciente
@@ -270,7 +270,7 @@ def aceptar(t: Traslado, autor=None, area_destino=None) -> Traslado:
     t.save(update_fields=["caso_destino", "ciudadano_destino", "area_destino", "estado",
                           "resuelto_por", "resuelto_at"])
 
-    motor_casos._registrar(
+    contrato_casos.registrar_evento(
         t.caso_origen, f"Traslado aceptado por {t.destino}",
         detalle=area.nombre, autor=autor, nodo=t.caso_origen.nodo_actual,
     )
@@ -364,7 +364,7 @@ def no_llego(t: Traslado, motivo: str, autor=None) -> Traslado:
     if t.caso_destino_id and t.caso_destino.estado not in (
         Caso.Estado.CERRADO, Caso.Estado.CANCELADO
     ):
-        motor_casos.cancelar_caso(
+        contrato_casos.cancelar_caso(
             t.caso_destino, autor=autor, motivo=f"Traslado no concretado: {motivo}"[:200]
         )
 
@@ -384,7 +384,7 @@ def marcar_en_camino(t: Traslado, movil="", autor=None) -> Traslado:
     t.salida_at = timezone.now()
     t.movil = movil[:80]
     t.save(update_fields=["estado", "salida_at", "movil"])
-    motor_casos._registrar(
+    contrato_casos.registrar_evento(
         t.caso_origen, "Paciente en camino", detalle=movil or t.destino.nombre,
         autor=autor, nodo=t.caso_origen.nodo_actual,
     )
@@ -409,8 +409,6 @@ def marcar_recibido(t: Traslado, autor=None) -> Traslado:
     responsabilidad de quien lo mandó, y un caso cerrado desaparece de su
     bandeja.
     """
-    from apps.instituciones.models import EstadiaCama
-
     t = _bloquear(t)
     if t.estado not in (Traslado.Estado.ACEPTADO, Traslado.Estado.EN_CAMINO):
         raise ErrorTraslado("El traslado no está en curso.")
@@ -428,14 +426,14 @@ def marcar_recibido(t: Traslado, autor=None) -> Traslado:
     # lleno de lo que está, se marca SATURADO y la red le deja de mandar
     # pacientes. Cada traslado que sale bien empeoraba, en silencio, la
     # información con la que se decide a dónde va la próxima ambulancia.
-    motor_casos._liberar_camas_del_caso(caso, EstadiaCama.Egreso.DERIVACION, autor=autor)
+    contrato_casos.liberar_camas_por_derivacion(caso, autor=autor)
     # Y sale de las colas: un paciente que ya está internado en otro hospital no
     # puede seguir esperando a que lo llamen de un box de éste.
     caso.en_filas.filter(atendido=False).update(atendido=True)
     caso.esperando = False
     caso.estado = Caso.Estado.DERIVADO
     caso.save(update_fields=["esperando", "estado", "actualizado"])
-    motor_casos._registrar(
+    contrato_casos.registrar_evento(
         caso, f"Paciente recibido en {t.destino}",
         detalle=f"traslado #{t.pk}", autor=autor, nodo=caso.nodo_actual,
     )
@@ -449,7 +447,7 @@ def _destrabar_origen(t: Traslado, titulo, detalle, autor):
     if caso.estado == Caso.Estado.EN_ESPERA:
         caso.estado = Caso.Estado.EN_EVALUACION
     caso.save(update_fields=["esperando", "estado", "actualizado"])
-    motor_casos._registrar(caso, titulo, detalle=detalle[:200], autor=autor, nodo=caso.nodo_actual)
+    contrato_casos.registrar_evento(caso, titulo, detalle=detalle[:200], autor=autor, nodo=caso.nodo_actual)
 
 
 def _avisar_origen(t: Traslado, titulo, detalle):

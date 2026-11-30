@@ -58,7 +58,7 @@ Coordinar derivaciones entre establecimientos de una red sanitaria estatal. El m
 
 ## Integraciones
 
-- Casos: caso origen y caso destino.
+- Casos: caso origen y caso destino. Red habla con Casos solo a traves de `backend/apps/casos/contrato.py` (`iniciar`, `cancelar_caso`, `version_receptora_para_area`, `registrar_evento`, `liberar_camas_por_derivacion`), dentro de la misma transaccion y sin llamar funciones privadas de `casos.motor`. Cada operacion documenta precondiciones y efectos sobre Caso, eventos, filas y camas.
 - Estructura: instituciones, areas y camas.
 - Internacion: disponibilidad de camas.
 - Tablero: saturacion de red.

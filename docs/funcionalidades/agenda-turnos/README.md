@@ -51,7 +51,7 @@ Gestionar turnos programados para profesionales o recursos, evitando conflictos 
 ## Integraciones
 
 - Ciudadanos e historia clinica.
-- Flujos/casos al registrar llegada.
+- Flujos/casos al registrar llegada: el caso se abre con `iniciar` de `backend/apps/casos/contrato.py`, dentro de la misma transaccion del turno.
 - Estructura organizativa por area.
 
 ## Puntos a validar

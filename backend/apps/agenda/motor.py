@@ -14,7 +14,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
 
-from apps.casos import motor as motor_casos
+from apps.casos import contrato as contrato_casos
 from apps.casos.models import Caso
 
 from .models import Agenda, Bloqueo, Disponibilidad, Turno
@@ -561,7 +561,7 @@ def registrar_llegada(turno: Turno, autor=None) -> Turno:
             # profesional, el caso ya nace con dueño.
             asignado_a=turno.agenda.profesional,
         )
-        motor_casos.iniciar(caso, autor=autor)
+        contrato_casos.iniciar(caso, autor=autor)
         turno.caso = caso
         campos.append("caso")
 
