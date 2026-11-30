@@ -83,6 +83,20 @@ quedar en su valor de ejemplo:
 - [ ] **`SALUD_INTEGRACIONES_PERMITIDAS`** sólo con los hosts efectivamente
       autorizados. Viene vacía a propósito: la función está apagada hasta que
       infraestructura habilite cada host.
+- [ ] **Envíos POST de integraciones (#172 AUD-006).** Los POST salen después del
+      commit del caso con un `Idempotency-Key` y los reintenta un worker: dejar
+      corriendo `python manage.py procesar_integraciones` como proceso aparte
+      (`--una-pasada` para un cron, `--max-trabajos N`, por defecto 100). Para
+      conciliar: `--estado` (conteos JSON por estado, sin payloads) y `--reintentar <id>`
+      (devuelve una entrega `fallido` a `pendiente` con la misma clave). Variables
+      (por defecto): `SALUD_INTEGRACIONES_ENTREGA_INMEDIATA` (`true`),
+      `SALUD_INTEGRACIONES_ENTREGA_MAX_INTENTOS` (8),
+      `SALUD_INTEGRACIONES_ENTREGA_LEASE_SEGUNDOS` (120),
+      `SALUD_INTEGRACIONES_ENTREGA_BACKOFF_INICIAL_SEGUNDOS` (30),
+      `SALUD_INTEGRACIONES_ENTREGA_BACKOFF_MAXIMO_SEGUNDOS` (3600),
+      `SALUD_INTEGRACIONES_ENTREGA_ESPERA_SEGUNDOS` (5),
+      `SALUD_INTEGRACIONES_ENTREGA_VIGENCIA_SEGUNDOS` (86400). El destino debe
+      deduplicar por `Idempotency-Key`.
 - [ ] **Portal del paciente.** `EMAIL_HOST` y sus credenciales, `DEFAULT_FROM_EMAIL`
       y `PORTAL_URL_BASE` con el dominio real; sin correo nadie puede confirmar su
       cuenta ni recuperar la contraseña. `RENAPER_MODO` en `real` (con `simulado`

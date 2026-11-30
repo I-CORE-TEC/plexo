@@ -6,6 +6,8 @@ Avanza nodo a nodo; cada formulario completado se guarda como `ValorCampo`;
 cada paso queda asentado en `EventoCaso` (trazabilidad); los nodos de espera
 encolan el caso como `ItemFila`.
 """
+import uuid
+
 from django.db import models
 
 
@@ -247,6 +249,56 @@ class Notificacion(models.Model):
 
     def __str__(self):
         return f"{self.titulo} → {self.usuario_id}"
+
+
+class EntregaIntegracion(models.Model):
+    """
+    Intención durable de un envío (POST) a un sistema externo (#172 AUD-006, #31).
+
+    Se crea en la MISMA transacción que el avance del caso y sale recién después
+    del commit: si el avance se deshace, no queda nada que enviar; si el envío
+    falla o la respuesta se pierde, el reintento viaja con la misma
+    `clave_idempotencia` (cabecera `Idempotency-Key`) para que el destino no
+    duplique la orden. Nunca guarda la respuesta del destino.
+    """
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente de envío"
+        ENVIADO = "enviado", "Enviado, sin confirmar"
+        CONFIRMADO = "confirmado", "Confirmado por el destino"
+        FALLIDO = "fallido", "Fallido"
+
+    caso = models.ForeignKey(Caso, on_delete=models.CASCADE, related_name="entregas_integracion")
+    nodo = models.ForeignKey(
+        "flujos.Nodo", on_delete=models.SET_NULL, null=True, blank=True, related_name="entregas_integracion",
+    )
+    titulo = models.CharField("título", max_length=200, blank=True)
+    clave_idempotencia = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    url = models.TextField()
+    metodo = models.CharField(max_length=10)
+    cuerpo = models.JSONField(null=True, blank=True)
+    estado = models.CharField(max_length=12, choices=Estado.choices, default=Estado.PENDIENTE)
+    creado = models.DateTimeField(auto_now_add=True)
+    vence = models.DateTimeField()
+    disponible_en = models.DateTimeField()
+    reserva = models.UUIDField(null=True, blank=True)
+    reservado_hasta = models.DateTimeField(null=True, blank=True)
+    intentos = models.PositiveIntegerField(default=0)
+    codigo_http = models.PositiveSmallIntegerField(null=True, blank=True)
+    resultado = models.CharField(max_length=40, blank=True)
+    terminado_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "entrega de integración"
+        verbose_name_plural = "entregas de integración"
+        ordering = ["id"]
+        indexes = [
+            models.Index(fields=["estado", "disponible_en"], name="casos_entrega_lista_idx"),
+            models.Index(fields=["estado", "reservado_hasta"], name="casos_entrega_lease_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.metodo} {self.titulo} · caso #{self.caso_id} · {self.estado}"
 
 
 # Nombre estable para el esquema OpenAPI: hay tres modelos con un campo

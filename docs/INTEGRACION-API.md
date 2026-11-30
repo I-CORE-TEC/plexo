@@ -228,6 +228,36 @@ del paciente.
 - Hay un tope de espera (6 s por defecto). El motor llama en línea, así que un
   servicio lento colgaría el avance del caso.
 
+### Envío (POST): «enviar y seguir»
+
+Un nodo de integración con método **POST** nunca hace esperar al caso (Refs #172
+AUD-006, #31). Los GET siguen siendo sincrónicos.
+
+- La intención de envío se guarda **dentro de la transacción** del caso (modelo
+  `EntregaIntegracion`) y se despacha **después del commit**. Un envío inmediato
+  (`SALUD_INTEGRACIONES_ENTREGA_INMEDIATA`, por defecto `true`) corre una vez; el
+  resto lo hace el worker `procesar_integraciones`.
+- Cada entrega lleva una `clave_idempotencia` (UUID) que se envía en el header
+  **`Idempotency-Key`** y es **idéntica en todos los reintentos**. **El destino debe
+  deduplicar por esa clave**: es parte del contrato con el proveedor.
+- Estados: `pendiente` (esperando envío), `enviado` (pedido emitido, resultado aún
+  sin confirmar o ambiguo; se reintenta con la misma clave), `confirmado` (el destino
+  respondió 2xx) y `fallido` (rechazo permanente 4xx/3xx, destino deshabilitado,
+  intentos agotados o plazo vencido).
+- Son **transitorios** (reintento con backoff exponencial): sin respuesta, timeout o
+  error de red, 5xx, 408, 409, 425 y 429. Son **permanentes**: el resto de los 4xx y
+  los 3xx (las redirecciones nunca se siguen).
+- La traza del caso (`EventoCaso`) registra «envío programado» y luego «Integración
+  confirmada: <título>» o «Integración fallida: <título>» con un código; **nunca el
+  cuerpo de la respuesta**.
+- El POST no guarda la respuesta ni detiene el caso: la publicación rechaza
+  `guardar_en` y `obligatorio` en un nodo POST («Envío con respuesta o detención»).
+- El ensayo del diseñador sigue sin salir a la red y no crea entregas.
+- **Conciliación**: `python manage.py procesar_integraciones --estado` muestra
+  conteos por estado (JSON, sin payloads). Si una respuesta se perdió y la entrega
+  quedó `fallido`, `--reintentar <id>` la vuelve a `pendiente` con un plazo nuevo y la
+  **misma clave**, así el destino deduplica.
+
 ## 10. Antes de pedir una integración
 
 Cosas que no existen y conviene no asumir:
