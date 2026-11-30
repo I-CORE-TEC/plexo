@@ -196,6 +196,7 @@ class CongelacionLegacyAuditoria172Tests(TransactionTestCase):
     def test_backfill_directo_indirecto_y_respuestas_no_altera_definiciones(self):
         institucion = Institucion.objects.create(nombre="Legacy sintético")
         executor = MigrationExecutor(connection)
+        hojas = executor.loader.graph.leaf_nodes()  # restaurar el estado final real, no sólo 0004
         executor.migrate([self.anterior])
         FormularioAnterior = executor.loader.project_state([self.anterior]).apps.get_model("formularios", "Formulario")
         CampoAnterior = executor.loader.project_state([self.anterior]).apps.get_model("formularios", "Campo")
@@ -235,7 +236,7 @@ class CongelacionLegacyAuditoria172Tests(TransactionTestCase):
                                    SimpleNamespace(connection=connection))
             self.assertEqual(list(Formulario.objects.order_by("pk").values_list("pk", "congelado_at")), marcas)
         finally:
-            MigrationExecutor(connection).migrate([self.nueva])
+            MigrationExecutor(connection).migrate(hojas)
 
     def test_parser_historico_conserva_semantica_de_ids_del_motor(self):
         from .integridad import _campos_condicion, _entero
