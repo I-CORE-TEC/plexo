@@ -118,6 +118,75 @@ de Django no funciona**. La aplicación no lo necesita porque usa JWT.
 - [ ] `DATABASE_SSL=true` salvo que la base esté en la misma red privada.
 - [ ] Respaldos con destino **fuera del host de la base**. El volumen `respaldos`
       del compose vive al lado: sirve para verificar, no como copia de resguardo.
+- [ ] El presupuesto de conexiones de abajo entra en `max_connections` de la base.
+
+### Conexiones y límites de tiempo
+
+Cada proceso Django conserva **una** conexión abierta entre pedidos
+(`CONN_MAX_AGE`) y la descarta sola si murió (`CONN_HEALTH_CHECKS`). Los workers
+de gunicorn son *sync*: un pedido por vez, una conexión cada uno. Por eso la
+cantidad de conexiones la fija la cantidad de procesos, **no la de usuarios**.
+
+| Variable | Dónde | Por defecto | Qué hace |
+|---|---|---|---|
+| `GUNICORN_WORKERS` | `backend` | 3 | Workers web por réplica = conexiones web por réplica |
+| `GUNICORN_TIMEOUT` | `backend` | 30 s | gunicorn mata al worker que pasa ese tiempo en un pedido |
+| `DB_CONN_MAX_AGE` | todos | 600 s | Vida de la conexión persistente; 0 abre y cierra una por pedido |
+| `DB_STATEMENT_TIMEOUT_MS` | todos | apagado | PostgreSQL corta una sentencia más larga |
+| `DB_LOCK_TIMEOUT_MS` | todos | apagado | PostgreSQL corta la espera de un lock |
+| `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` | todos | apagado | PostgreSQL cierra una sesión con una transacción abierta y quieta |
+| `WEB_DB_STATEMENT_TIMEOUT_MS` | `backend` | = `GUNICORN_TIMEOUT` | Lo mismo, sólo para los workers web |
+| `WEB_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` | `backend` | = `GUNICORN_TIMEOUT` | Lo mismo, sólo para los workers web |
+
+Los límites de tiempo van en milisegundos y 0 los apaga. Los define
+[`backend/config/conexiones.py`](../backend/config/conexiones.py) y los ajusta
+para la web [`backend/gunicorn.conf.py`](../backend/gunicorn.conf.py).
+
+**Por qué la web sí tiene límite y lo demás no.** Un worker que pasa
+`GUNICORN_TIMEOUT` muere y el usuario ya perdió la respuesta, pero su consulta
+sigue corriendo en la base, con sus locks, hasta terminar. Con el límite igual al
+timeout, la base corta en el mismo momento. No es un valor nuevo: es el que el
+sistema ya tenía. Los procesos de fondo y `migrate` quedan sin límite a propósito:
+
+- `respaldar` deja su conexión **quieta dentro de una transacción** mientras
+  `pg_dump` vuelca con ese snapshot. Un `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS` en el
+  servicio `respaldos` menor que lo que tarda el volcado **rompe el respaldo**.
+- Una migración de datos puede tardar más que cualquier pedido web. Ojo: un
+  `DB_*` puesto en el servicio `backend` también alcanza al `migrate` que el
+  entrypoint corre al arrancar. Para cambiar sólo la web, usar `WEB_DB_*`.
+
+`DB_LOCK_TIMEOUT_MS` no tiene valor por defecto en ningún lado: cortar una espera
+de lock aborta la acción del usuario, y cuánto se tolera depende del objetivo de
+servicio, que todavía no está definido.
+
+#### Presupuesto
+
+Lo que tiene que entrar en `max_connections` de PostgreSQL (100 por defecto):
+
+```
+conexiones = réplicas_backend × GUNICORN_WORKERS
+           + réplicas_repartos × 2      # ORM + la sesión LISTEN, que no se comparte
+           + tiempos + costos + geografia   # 1 cada uno: un comando por vez
+           + 3                          # respaldos: Django + pg_dump + psql de la verificación
+           + réplicas que arrancan a la vez × 1   # migrate del entrypoint, transitorio
+           + reserva de administración  # psql, shell, monitoreo: al menos 3
+           ≤ max_connections − superuser_reserved_connections (3 por defecto)
+```
+
+Con el `docker-compose.yml` actual (una réplica de cada cosa, 3 workers): 3 + 2 +
+3 + 3 + 1 + 3 = **15**. Sobra margen; el límite aparece al escalar réplicas o
+workers, o con un Postgres administrado chico (algunos planes dan 20–25
+conexiones). Contar los servicios de fondo del compose vigente: el #266
+reorganiza los procesos periódicos y cambia ese sumando.
+
+**Pooler (PgBouncer y similares):** sólo si el presupuesto no entra. En modo
+*transaction* rompe `repartos`, que necesita su propia sesión para `LISTEN`; esa
+conexión tiene que ir directa a la base.
+
+Pendiente, y no se decide acá: el tamaño real (workers, réplicas, valores de los
+límites, autovacuum) necesita volumen y objetivos de servicio acordados con el
+responsable (#188). Medirlo es `pg_stat_activity` y `pg_locks` en el entorno
+autorizado, no una prueba de carga contra datos reales.
 
 ### Comprobación
 
