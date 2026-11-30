@@ -9,9 +9,11 @@ name: backend
 on:
   pull_request:
     paths: ["backend/**", ".github/workflows/backend.yml"]
+  # Sin filtro de rutas en main: cada commit de main deja su evidencia (#172,
+  # AUD-031), también los que sólo tocan el frontend o la documentación.
   push:
     branches: [main]
-    paths: ["backend/**", ".github/workflows/backend.yml"]
+  workflow_dispatch:
 
 jobs:
   test:
@@ -65,23 +67,57 @@ jobs:
 
       - run: pip install -r requirements-ci.txt
 
+      - name: Carpeta de evidencia
+        run: mkdir -p "$RUNNER_TEMP/evidencia"
+
       # Una migración sin generar rompe en el despliegue, no acá: que falle acá.
       - name: Migraciones al día
-        run: python manage.py makemigrations --check --dry-run
+        id: migraciones
+        shell: bash
+        run: python manage.py makemigrations --check --dry-run 2>&1 | tee "$RUNNER_TEMP/evidencia/migraciones.log"
+
+      # La compuerta de producción de docs/DESPLIEGUE.md, con una configuración
+      # de producción ficticia: ningún valor de acá es real ni sirve para
+      # desplegar. Falla con cualquier aviso. plexo.W001 (respaldo continuo,
+      # #188) se silencia a propósito por la vía documentada: CI no tiene
+      # respaldo que vigilar. Un aviso nuevo se silencia acá sólo con motivo.
+      - name: Checklist de despliegue
+        id: deploy
+        shell: bash
+        env:
+          ENTORNO: produccion
+          DJANGO_DEBUG: "false"
+          DJANGO_SECRET_KEY: ci-solo-evidencia-N7qL2xV9pR4tYw8mZ1cB6hJ3kD5fS0gA7eU2iO9lP4nQ8rT1vX6y
+          DJANGO_ALLOWED_HOSTS: plexo.example.org
+          CORS_ALLOWED_ORIGINS: https://plexo.example.org
+          DJANGO_SSL_REDIRECT: "true"
+          DJANGO_HSTS_SECONDS: "31536000"
+          DJANGO_CHECKS_SILENCIADOS: plexo.W001
+        run: python manage.py check --deploy --fail-level WARNING 2>&1 | tee "$RUNNER_TEMP/evidencia/check-deploy.log"
+
+      # El contrato que consumen las integraciones, guardado con su hash para
+      # poder comparar dos commits sin regenerarlo.
+      - name: Esquema OpenAPI
+        id: esquema
+        run: python manage.py spectacular --fail-on-warn --file "$RUNNER_TEMP/evidencia/openapi.yaml"
 
       # Como el build de producción: el Admin resuelve assets desde el manifest.
       - name: Preparar estáticos
         run: python manage.py collectstatic --noinput
 
       - name: Suite completa
+        id: suite
+        shell: bash
         # The standard public-repository runner has 4 vCPUs. Django clones the
         # PostgreSQL test database for each worker; discovery stays unchanged.
-        run: python manage.py test --noinput --parallel 4 --verbosity 2 --timing
+        run: python manage.py test --noinput --parallel 4 --verbosity 2 --timing 2>&1 | tee "$RUNNER_TEMP/evidencia/suite.log"
 
       - name: Contraste de presentación y XLSX del padrón (#184)
+        id: padron
         run: python manage.py test apps.financiadores.issue184_exportacion_tests --noinput
 
       - name: Geografía aislada (#136)
+        id: geografia
         env:
           ISSUE136_PG_HOST: localhost
           ISSUE136_PG_PORT: "5432"
@@ -92,3 +128,92 @@ jobs:
           python -m unittest apps.geografia.issue136_test_puros -v
           python -m django test apps.geografia.issue136_test_integracion apps.geografia.issue136_test_concurrencia apps.geografia.issue136_test_http apps.geografia.issue136_test_ostel --settings=apps.geografia.issue136_settings_http --noinput
           python -m django test apps.geografia.issue136_test_runtime --settings=apps.geografia.issue136_settings_runtime --noinput
+
+      # Evidencia por SHA (#172, AUD-031): qué commit se probó, contra qué
+      # PostgreSQL y con qué resultado cada compuerta. Corre aunque algo falle:
+      # un rojo también es evidencia. Lo que no corre acá se lista explícito.
+      - name: Resumen de evidencia
+        if: always()
+        shell: bash
+        env:
+          SHA_PROBADO: ${{ github.sha }}
+          SHA_CABEZA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENTO: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          CORRIDA: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+          R_MIGRACIONES: ${{ steps.migraciones.outcome }}
+          R_DEPLOY: ${{ steps.deploy.outcome }}
+          R_ESQUEMA: ${{ steps.esquema.outcome }}
+          R_SUITE: ${{ steps.suite.outcome }}
+          R_PADRON: ${{ steps.padron.outcome }}
+          R_GEOGRAFIA: ${{ steps.geografia.outcome }}
+          # Debe ser igual a DJANGO_CHECKS_SILENCIADOS del paso «Checklist de
+          # despliegue». No va a nivel job: la suite no debe correr silenciada.
+          SILENCIADOS: plexo.W001
+        run: |
+          d="$RUNNER_TEMP/evidencia"
+          mkdir -p "$d"
+          pg=$(python -c "import os, psycopg; c = psycopg.connect(os.environ['DATABASE_URL']); print(c.execute('select version()').fetchone()[0])" 2>/dev/null || echo "no disponible")
+          esquema=$(sha256sum "$d/openapi.yaml" 2>/dev/null | cut -d' ' -f1 || true)
+          ran=$(grep -E '^Ran [0-9]+ tests?' "$d/suite.log" 2>/dev/null | tail -1 || true)
+          final=$(grep -E '^(OK|FAILED)' "$d/suite.log" 2>/dev/null | tail -1 || true)
+          python - "$d/evidencia.json" "$pg" "$esquema" "$ran" "$final" <<'PY'
+          import json, os, sys
+          ruta, pg, esquema, ran, final = sys.argv[1:6]
+          e = os.environ
+          with open(ruta, "w", encoding="utf-8") as f:
+              json.dump({
+                  "sha_probado": e["SHA_PROBADO"], "sha_cabeza": e["SHA_CABEZA"],
+                  "evento": e["EVENTO"], "ref": e["REF"], "corrida": e["CORRIDA"],
+                  "postgresql": pg, "python": sys.version.split()[0],
+                  "resultados": {
+                      "migraciones_al_dia": e["R_MIGRACIONES"], "check_deploy": e["R_DEPLOY"],
+                      "esquema_openapi": e["R_ESQUEMA"], "suite_completa": e["R_SUITE"],
+                      "padron_184": e["R_PADRON"], "geografia_136": e["R_GEOGRAFIA"],
+                  },
+                  "suite": {"ran": ran, "final": final},
+                  "esquema_openapi_sha256": esquema or None,
+                  "check_deploy_silenciados": [c.strip() for c in e["SILENCIADOS"].split(",") if c.strip()],
+                  "no_corre_aca": [
+                      "Playwright con stack completo y datos sembrados (playwright.config.js, Guardia)",
+                      "e2e-portal.yml corre en SQLite, no en PostgreSQL",
+                  ],
+              }, f, ensure_ascii=False, indent=2)
+          PY
+          {
+            echo "## Evidencia del backend"
+            echo
+            echo "| Dato | Valor |"
+            echo "|---|---|"
+            echo "| SHA probado | \`$SHA_PROBADO\` |"
+            echo "| SHA de la rama | \`$SHA_CABEZA\` |"
+            echo "| Evento | $EVENTO ($REF) |"
+            echo "| PostgreSQL | $pg |"
+            echo "| Suite | ${ran:-sin dato} ${final} |"
+            echo "| Esquema OpenAPI sha256 | \`${esquema:-no generado}\` |"
+            echo
+            echo "| Compuerta | Resultado |"
+            echo "|---|---|"
+            echo "| Migraciones al día | $R_MIGRACIONES |"
+            echo "| check --deploy (falla con avisos; silenciado: $SILENCIADOS) | $R_DEPLOY |"
+            echo "| Esquema OpenAPI sin avisos | $R_ESQUEMA |"
+            echo "| Suite completa en PostgreSQL | $R_SUITE |"
+            echo "| Padrón #184 | $R_PADRON |"
+            echo "| Geografía #136 | $R_GEOGRAFIA |"
+            echo
+            echo "\`skipped\`: no corrió porque falló una compuerta anterior."
+            echo
+            echo "No corre acá: Playwright con stack completo (\`playwright.config.js\`, Guardia); \`e2e-portal.yml\` usa SQLite."
+            echo "Detalle y logs: artefacto \`evidencia-backend-$SHA_PROBADO-$GITHUB_RUN_ATTEMPT\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          # Con el intento en el nombre: re-correr un job no choca con el
+          # artefacto del intento anterior ni lo pisa (un rojo también es evidencia).
+          name: evidencia-backend-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidencia/
+          if-no-files-found: warn
+          retention-days: 90
