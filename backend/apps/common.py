@@ -653,6 +653,9 @@ class ExportaCSV:
         from django.http import StreamingHttpResponse
         from django.utils import timezone
 
+        from apps.limites_acciones import exigir_cupo
+
+        exigir_cupo(request, "exportacion")
         qs = self.filter_queryset(self.get_queryset())
         columnas = self.get_columnas_csv(request)
         claves = [c for c, _ in columnas]

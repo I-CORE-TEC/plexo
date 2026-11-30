@@ -10,7 +10,7 @@ from apps.common import ROL_CAPACIDADES
 from apps.financiadores.administrativa import resumenes_administrativos
 from apps.registros.models import Ciudadano
 from . import recursos
-from .views import _aviso_ignorados, _enlaces, _error, _fhir, _ignorados, _paginacion, fuera_del_openapi
+from .views import _aviso_ignorados, _enlaces, _error, _fhir, _ignorados, _limitado, _paginacion, fuera_del_openapi
 
 
 def _pacientes(request):
@@ -39,6 +39,8 @@ def _auditar(request, ciudadano, cantidad):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def coverage_search(request):
+    if (limitado := _limitado(request)) is not None:
+        return limitado
     # Una referencia local identifica la ficha y su ámbito. No hay búsqueda por
     # DNI ni descarga transversal del padrón de una obra social.
     referencia = request.query_params.get("beneficiary", "")
