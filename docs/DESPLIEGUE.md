@@ -33,10 +33,51 @@ no se nota desde afuera**:
 | `costos` | Recupera hechos de atención pendientes de costear | Igual: se acumulan |
 | `respaldos` | Respaldo diario **con restauración verificada** | Deja de haber respaldos nuevos, en silencio |
 
-**Esa es la razón de `/api/estado/`**: devuelve el latido de los cuatro y un 503 si
-alguno se quedó callado. Es el endpoint que hay que monitorear. `/api/health/` es
+**Esa es la razón de `/api/estado/`**: devuelve el latido y los fallos de cada
+tarea periódica y un 503 si alguna se quedó callada o falló repetidamente. Es el endpoint que hay que monitorear. `/api/health/` es
 otra cosa: responde si la instancia puede atender y si llega a la base, va sin
 autenticación y por eso no cuenta nada del sistema.
+
+### Tareas periódicas: aislamiento, fallos y umbrales (#30)
+
+`tiempos`, `costos` y `respaldos` corren `python manage.py correr_periodicas
+TAREA... --intervalo S`. Cada tarea es **su propio proceso hijo**, con su
+cadencia y su tiempo máximo: una pasada colgada de `correr_tiempos` ya no
+posterga `recordar_turnos` ni `alertar_saturacion` (antes iban en serie en un
+`while true` con `|| true`, y un cuelgue frenaba todo sin señal). Nunca hay dos
+pasadas de la misma tarea a la vez dentro de un runner.
+
+| Tarea | Servicio | Cadencia | Corte | Atrasada si no termina bien en | Fallos seguidos para alertar |
+|---|---|---|---|---|---|
+| `correr_tiempos` | `tiempos` | `INTERVALO_TIEMPOS` (120 s) | 10 min | 15 min | 2 |
+| `revisar_boxes` | `tiempos` | `INTERVALO_TIEMPOS` | 5 min | 15 min | 2 |
+| `recordar_turnos` | `tiempos` | `INTERVALO_TIEMPOS` | 10 min | 60 min | 2 |
+| `alertar_saturacion` | `tiempos` | `INTERVALO_TIEMPOS` | 10 min | 60 min | 2 |
+| `procesar_costos` | `costos` | `INTERVALO_COSTOS` (120 s) | 15 min | 15 min | 2 |
+| `respaldar` | `respaldos` | `INTERVALO_RESPALDO` (24 h) | 4 h | 36 h | 1 |
+
+- **Éxito**: el comando deja su latido al terminar (como antes) y pone en cero
+  sus fallos seguidos.
+- **Fallo**: salida distinta de cero, corte por tiempo o un proceso que no pudo
+  arrancar quedan en `FalloPeriodico` con hora, detalle y contador. En
+  `/api/estado/` cada tarea informa `fallos_consecutivos` y
+  `ultimo_fallo_hace_segundos`; al llegar al umbral pasa a `"falló"`, entra en
+  `atrasados` y el endpoint da **503**. Un único fallo de una tarea de 2 min no
+  alerta (lo absorbe la pasada siguiente); un respaldo fallido sí, en el acto.
+- **Concurrencia**: `recordar_turnos` y `alertar_saturacion` toman un candado
+  consultivo de PostgreSQL; si otra pasada (otro runner o una corrida a mano)
+  lo tiene, salen sin avisar ni latir. `correr_tiempos` y `revisar_boxes` ya
+  toman cada fila con `skip_locked`.
+- **Prueba a mano**: `python manage.py correr_periodicas correr_tiempos
+  --intervalo 60 --una-vez` corre una pasada con las mismas reglas y sale con
+  error si falló.
+- **Railway (QA)**: hoy no despliega `tiempos`, `costos` ni `respaldos`
+  (`.railway/` solo declara la API, la web y el cron de geografía). Si se
+  agregan, el comando de arranque es el mismo `correr_periodicas`.
+
+**Pendiente de decisión humana**: quién recibe la alerta y por qué canal. El
+código expone la condición; falta configurar el monitor externo que consulte
+`/api/estado/` con un usuario de servicio (ver «Lo que falta resolver»).
 
 > **Sólo `backend` aplica migraciones.** Los demás arrancan con
 > `EJECUTAR_MIGRACIONES=0` y esperan a que esté sano. Cuatro contenedores de la
