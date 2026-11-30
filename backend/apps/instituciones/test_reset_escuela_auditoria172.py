@@ -1,6 +1,13 @@
 """Regresiones sintéticas de la contención de AUD-047."""
-from django.test import override_settings
-from rest_framework.test import APITestCase
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from time import monotonic
+from unittest import skipUnless
+from unittest.mock import patch
+
+from django.db import connection, connections
+from django.test import TransactionTestCase, override_settings
+from rest_framework.test import APIClient, APITestCase
 
 from apps.accounts.models import Membresia, Usuario
 from apps.auditoria.models import AccesoClinico
@@ -155,3 +162,67 @@ class ResetEscuelaAuditoria172Tests(APITestCase):
         respuesta = self.client.post(self.url)
         self.assertEqual(respuesta.status_code, 403, respuesta.data)
         self.assertTrue(Area.objects.filter(pk=self.area.pk).exists())
+
+
+@skipUnless(connection.vendor == "postgresql", "Requiere locks y pg_blocking_pids PostgreSQL")
+@override_settings(ENTORNO="demo")
+class ResetEscuelaConcurrenciaAuditoria172Tests(TransactionTestCase):
+    """Dos resets de la misma escuela se serializan sobre la fila de la institución."""
+
+    def setUp(self):
+        self.escuela = Institucion.objects.create(nombre="Hospital Escuela Salud")
+        Area.objects.create(institucion=self.escuela, nombre="Práctica")
+        self.admin = Usuario.objects.create_superuser("reset-concurrente@test.local", "x")
+        self.url = f"/api/instituciones/{self.escuela.pk}/reset-escuela/"
+
+    def test_segundo_reset_espera_el_lock_y_no_reporta_un_vaciado_fantasma(self):
+        retenido, liberar, segunda_iniciada = Event(), Event(), Event()
+        pids = {}
+        original = Institucion.delete
+
+        def pausar_con_locks(instancia, *args, **kwargs):
+            if not retenido.is_set():
+                retenido.set()
+                if not liberar.wait(10):
+                    raise AssertionError("Timeout del reset que mantiene locks reales")
+            return original(instancia, *args, **kwargs)
+
+        def operar(etiqueta, es_segunda=False):
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SET lock_timeout = '6s'")
+                    cursor.execute("SET statement_timeout = '9s'")
+                    cursor.execute("SELECT pg_backend_pid()")
+                    pids[etiqueta] = cursor.fetchone()[0]
+                if es_segunda:
+                    segunda_iniciada.set()
+                cliente = APIClient()
+                cliente.force_authenticate(self.admin)
+                return cliente.post(self.url).status_code
+            finally:
+                connections.close_all()
+
+        with patch.object(Institucion, "delete", pausar_con_locks):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                uno = pool.submit(operar, "primera")
+                try:
+                    self.assertTrue(retenido.wait(10), "El primer reset no llegó a borrar")
+                    dos = pool.submit(operar, "segunda", True)
+                    self.assertTrue(segunda_iniciada.wait(10))
+                    limite, bloqueo_real = monotonic() + 4, False
+                    while monotonic() < limite:
+                        with connection.cursor() as cursor:
+                            cursor.execute("SELECT pg_blocking_pids(%s)", [pids["segunda"]])
+                            bloqueo_real = pids["primera"] in cursor.fetchone()[0]
+                        if bloqueo_real:
+                            break
+                        # Poll acotado de estado PG, no coordinación por tiempo.
+                        Event().wait(0.02)
+                    self.assertTrue(bloqueo_real, "El segundo reset no esperó el lock del primero")
+                finally:
+                    liberar.set()
+                resultados = uno.result(timeout=15), dos.result(timeout=15)
+        # El segundo reset encuentra la escuela ya vaciada: no informa un 200
+        # con borrados que no hizo.
+        self.assertEqual(resultados, (200, 404))
+        self.assertFalse(Institucion.objects.filter(pk=self.escuela.pk).exists())
