@@ -50,6 +50,14 @@ alcanzan información sensible. Son dieciocho acciones:
 > mano. Las heredadas se identifican como **Por rol** y no se revocan desde las
 > casillas.
 
+> **Corregido el 01/12/2026 (#10).** `corregir_costos` heredado por rol no se
+> aplicaba en la puerta de entrada de **Corregir costo** y **Corregir snapshot**:
+> el administrador veía «Corregir costos · Por rol» pero recibía 403. Ahora la
+> herencia vale también ahí; el alcance por institución lo sigue validando el
+> servicio (un administrador de A no corrige hechos de B). Aprobar el ajuste sigue
+> exigiendo una concesión explícita a otra persona, y una concesión explícita de
+> corrección sin información sensible sigue sin alcanzar.
+
 Cualquier otra persona las recibe de a una. Una persona de contabilidad puede
 tenerlas sin convertirse en administradora ni obtener permisos clínicos; y poder
 ver un gasto no concede acceso al registro financiero completo.
@@ -349,6 +357,14 @@ Los valores actuales se destacan, los futuros se identifican y los históricos s
 atenúan sin ocultarse. Preparar un cambio recupera el importe anterior —incluido
 cero— y propone hoy como «Vigente desde». Una vigencia futura no invalida
 anticipadamente la actual.
+
+**Prestación inactiva (01/12/2026, #10).** Una prestación desactivada conserva sus
+componentes, valores y costos históricos, pero ya no admite nuevas configuraciones:
+la API rechaza con 400 un componente o un valor nuevo («La prestación está
+inactiva: no admite nuevos componentes ni valores.») y la pantalla muestra
+«Inactiva: sólo historial» en lugar de los botones de alta y cambio de valor.
+Reactivarla vuelve a habilitarlos. Verificado con pruebas de API
+(`apps.finanzas.test_tramo1_validacion`) y de interfaz (`frontend/e2e/finanzas-ui.spec.js`).
 
 ## Pagos y cobros
 
