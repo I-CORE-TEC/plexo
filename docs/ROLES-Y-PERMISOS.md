@@ -821,7 +821,7 @@ Regla del motor:
 
 - Si un nodo no declara grupos, el paso queda abierto a los usuarios con capacidad suficiente.
 - Si declara grupos, el usuario debe integrar al menos uno.
-- Tomar es solo para casos sin asignar. La toma bloquea la fila del caso, asi que dos tomas simultaneas dejan un unico asignado y un unico evento "Caso tomado"; quien pierde recibe 409 y la bandeja se relee. Repetir la propia toma responde 200 sin evento nuevo.
+- Tomar es solo para casos sin asignar. La toma bloquea la fila del caso, asi que dos tomas simultaneas dejan un unico asignado y un unico evento "Caso tomado"; quien pierde recibe 409 y la pantalla que ofrece "Tomar" (Bandejas, Mi trabajo, Puesto) se relee. Repetir la propia toma responde 200 sin evento nuevo.
 - Cambiar el asignado de un caso ya tomado es reasignar: solo el jefe del area, con la accion `asignar` (issue #32).
 
 Ejemplo funcional:
