@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
 import { api } from "@/api/client";
@@ -48,8 +49,14 @@ export default function Bandejas() {
   const nTodos = useLista("casos", { institucion: institucion?.id, grupo_estado: "activos", pageSize: 1 });
   const flujos = useLista("flujos", { institucion: institucion?.id, pageSize: 200 }, { enabled: !!institucion?.id });
 
+  const qc = useQueryClient();
   const tomar = useAccion((caso) => api.post(`/casos/${caso}/tomar/`), {
-    onError: (e) => toast.deError(e, "No se pudo tomar el caso."),
+    onError: (e) => {
+      toast.deError(e, "No se pudo tomar el caso.");
+      // 409: otra persona lo tomó antes. Se relee la bandeja para que la fila
+      // deje de ofrecer «Tomar» y muestre a quién quedó asignado.
+      if (e?.status === 409) qc.invalidateQueries({ queryKey: ["lista"] });
+    },
   });
 
   const columnas = [
