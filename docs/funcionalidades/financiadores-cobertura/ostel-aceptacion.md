@@ -543,6 +543,8 @@ Este tramo #185 no añade dependencias, persistencia, permisos ni frontend.
 
 ## Uso reproducible
 
+Actualizado 01/12/2026: contadores alineados con el generador vigente (40 columnas con CUILTIT, 31 escenarios, 36 lotes).
+
 Desde `backend`, ejecutar únicamente las pruebas propias:
 
 ```powershell
@@ -553,13 +555,13 @@ API local de fixtures en `apps.financiadores.ostel_synthetic`:
 
 - `COLUMNAS`: encabezado ordenado, idéntico al esquema solicitado.
 - `generar_escenarios()`: tupla de `Escenario(codigo, lotes)`.
-- Cada `Lote(nombre, filas)` contiene tuplas de 39 celdas en ese orden.
+- Cada `Lote(nombre, filas)` contiene tuplas de 40 celdas en ese orden.
 - `generar_xlsx(lote, hoja="Hoja1")`: bytes XLSX; admite también `afimotook`.
   No escribe en disco. Se puede usar `BytesIO` o un directorio temporal.
-- `exportar_temporales()`: escribe 64 XLSX y `manifiesto.json` en una carpeta temporal nueva y
+- `exportar_temporales()`: escribe 72 XLSX y `manifiesto.json` en una carpeta temporal nueva y
   devuelve su ruta. No sobrescribe archivos; no modifica el repositorio.
 
-El manifiesto enumera los 27 escenarios y sus 32 lotes en ambas hojas:
+El manifiesto enumera los 31 escenarios y sus 36 lotes en ambas hojas:
 ruta relativa, orden de lote dentro de cada escenario, hoja, SHA-256 de los
 bytes exportados, cantidad de filas físicas sin encabezado y coordenadas Excel
 de filas con datos. Es un inventario de **entradas esperadas**, no un informe
@@ -593,7 +595,7 @@ No publicar ese servidor ni apuntarlo a una carpeta con datos reales.
 
 Recorrido sugerido:
 
-1. Elegir `Hoja1` y abrir `base/entrada.xlsx`: ver 39 columnas y una persona
+1. Elegir `Hoja1` y abrir `base/entrada.xlsx`: ver 40 columnas y una persona
    marcada como ficticia.
 2. Abrir `numero_compartido/entrada.xlsx`: comparar ambas identidades.
 3. Abrir `filas_vacias/entrada.xlsx`: datos en filas 3 y 5, vacías 2, 4 y 6.
@@ -618,7 +620,7 @@ casos = {caso.codigo: caso for caso in generar_escenarios()}
 lote = casos["numero_compartido"].lotes[0]
 libro = load_workbook(BytesIO(generar_xlsx(lote, hoja="afimotook")))
 try:
-    assert libro.active.max_column == 39
+    assert libro.active.max_column == 40
 finally:
     libro.close()
 ```
@@ -656,7 +658,7 @@ los datos generados; no son resultados ya obtenidos de #180 ni del importador.
 
 | Escenario | Datos y expectativa técnica comprobable hoy | Decisión pendiente de OSTEL |
 |---|---|---|
-| `base` | Una fila, 39 columnas, CUIL de 11 dígitos con checksum correcto y documento coincidente | Obligatoriedad y homologación de todos los códigos |
+| `base` | Una fila, 40 columnas, CUIL de 11 dígitos con checksum correcto y documento coincidente | Obligatoriedad y homologación de todos los códigos |
 | `numero_compartido` | Filas 2–3: mismo NROAFI; APENOM, documento y CUIL distintos | Clave de identidad, alcance del número y tratamiento de coincidencias |
 | `referencia_presente` | Fila 3 referencia textualmente NROAFI de fila 2, terminado en AAA | Significado de NROREF y vínculo familiar |
 | `referencia_ausente` | Fila 2 tiene referencia no presente en el archivo | Búsqueda en padrón previo, revisión o rechazo; no inferir inexistencia global |
@@ -696,7 +698,7 @@ La revisión estática de calidad y especificación no encontró otros bloqueant
 
 | Criterio del tramo autorizado | Evidencia |
 |---|---|
-| 39 columnas en orden y catálogo completo | `test_esquema_exacto_y_cobertura` |
+| 40 columnas en orden y catálogo completo | `test_esquema_exacto_y_cobertura` |
 | Repetibilidad y aislamiento de cambios accidentales | `test_determinismo_e_inmutabilidad` |
 | Identidades marcadas y contactos no operativos | `test_identidades_marcadas_y_sin_contactos_operativos`; procedencia revisable en `_persona` |
 | Número compartido y referencias excepcionales | `test_numero_compartido_con_personas_distintas`, `test_referencias` |
