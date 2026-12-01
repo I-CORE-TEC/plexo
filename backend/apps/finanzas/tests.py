@@ -1689,11 +1689,12 @@ class AjusteCostoApiTests(APITestCase):
         self.assertTrue(AjusteCosto.objects.filter(imputacion=self.imputacion, importe="-10.00").exists())
 
     def test_correccion_sin_acceso_sensible_no_ajusta_un_costo_del_paciente(self):
+        # Rol sin herencia: el admin institucional ya incluye sensibles.
         restringido = Usuario.objects.create_user("sin-sensible@salud.local", "x")
         membresia = Membresia.objects.create(
             usuario=restringido,
             institucion=self.institucion,
-            rol=Membresia.Rol.ADMIN_INSTITUCION,
+            rol=Membresia.Rol.ADMINISTRATIVO,
         )
         ConcesionFinanciera.objects.create(
             membresia=membresia,

@@ -145,12 +145,18 @@ class PuedeGestionarValoresComponentes(BasePermission):
         )
 
 
+MENSAJE_PRESTACION_INACTIVA = "La prestación está inactiva: no admite nuevos componentes ni valores."
+
+
 class PuedeCorregirCosto(BasePermission):
     def has_permission(self, request, view):
         usuario = request.user
         return bool(
             usuario and usuario.is_authenticated and (
                 usuario.is_superuser
+                # El admin institucional hereda corregir costos (con sensibles);
+                # el alcance por institución lo valida el servicio.
+                or instituciones_admin_financiero(usuario, ConcesionFinanciera.Accion.CORREGIR_COSTOS).exists()
                 or concesiones_financieras_de(
                     usuario,
                     ConcesionFinanciera.Accion.CORREGIR_COSTOS,
@@ -516,9 +522,10 @@ class DefinicionComponenteViewSet(CatalogoCostosInstitucionalMixin, BaseModelVie
     ordering_fields = ("codigo", "nombre", "orden", "id")
 
     def perform_create(self, serializer):
-        self.verificar_institucion_configurable(
-            serializer.validated_data["prestacion"].institucion_id
-        )
+        prestacion = serializer.validated_data["prestacion"]
+        self.verificar_institucion_configurable(prestacion.institucion_id)
+        if not prestacion.activo:
+            raise ValidationError({"prestacion": MENSAJE_PRESTACION_INACTIVA})
         serializer.save()
 
     def perform_update(self, serializer):
@@ -832,6 +839,8 @@ class ValorComponenteViewSet(BaseModelViewSet):
             sensible=componente.sensible,
         ):
             raise PermissionDenied("No tenés autorización para registrar este valor.")
+        if not componente.prestacion.activo:
+            raise ValidationError({"componente": MENSAJE_PRESTACION_INACTIVA})
         serializer.save(registrado_por=self.request.user)
 
 

@@ -1483,6 +1483,22 @@ test("configuración completa prestación componente y valor desde pantallas", a
   expect(escrituras[2].body.vigente_desde).toBe("2026-09-14T13:00:00.000Z");
 });
 
+test("una prestación inactiva se muestra como historial y no ofrece nueva configuración", async ({ page }) => {
+  const { db } = await escenario(page);
+  db.prestaciones.push({ id: 5, institucion: 2, nodo: 44, codigo: "CONS", nombre: "Consulta histórica", activo: false });
+  db.componentes.push({ id: 9, prestacion: 5, codigo: "BASE", nombre: "Materiales", activo: true, sensible: false });
+  db.valores.push({ id: 11, componente: 9, importe: "1500.01", vigente_desde: "2026-09-01T10:00:00Z", vigente_hasta: null });
+  await page.goto("/finanzas?mes=2026-09&tab=costos");
+  await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
+  await page.getByLabel("Atención configurada").selectOption("5");
+  await expect(page.getByText("Inactiva: sólo historial", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Agregar componente", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Materiales/ }).click();
+  await expect(page.getByText("ARS 1.500,01", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Agregar intervalo de valor" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cambiar valor desde otra fecha" })).toHaveCount(0);
+});
+
 test("resumen y control mensual no desbordan el ancho móvil", async ({ page }) => {
   await escenario(page); await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/finanzas?mes=2026-09");
