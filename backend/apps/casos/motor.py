@@ -60,6 +60,10 @@ class ErrorMotor(Exception):
     """Error de negocio del motor (estado inválido, datos faltantes, etc.)."""
 
 
+class CasoYaAsignado(ErrorMotor):
+    """Otra persona ya tomó el caso: cambiarle el dueño es reasignar (supervisión)."""
+
+
 ORIGENES_DERIVADOS = {"derivado", "ambos"}
 
 
@@ -1038,6 +1042,44 @@ def _bloquear_caso(caso: Caso):
     orden tampoco aporta cuando se busca por id.
     """
     Caso.objects.order_by().select_for_update().filter(pk=caso.pk).first()
+
+
+@transaction.atomic
+def tomar_caso(caso: Caso, usuario) -> bool:
+    """Asigna el caso a `usuario` si está libre. Devuelve si hubo toma nueva.
+
+    Bloquea la fila del caso y relee `asignado_a` dentro de la transacción: dos
+    operadores que tocan «Tomar» a la vez quedan en fila y el segundo ve al
+    primero, en vez de pisarlo con un segundo evento «Caso tomado».
+
+    - Libre: lo asigna y registra el evento.
+    - Ya es de `usuario`: no hace nada (repetir la toma es idempotente).
+    - Es de otra persona: `CasoYaAsignado`. Cambiar de dueño es reasignar, y
+      eso es exclusivo del jefe del área (acción `asignar`).
+
+    Quién PUEDE tomar (grupos responsables) lo decide quien llama, con
+    `usuario_puede_tomar`, igual que en el resto de las acciones del paso.
+    """
+    asignado_id = (
+        Caso.objects.order_by().select_for_update()
+        .filter(pk=caso.pk).values_list("asignado_a_id", flat=True).first()
+    )
+    if asignado_id == usuario.id:
+        caso.asignado_a_id = asignado_id
+        return False
+    if asignado_id is not None:
+        from apps.accounts.models import Usuario
+
+        actual = Usuario.objects.filter(pk=asignado_id).first()
+        quien = f" a {actual.nombre_completo}" if actual else ""
+        raise CasoYaAsignado(
+            f"El caso ya está asignado{quien}. Solo el jefe del área puede reasignarlo."
+        )
+    caso.asignado_a = usuario
+    caso.save(update_fields=["asignado_a", "actualizado"])
+    _registrar(caso, "Caso tomado", f"Asignado a {usuario.nombre_completo}",
+               autor=usuario, nodo=caso.nodo_actual)
+    return True
 
 
 def _liberar_camas_del_caso(caso: Caso, motivo: str, autor=None, hasta=None) -> int:
