@@ -166,6 +166,17 @@ class AdminInstitucionalCorreccionCostosTests(APITestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertTrue(AjusteCosto.objects.filter(imputacion=self.imputacion).exists())
 
+    def test_admin_con_membresia_inactiva_no_corrige_costos(self):
+        usuario = Usuario.objects.create_user("admin-inactivo@salud.local", "x")
+        Membresia.objects.create(
+            usuario=usuario, institucion=self.institucion,
+            rol=Membresia.Rol.ADMIN_INSTITUCION, activo=False,
+        )
+        self.client.force_authenticate(usuario)
+        response = self._post_ajuste()
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(AjusteCosto.objects.filter(imputacion=self.imputacion).exists())
+
     def test_admin_institucional_sin_concesion_explicita_corrige_snapshot(self):
         evento = EventoCaso.objects.create(
             caso=self.hecho.caso, nodo=self.hecho.nodo, autor=self.autor, titulo="Sin catálogo",
