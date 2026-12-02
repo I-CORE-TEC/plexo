@@ -543,7 +543,7 @@ Este tramo #185 no añade dependencias, persistencia, permisos ni frontend.
 
 ## Uso reproducible
 
-Actualizado 01/12/2026: contadores alineados con el generador vigente (40 columnas con CUILTIT, 31 escenarios, 36 lotes).
+Actualizado 01/12/2026: contadores alineados con el generador vigente (40 columnas con CUILTIT, 32 escenarios, 37 lotes; 02/12/2026: se suma `reingreso_demo`).
 
 Desde `backend`, ejecutar únicamente las pruebas propias:
 
@@ -558,10 +558,10 @@ API local de fixtures en `apps.financiadores.ostel_synthetic`:
 - Cada `Lote(nombre, filas)` contiene tuplas de 40 celdas en ese orden.
 - `generar_xlsx(lote, hoja="Hoja1")`: bytes XLSX; admite también `afimotook`.
   No escribe en disco. Se puede usar `BytesIO` o un directorio temporal.
-- `exportar_temporales()`: escribe 72 XLSX y `manifiesto.json` en una carpeta temporal nueva y
+- `exportar_temporales()`: escribe 74 XLSX y `manifiesto.json` en una carpeta temporal nueva y
   devuelve su ruta. No sobrescribe archivos; no modifica el repositorio.
 
-El manifiesto enumera los 31 escenarios y sus 36 lotes en ambas hojas:
+El manifiesto enumera los 32 escenarios y sus 37 lotes en ambas hojas:
 ruta relativa, orden de lote dentro de cada escenario, hoja, SHA-256 de los
 bytes exportados, cantidad de filas físicas sin encabezado y coordenadas Excel
 de filas con datos. Es un inventario de **entradas esperadas**, no un informe
@@ -2214,3 +2214,59 @@ ambas, la pantalla mostró la clasificación respectiva y `Habilitada` por
 separado, sin escritura de cobertura al navegar.
 
 No se afirma aceptación humana, despliegue ni homologación OSTEL.
+
+## Reingreso válido en la demo y revisiones obsoletas — 02/12/2026
+
+Decisiones de producto de #185 (aceptación interna tras QA).
+
+### Reingreso válido en la demo
+
+`seed_ostel_demo` carga un afiliado ficticio más: documento `99019025`, número
+`OSTEL-REING-001`, plan `DEMO-BASE`, vigente desde el 01/01/2026 y finalizado el
+31/10/2026 (cierre del día, hora local). El padrón de la demo pasa de 24 a 25
+afiliados; los 24 anteriores no cambian y el nuevo no participa de casos ni de
+actividad clínica.
+
+El archivo que lo trae de vuelta es el escenario `reingreso_demo` del generador:
+una sola fila con el mismo documento, número, CUIL y nombre, `FECING` 15/11/2026
+(posterior a la baja y no futura), sin `FECBAJ` y con `ESTADO` distinto de `B`.
+Para obtenerlo, desde `backend`:
+
+```powershell
+$carpetaOstel = python -B -m apps.financiadores.ostel_synthetic
+```
+
+y tomar el XLSX de `reingreso_demo` listado en `manifiesto.json`.
+
+Recorrido en la UI, con el usuario `admin` de OSTEL:
+
+1. **Importar Excel**, formato **OSTEL**, subir el archivo y **Revisar archivo**.
+2. La fila aparece en el grupo **Reingreso**: "Reingresa el 15/11/2026 con su
+   plan anterior: Base · Ejemplo".
+3. Escribir el motivo del lote y **Aplicar reingresos (1)**.
+4. En el padrón, el afiliado figura vigente con el mismo plan y vigencia desde el
+   15/11/2026.
+
+La prueba `test_reingreso_valido_de_la_demo_se_previsualiza_y_se_aplica`
+(`apps.demo.test_ostel`) recorre este camino por la API real: siembra,
+previsualiza, aplica el grupo `reingreso` y comprueba que la afiliación vuelve a
+estar vigente. Limitación: el escenario depende de que la fecha de la demo sea
+posterior al 15/11/2026 (`FECING` no puede ser futura). La validación en
+navegador queda registrada por quien cierre el tramo.
+
+### Revisión obsoleta responde 409
+
+Cuando la revisión enviada ya no es la vigente, la API responde `409 Conflict`
+con `{"detail": "<mensaje>"}` en lugar de `400`. Los mensajes no cambiaron:
+
+- Corrección de fila del lote (`subsanar-ostel` y `subsanar-importacion`): "La
+  fila cambió o ya fue aplicada. Recargá el lote."
+- Autorizaciones (`resolver`, `reenviar`, `anular`): "La solicitud cambió.
+  Actualizá la pantalla antes de resolver." en `resolver`; los otros dos conservan
+  su texto actual.
+
+Un estado incorrecto con revisión vigente (por ejemplo, anular una solicitud ya
+resuelta) sigue siendo `400`. En la pantalla de corrección de filas, el error
+muestra el botón **Recargar lote**, que vuelve a leer el lote y cierra la
+edición; la pantalla de autorizaciones ya trataba el `409` como conflicto y
+ofrece actualizar la solicitud.
