@@ -151,6 +151,24 @@ class PuedeGestionarValoresComponentes(BasePermission):
 MENSAJE_PRESTACION_INACTIVA = "La prestación está inactiva: no admite nuevos componentes ni valores."
 
 
+class PuedeVerPendientesValor(BasePermission):
+    """Configurar componentes en alguna institución, explícito o heredado por el admin.
+
+    El alcance por institución lo valida la acción con `tiene_concesion_financiera`.
+    """
+
+    def has_permission(self, request, view):
+        usuario = request.user
+        accion = ConcesionFinanciera.Accion.CONFIGURAR_COMPONENTES
+        return bool(
+            usuario and usuario.is_authenticated and (
+                usuario.is_superuser
+                or instituciones_admin_financiero(usuario, accion).exists()
+                or concesiones_financieras_de(usuario, accion).filter(todas_las_areas=True).exists()
+            )
+        )
+
+
 class PuedeCorregirCosto(BasePermission):
     def has_permission(self, request, view):
         usuario = request.user
@@ -528,13 +546,12 @@ class DefinicionComponenteViewSet(CatalogoCostosInstitucionalMixin, BaseModelVie
         parameters=[OpenApiParameter("institucion", int, required=True)],
         responses=PendienteValorComponenteSerializer(many=True),
     )
-    @action(detail=False, methods=["get"], url_path="pendientes-valor", permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=["get"], url_path="pendientes-valor", permission_classes=[IsAuthenticated, PuedeVerPendientesValor])
     def pendientes_valor(self, request):
         """Componentes con atenciones abiertas por falta de valor vigente.
 
-        La herencia del admin institucional se resuelve con
-        `tiene_concesion_financiera`; el permiso de la vista (sólo concesiones
-        explícitas) la excluiría.
+        `PuedeVerPendientesValor` incluye la herencia del admin institucional;
+        el alcance por institución lo valida `verificar_institucion_configurable`.
         """
         try:
             institucion_id = int(request.query_params.get("institucion", ""))
