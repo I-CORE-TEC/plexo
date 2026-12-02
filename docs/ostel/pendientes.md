@@ -8,7 +8,7 @@
 
 **Estados:** :material-circle:{ style="color: #dc2626" } Abierto · :material-circle:{ style="color: #f59e0b" } Respuesta parcial · :material-circle:{ style="color: #16a34a" } Cerrado (con email de confirmación)
 
-**Última actualización:** 26/11/2026
+**Última actualización:** 02/12/2026
 
 ---
 
@@ -30,9 +30,9 @@
 | ID | Qué se necesita | Para qué | Responsable OSTEL | Primer pedido | Escalado | Estado |
 |---|---|---|---|---|---|:-:|
 | P-07 | Tabla de motivos de baja (columna MOTIVO), priorizando los códigos 38, 73, 02, 89, 09, 20, 12, 06 y 80 | Interpretar y migrar las bajas | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
-| P-08 | Valores de tipo de documento (columna TIPODOC) | Migración del padrón | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
-| P-09 | Significado de las columnas NROREF, NIV, TABVAL, FACTURA, CARNET, NROBENE, NROPENS, CODEST y CODZON | Diccionario de datos completo | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
-| P-10 | Confirmar el vínculo del grupo familiar: NROREF o exportación con CUILTIT | Armar el grupo familiar | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
+| P-08 | Valores de tipo de documento (columna TIPODOC). Decisión interna en nombre de OSTEL del 02/12/2026 (#223): 1=DNI, 2=LE, 3=LC, 4=CI, 5=PAS; ver `docs/funcionalidades/financiadores-cobertura/ostel-aceptacion.md` (sección Tramo 2) en el repositorio. Sigue abierto hasta la confirmación oficial | Migración del padrón | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
+| P-09 | Significado de las columnas NROREF, NIV, TABVAL, FACTURA, CARNET, NROBENE, NROPENS, CODEST y CODZON. Decisión interna en nombre de OSTEL del 02/12/2026 (#223): NROREF corrobora a CUILTIT contra NUMERO del titular; ver `docs/funcionalidades/financiadores-cobertura/ostel-aceptacion.md` (sección Tramo 2) en el repositorio. Sigue abierto hasta la confirmación oficial | Diccionario de datos completo | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
+| P-10 | Confirmar el vínculo del grupo familiar: NROREF o exportación con CUILTIT. Decisión interna en nombre de OSTEL del 02/12/2026 (#223): CUILTIT identifica al titular, NROREF corrobora y una discrepancia va a revisión humana; ver `docs/funcionalidades/financiadores-cobertura/ostel-aceptacion.md` (sección Tramo 2) en el repositorio. Sigue abierto hasta la confirmación oficial | Armar el grupo familiar | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
 | P-11 | Fuente oficial del padrón y de las bajas, y si cada archivo es foto o movimientos del período | Evitar doble conteo | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
 | P-12 | Exportación de afiliados en trámite (Futuros Afiliados) | Migrar el estado "en trámite" | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
 | P-13 | Aclarar diferencias entre lo informado y los archivos: categoría A/P, significado de COD_PLAN y fechas de alta y baja fuera de la regla de inicio y fin de mes. Respondido el 06/11/2026: se admiten bajas fuera de fin de mes. Siguen pendientes la categoría A/P y COD_PLAN | Validar reglas antes de migrar | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
