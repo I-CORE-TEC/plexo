@@ -38,6 +38,7 @@ class FaltanteCosto(TypedDict):
     motivo_display: str
     componente: int | None
     componente_codigo: str | None
+    componente_nombre: str | None
 
 
 class AlcanceCosto(TypedDict):
@@ -57,6 +58,7 @@ class DetalleAjusteCosto(TypedDict):
 
 
 class DetalleImputacionCosto(TypedDict):
+    id: int
     componente: int
     componente_codigo: str
     componente_nombre: str
@@ -183,7 +185,7 @@ class ValorComponenteSerializer(serializers.ModelSerializer):
         model = ValorComponente
         fields = [
             "id", "componente", "importe", "moneda", "vigente_desde", "vigente_hasta", "fuente",
-            "registrado_por", "registrado", "reemplaza", "motivo_correccion",
+            "registrado_por", "registrado", "reemplaza", "motivo_correccion", "motivo_importe_cero",
         ]
         read_only_fields = ["id", "registrado_por", "registrado"]
 
@@ -196,12 +198,25 @@ class ValorComponenteSerializer(serializers.ModelSerializer):
             fuente=attrs.get("fuente", ""),
             reemplaza=attrs.get("reemplaza"),
             motivo_correccion=attrs.get("motivo_correccion", ""),
+            motivo_importe_cero=attrs.get("motivo_importe_cero", ""),
         )
         try:
             candidato.full_clean()
         except DjangoValidationError as error:
             raise serializers.ValidationError(error.message_dict) from error
         return attrs
+
+
+class PendienteValorComponenteSerializer(serializers.Serializer):
+    """Componente con atenciones sin costear por falta de valor vigente."""
+
+    componente = serializers.IntegerField()
+    componente_codigo = serializers.CharField()
+    componente_nombre = serializers.CharField()
+    prestacion = serializers.IntegerField()
+    prestacion_nombre = serializers.CharField()
+    sensible = serializers.BooleanField()
+    atenciones = serializers.IntegerField()
 
 
 class AjusteCostoSerializer(serializers.ModelSerializer):
@@ -428,6 +443,7 @@ class HechoAtencionCosteableSerializer(serializers.ModelSerializer):
                 "motivo_display": pendiente.get_motivo_display(),
                 "componente": pendiente.componente_id,
                 "componente_codigo": pendiente.componente.codigo if pendiente.componente_id else None,
+                "componente_nombre": pendiente.componente.nombre if pendiente.componente_id else None,
             }
             for pendiente in self._pendientes(obj)
         ]
@@ -437,6 +453,7 @@ class HechoAtencionCosteableSerializer(serializers.ModelSerializer):
                 "motivo_display": "Fuentes de costo aún no integradas",
                 "componente": None,
                 "componente_codigo": None,
+                "componente_nombre": None,
             }
         )
         return faltantes
@@ -456,6 +473,7 @@ class HechoAtencionCosteableSerializer(serializers.ModelSerializer):
         )
         return [
             {
+                "id": imputacion.id,
                 "componente": imputacion.componente_id,
                 "componente_codigo": imputacion.componente.codigo,
                 "componente_nombre": imputacion.componente.nombre,

@@ -412,7 +412,7 @@ test("ajustes pendientes se distinguen en resumen, control y evolución sin camb
 async function escenario(page, { permisos = acciones, pendientes = false, concesiones = [], clinico = false } = {}) {
   const peticiones = [];
   const escrituras = [];
-  const db = { prestaciones: [], componentes: [], valores: [], concesiones: [...concesiones], pendientes, reporte: structuredClone(reporte), evolucion: { conceptos: [], concepto: null, meses: [], moneda: "ARS" }, costos: structuredClone(resumenCostos), dinero: structuredClone(resumenDinero) };
+  const db = { prestaciones: [], componentes: [], valores: [], pendientesValor: [], faltantes: [{ motivo: "otras_fuentes", motivo_display: "Otras fuentes aún no integradas" }], concesiones: [...concesiones], pendientes, reporte: structuredClone(reporte), evolucion: { conceptos: [], concepto: null, meses: [], moneda: "ARS" }, costos: structuredClone(resumenCostos), dinero: structuredClone(resumenDinero) };
   await page.addInitScript((institucion) => { sessionStorage.setItem("salud.access", "credencial-ficticia-solo-mock"); localStorage.setItem("salud.institucion", JSON.stringify(institucion)); }, inst);
   await page.route("**/api/**", async (route) => {
     const req = route.request(); const url = new URL(req.url()); const path = url.pathname.replace(/^\/api/, "");
@@ -425,6 +425,8 @@ async function escenario(page, { permisos = acciones, pendientes = false, conces
       if (coleccion) { data = { id: db[coleccion].length + 1, ...body }; db[coleccion].push(data); }
       else if (path === "/concesiones-financieras/editar-membresia/") { db.concesiones = body.concesiones.map((c, n) => ({ ...c, membresia: 8, id: 20 + n })); data = { membresia: 8, activo: true, concesiones: db.concesiones, heredadas: [], otras_membresias: [], version_esperada: "b".repeat(64) }; }
       else if (path === "/expectativas-gasto/") data = { id: 2, ...body };
+      else if (path === "/ajustes-costo/") data = { id: 90, estado: "pendiente_aprobacion", ...body };
+      else if (path === "/hechos-costo/17/corregir-snapshot/") data = { id: 17 };
       else return route.fulfill({ status: 400, json: { detail: "Escritura no prevista bloqueada por la prueba" } });
       return route.fulfill({ status: 201, json: data });
     }
@@ -448,8 +450,9 @@ async function escenario(page, { permisos = acciones, pendientes = false, conces
     if (path === "/prestaciones-costo/atenciones-disponibles/") data = [{ id: 44, titulo: "Consulta médica", flujo_nombre: "Ingreso Escuela", version_numero: 1, area: 3, area_nombre: area.nombre }];
     if (path === "/prestaciones-costo/") data = lista(db.prestaciones);
     if (path === "/componentes-costo/") data = lista(db.componentes);
+    if (path === "/componentes-costo/pendientes-valor/") data = db.pendientesValor;
     if (path === "/valores-componentes/") data = lista(db.valores);
-    if (path === "/hechos-costo/") data = lista([{ id: 17, institucion: 2, area: 3, caso: 21, ocurrida_en: "2026-09-14T10:00:00Z", actualizado_en: "2026-09-14T10:00:01Z", total_conocido: "10000.00", total_compartido_conocido: "3333.34", total_directo_es_completo: true, total_es_completo: false, reparto_actualizando: db.pendientes, imputaciones: [{ componente: 1, componente_nombre: "Materiales", importe: "10000.00", ajustes: [] }], repartos_compartidos: [{ reparto: 1, gasto: 1, concepto: "Electricidad", periodo_economico: "2026-09-01", version: 1, importe: "3333.34" }], faltantes: [{ motivo: "otras_fuentes", motivo_display: "Otras fuentes aún no integradas" }], limite: "Componentes directos configurados y atribuciones visibles; no equivale a costo total del paciente." }]);
+    if (path === "/hechos-costo/") data = lista([{ id: 17, institucion: 2, area: 3, caso: 21, ocurrida_en: "2026-09-14T10:00:00Z", actualizado_en: "2026-09-14T10:00:01Z", total_conocido: "10000.00", total_compartido_conocido: "3333.34", total_directo_es_completo: true, total_es_completo: false, reparto_actualizando: db.pendientes, imputaciones: [{ id: 31, componente: 1, componente_nombre: "Materiales", importe: "10000.00", ajustes: [] }], repartos_compartidos: [{ reparto: 1, gasto: 1, concepto: "Electricidad", periodo_economico: "2026-09-01", version: 1, importe: "3333.34" }], faltantes: db.faltantes, limite: "Componentes directos configurados y atribuciones visibles; no equivale a costo total del paciente." }]);
     if (path === "/hechos-costo/" && db.ocultarHechos) data = lista([]);
     return route.fulfill({ status: 200, json: data });
   });
@@ -1665,4 +1668,220 @@ test("desglose mantiene filas compactas y filtros visibles en escritorio y móvi
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => region.evaluate((e) => e.scrollLeft)).toBeGreaterThan(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+});
+
+// ---- Issue #10: valor cero con motivo, pendientes de configuración y ajustes desde el detalle ----
+const pendienteValor = { componente: 1, componente_codigo: "CMP-1C0F", componente_nombre: "Materiales", prestacion: 4, prestacion_nombre: "Consulta médica", sensible: false, atenciones: 3 };
+const consultaMedica = { id: 4, institucion: 2, nodo: 44, codigo: "CONS", nombre: "Consulta médica", activo: true };
+const materiales = { id: 1, prestacion: 4, codigo: "CMP-1C0F", nombre: "Materiales", activo: true, sensible: false };
+async function abrirFormularioValor(page, db) {
+  db.prestaciones.push(consultaMedica); db.componentes.push(materiales);
+  await page.goto("/finanzas?mes=2026-09&tab=costos");
+  await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
+  await page.getByLabel("Atención configurada").selectOption("4");
+  await page.getByRole("button", { name: /^Materiales/ }).click();
+  await page.getByRole("button", { name: "Agregar intervalo de valor" }).click();
+}
+
+test("un valor de cero exige un motivo documentado y lo envía", async ({ page }) => {
+  const { db, escrituras } = await escenario(page);
+  await abrirFormularioValor(page, db);
+  await expect(page.getByLabel("Motivo del valor cero")).toHaveCount(0);
+  await page.getByLabel("Importe por atención en ARS").fill("0,00");
+  const motivo = page.getByLabel("Motivo del valor cero");
+  await expect(motivo).toBeVisible();
+  await expect(motivo).toHaveAttribute("maxlength", "255");
+  await page.getByRole("button", { name: "Guardar este paso" }).click();
+  await expect(page.getByRole("alert")).toContainText("Un valor de $0 requiere un motivo documentado");
+  expect(escrituras).toHaveLength(0);
+  await motivo.fill("  Insumo donado por un programa  ");
+  await page.getByRole("button", { name: "Guardar este paso" }).click();
+  await expect.poll(() => escrituras.length).toBe(1);
+  expect(escrituras[0].path).toBe("/valores-componentes/");
+  expect(escrituras[0].body.motivo_importe_cero).toBe("Insumo donado por un programa");
+  expect(escrituras[0].body.importe).toBe("0.00");
+});
+
+test("un valor distinto de cero no muestra ni envía el motivo del valor cero", async ({ page }) => {
+  const { db, escrituras } = await escenario(page);
+  await abrirFormularioValor(page, db);
+  await page.getByLabel("Importe por atención en ARS").fill("0");
+  await expect(page.getByLabel("Motivo del valor cero")).toBeVisible();
+  await page.getByLabel("Motivo del valor cero").fill("Donado");
+  await page.getByLabel("Importe por atención en ARS").fill("1500.01");
+  await expect(page.getByLabel("Motivo del valor cero")).toHaveCount(0);
+  await page.getByRole("button", { name: "Guardar este paso" }).click();
+  await expect.poll(() => escrituras.length).toBe(1);
+  expect(escrituras[0].body).not.toHaveProperty("motivo_importe_cero");
+});
+
+test("el rechazo del servidor por valor cero sin motivo se muestra", async ({ page }) => {
+  const { db } = await escenario(page);
+  await page.route("**/api/valores-componentes/", (route) => route.request().method() === "POST"
+    ? route.fulfill({ status: 400, json: { motivo_importe_cero: ["Un valor de $0 requiere un motivo documentado (por ejemplo, insumo donado o provisto por un programa)."] } })
+    : route.fallback());
+  await abrirFormularioValor(page, db);
+  await page.getByLabel("Importe por atención en ARS").fill("0");
+  await page.getByLabel("Motivo del valor cero").fill("x");
+  await page.getByRole("button", { name: "Guardar este paso" }).click();
+  await expect(page.getByRole("alert")).toContainText("insumo donado o provisto por un programa");
+});
+
+test("la configuración muestra el motivo documentado de un valor cero", async ({ page }) => {
+  const { db } = await escenario(page);
+  db.valores.push({ id: 5, componente: 1, importe: "0.00", vigente_desde: "2026-09-01T10:00:00Z", vigente_hasta: null, motivo_importe_cero: "Insumo donado" });
+  db.prestaciones.push(consultaMedica); db.componentes.push(materiales);
+  await page.goto("/finanzas?mes=2026-09&tab=costos");
+  await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
+  await page.getByLabel("Atención configurada").selectOption("4");
+  await page.getByRole("button", { name: /^Materiales/ }).click();
+  await expect(page.getByText("Motivo del valor cero: Insumo donado", { exact: true })).toBeVisible();
+});
+
+test("el pendiente de un componente muestra su nombre y no su código", async ({ page }) => {
+  const { db } = await escenario(page, { permisos: ["ver_costos"] });
+  db.faltantes = [{ motivo: "sin_valor_vigente", motivo_display: "Sin valor vigente", componente_codigo: "CMP-1C0F", componente_nombre: "Materiales" }];
+  await page.goto("/finanzas?mes=2026-09");
+  await page.getByRole("button", { name: "Ver composición" }).click();
+  const alcance = page.getByRole("dialog").getByRole("listitem").filter({ hasText: "Sin valor vigente" });
+  await expect(alcance).toContainText("Materiales");
+  await expect(alcance).not.toContainText("CMP-1C0F");
+});
+
+test("la configuración lista los pendientes y Cargar valor selecciona el componente", async ({ page }) => {
+  const { db, peticiones } = await escenario(page);
+  db.prestaciones.push(consultaMedica); db.componentes.push(materiales); db.pendientesValor = [pendienteValor];
+  await page.goto("/finanzas?mes=2026-09&tab=costos");
+  await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
+  const seccion = page.getByRole("region", { name: "Pendientes de configuración" });
+  await expect(seccion).toContainText("Materiales · Consulta médica");
+  await expect(seccion).toContainText("3 atenciones sin valor vigente");
+  await seccion.getByRole("button", { name: "Cargar valor de Materiales" }).click();
+  await expect(page.getByRole("button", { name: "Agregar intervalo de valor" })).toBeVisible();
+  expect(peticiones.some((u) => u.pathname === "/api/componentes-costo/pendientes-valor/" && u.searchParams.get("institucion") === "2")).toBe(true);
+});
+
+test("la configuración sin pendientes no muestra la sección", async ({ page }) => {
+  await escenario(page);
+  await page.goto("/finanzas?mes=2026-09&tab=costos");
+  await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
+  await expect(page.getByLabel("Atención configurada")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Pendientes de configuración" })).toHaveCount(0);
+});
+
+test("el enlace configurar=costos abre la configuración una vez y limpia la dirección", async ({ page }) => {
+  await escenario(page);
+  await page.goto("/finanzas?tab=costos&configurar=costos&mes=2026-09");
+  const dialogo = page.getByRole("dialog", { name: "Configurar costos por atención" });
+  await expect(dialogo).toBeVisible();
+  await expect(page).not.toHaveURL(/configurar=/);
+  await expect(page).toHaveURL(/tab=costos/);
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toHaveCount(0);
+});
+
+const concesionesCorregir = (sensibles = true) => [
+  { institucion: 2, accion: "ver_costos", todas_las_areas: true, areas: [], permite_sensibles: true },
+  { institucion: 2, accion: "corregir_costos", todas_las_areas: true, areas: [], permite_sensibles: sensibles },
+];
+async function escenarioAjuste(page, { sensibles = true, corregir = true, snapshot = false } = {}) {
+  const base = await escenario(page, { permisos: ["ver_costos"] });
+  await page.route("**/api/concesiones-financieras/mias/", (route) => route.fulfill({ json: { superusuario: false, concesiones: corregir ? concesionesCorregir(sensibles) : concesionesCorregir().slice(0, 1) } }));
+  if (snapshot) base.db.faltantes = [{ motivo: "snapshot_incompleto", motivo_display: "Snapshot de componentes incompleto", componente_codigo: null, componente_nombre: null }];
+  return base;
+}
+async function abrirDetalle(page) {
+  await page.goto("/finanzas?mes=2026-09");
+  await page.getByRole("button", { name: "Ver composición" }).click();
+  await expect(page.getByRole("heading", { name: "Componentes directos" })).toBeVisible();
+}
+
+test("registrar ajuste envía imputación, importe y motivo sin aprobado y vuelve al detalle", async ({ page }) => {
+  const { escrituras } = await escenarioAjuste(page);
+  await abrirDetalle(page);
+  await page.getByRole("button", { name: "Registrar ajuste de Materiales" }).click();
+  await expect(page.getByRole("dialog", { name: "Costo de atención · Caso #21" })).toBeVisible();
+  await expect(page.getByText("Si también podés aprobar costos, queda aprobado; si no, queda pendiente de aprobación.")).toBeVisible();
+  await page.getByRole("button", { name: "Registrar ajuste", exact: true }).click();
+  expect(escrituras).toHaveLength(0);
+  await page.getByLabel("Importe del ajuste en ARS").fill("-25,50");
+  await page.getByLabel("Motivo del ajuste").fill("Se usó menos material");
+  await page.getByRole("button", { name: "Registrar ajuste", exact: true }).click();
+  await expect.poll(() => escrituras.length).toBe(1);
+  expect(escrituras[0]).toEqual({ path: "/ajustes-costo/", body: { imputacion: 31, importe: "-25.50", motivo: "Se usó menos material" } });
+  await expect(page.getByRole("heading", { name: "Componentes directos" })).toBeVisible();
+});
+
+test("registrar ajuste rechaza cero y muestra el error del servidor", async ({ page }) => {
+  const { escrituras } = await escenarioAjuste(page);
+  await page.route("**/api/ajustes-costo/", (route) => route.request().method() === "POST"
+    ? route.fulfill({ status: 403, json: { detail: "No tenés permiso para corregir este costo." } }) : route.fallback());
+  await abrirDetalle(page);
+  await page.getByRole("button", { name: "Registrar ajuste de Materiales" }).click();
+  await page.getByLabel("Importe del ajuste en ARS").fill("0");
+  await page.getByLabel("Motivo del ajuste").fill("x");
+  await page.getByRole("button", { name: "Registrar ajuste", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("distinto de cero");
+  await page.getByLabel("Importe del ajuste en ARS").fill("5");
+  await page.getByRole("button", { name: "Registrar ajuste", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("No tenés permiso para corregir este costo.");
+  expect(escrituras).toHaveLength(0);
+  await page.getByRole("button", { name: "Volver al detalle" }).click();
+  await expect(page.getByRole("heading", { name: "Componentes directos" })).toBeVisible();
+});
+
+for (const [nombre, opts] of [["con sólo ver costos", { corregir: false }], ["sin alcance sensible", { sensibles: false }]]) {
+  test(`el detalle no ofrece ajustes ni corrección ${nombre}`, async ({ page }) => {
+    await escenarioAjuste(page, { ...opts, snapshot: true });
+    await abrirDetalle(page);
+    await expect(page.getByRole("button", { name: /Registrar ajuste/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Corregir snapshot de componentes" })).toHaveCount(0);
+  });
+}
+
+test("corregir snapshot envía el motivo cuando el hecho tiene un snapshot incompleto", async ({ page }) => {
+  const { escrituras } = await escenarioAjuste(page, { snapshot: true });
+  await abrirDetalle(page);
+  await page.getByRole("button", { name: "Corregir snapshot de componentes" }).click();
+  await page.getByLabel("Motivo de la corrección").fill("Se agregó el componente faltante");
+  await page.getByRole("button", { name: "Corregir snapshot", exact: true }).click();
+  await expect.poll(() => escrituras.length).toBe(1);
+  expect(escrituras[0]).toEqual({ path: "/hechos-costo/17/corregir-snapshot/", body: { motivo: "Se agregó el componente faltante" } });
+  await expect(page.getByRole("heading", { name: "Componentes directos" })).toBeVisible();
+});
+
+test("sin snapshot incompleto no se ofrece corregir snapshot", async ({ page }) => {
+  await escenarioAjuste(page);
+  await abrirDetalle(page);
+  await expect(page.getByRole("button", { name: "Registrar ajuste de Materiales" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Corregir snapshot de componentes" })).toHaveCount(0);
+});
+
+test("el formulario de ajuste se completa con teclado y envía con Enter", async ({ page }) => {
+  const { escrituras } = await escenarioAjuste(page);
+  await abrirDetalle(page);
+  await page.getByRole("button", { name: "Registrar ajuste de Materiales" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Importe del ajuste en ARS").focus();
+  await page.keyboard.type("12.5");
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Motivo del ajuste")).toBeFocused();
+  await page.keyboard.type("Reposición");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Volver al detalle" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Registrar ajuste", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => escrituras.length).toBe(1);
+  expect(escrituras[0].body).toEqual({ imputacion: 31, importe: "12.5", motivo: "Reposición" });
+});
+
+test("el formulario de ajuste no desborda en 390px", async ({ page }) => {
+  await escenarioAjuste(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await abrirDetalle(page);
+  await page.getByRole("button", { name: "Registrar ajuste de Materiales" }).click();
+  await expect(page.getByLabel("Importe del ajuste en ARS")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  expect(await page.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
