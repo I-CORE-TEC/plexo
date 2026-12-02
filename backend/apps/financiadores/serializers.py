@@ -8,7 +8,7 @@ from .facturas import clave_duplicado
 class RegistroFacturaSerializer(serializers.ModelSerializer):
     convenio = serializers.PrimaryKeyRelatedField(queryset=models.Convenio.objects.none(), allow_null=True, required=False)
     afiliado = serializers.PrimaryKeyRelatedField(queryset=models.Afiliado.objects.none(), allow_null=True, required=False)
-    contraparte_nombre = serializers.CharField(max_length=160, required=False)
+    contraparte_nombre = serializers.CharField(max_length=160, required=False, allow_blank=True)
     contraparte_identificador = serializers.CharField(max_length=80, required=False, allow_blank=True)
     adjunto_disponible = serializers.SerializerMethodField()
 

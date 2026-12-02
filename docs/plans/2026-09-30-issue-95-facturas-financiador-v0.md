@@ -68,3 +68,11 @@ Emisión fiscal, CAE/ARCA, liquidación, conciliación, pagos, órdenes de pago,
 - `python manage.py makemigrations --check --dry-run --settings=config.settings_financiadores_test`.
 - Frontend: `npm run build` o lint focalizado del portal si es barato; e2e `financiadores-ui` sólo si se aprueba levantar el stack.
 - No se usa Railway, datos reales ni credenciales.
+
+## 8. Corrección #275: nombre vacío con contraparte vinculada
+
+- **Qué cambió**: `RegistroFacturaSerializer.contraparte_nombre` acepta cadena vacía (`allow_blank=True`). No cambia el modelo, las rutas de la API ni el portal; no requiere migraciones.
+- **Por qué**: el formulario envía `contraparte_nombre: ""` cuando la contraparte está vinculada a un convenio o a un afiliado. El campo rechazaba el vacío antes de que `validate()` derivara el nombre del vínculo verificado, y el alta devolvía 400 «Este campo no puede estar en blanco».
+- **Cómo funciona**: en el alta con vínculo (convenio o afiliado), el nombre se deriva del vínculo y no del valor enviado. Sin vínculo, `validate()` sigue exigiendo un nombre no vacío (ausente, vacío o sólo espacios devuelven 400 sobre `contraparte_nombre`).
+- **Verificación**: `FacturasTests.test_nombre_en_blanco_con_vinculo_verificado_se_deriva_del_vinculo` (alta HTTP con convenio y con afiliado, nombre leído del detalle) y `test_nombre_en_blanco_o_ausente_sin_vinculo_se_rechaza`; el segundo fija el comportamiento existente. Se observó RED antes del cambio; en Docker pasaron los 9 tests de Facturas. En Orca local con datos ficticios se confirmó el alta y detalle con convenio en escritorio y con afiliación en vista móvil usando Enter. Sin vínculo, el formulario exigió el nombre y guardó cuando se completó. La base descartable confirmó los vínculos y nombres de los tres registros.
+- **Limitaciones**: en una edición (PATCH) el nombre vacío sólo se acepta si la misma petición cambia o reenvía el vínculo; sin cambio de vínculo, un nombre vacío sigue rechazado con 400. El clic de Orca en vista móvil no activó el botón; el guardado se verificó con Enter, no con toque físico. No se probó en QA.

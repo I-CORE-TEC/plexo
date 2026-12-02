@@ -84,6 +84,26 @@ class FacturasTests(APITestCase):
         self.assertEqual(self.alta(numero="DEMO-006").status_code, 201)
         self.assertEqual(self.alta(contraparte_tipo="afiliado", numero="DEMO-007").status_code, 400)
 
+    def test_nombre_en_blanco_con_vinculo_verificado_se_deriva_del_vinculo(self):
+        con_convenio = self.alta(contraparte_nombre="", numero="DEMO-010")
+        self.assertEqual(con_convenio.status_code, 201, con_convenio.data)
+        detalle = self.client.get(self.base + f"{con_convenio.data['id']}/")
+        self.assertEqual(detalle.data["contraparte_nombre"], "Hospital ficticio")
+        con_afiliado = self.alta(contraparte_tipo="afiliado", convenio=None, afiliado=self.afiliado.pk, contraparte_nombre="", numero="DEMO-011")
+        self.assertEqual(con_afiliado.status_code, 201, con_afiliado.data)
+        detalle = self.client.get(self.base + f"{con_afiliado.data['id']}/")
+        self.assertEqual(detalle.data["contraparte_nombre"], "Persona ficticia")
+
+    def test_nombre_en_blanco_o_ausente_sin_vinculo_se_rechaza(self):
+        sin_vinculo = {"convenio": None, "numero": "DEMO-012"}
+        for nombre in ("", "   "):
+            respuesta = self.alta(**sin_vinculo, contraparte_nombre=nombre)
+            self.assertEqual(respuesta.status_code, 400)
+            self.assertIn("contraparte_nombre", respuesta.data)
+        ausente = self.alta(**sin_vinculo)
+        self.assertEqual(ausente.status_code, 400)
+        self.assertIn("contraparte_nombre", ausente.data)
+
     def test_interruptor_apagado_rechaza_archivo(self):
         alta_con_archivo = self.client.post(self.base, {**self.payload, "archivo": self.pdf()}, format="multipart")
         self.assertEqual(alta_con_archivo.status_code, 400)
