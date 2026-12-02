@@ -24,7 +24,7 @@ class FamiliaOstelFixture:
     def importar(self, intermedias=(), raiz_primero=False, integrante_extra=None, raiz_extra=None):
         integrante = _persona(2, NUMERO="000002", CUILTIT=self.raiz["CUIL"], NROAFI=self.raiz["NROAFI"],
                               **(integrante_extra or {}))
-        raiz = _persona(1, NUMERO="000001", CUILTIT=self.raiz["CUIL"], **(raiz_extra or {}))
+        raiz = _persona(1, **{"NUMERO": "000001", "CUILTIT": self.raiz["CUIL"], **(raiz_extra or {})})
         filas = (raiz, *intermedias, integrante) if raiz_primero else (integrante, *intermedias, raiz)
         archivo = generar_xlsx(Lote("familia", filas))
         respuesta = self.client.post(self.base + "previsualizar-ostel/", {
@@ -299,3 +299,17 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
         historia = m.HistorialAfiliacion.objects.filter(afiliado=self.familiar).latest("pk")
         self.assertEqual(historia.cambios, {"titular_id": {"anterior": None, "nuevo": propuesta.data["titular"]}})
         self.assertNotIn("Parentesco por equivalencia", historia.motivo)
+
+    def test_nroref_numerico_de_excel_se_compara_como_texto_literal(self):
+        # 1.0 se lee como "1"; no coincide con el NUMERO textual "000001" (ceros significativos).
+        self.importar(integrante_extra={"NROREF": 1.0})
+        propuesta = self.proponer()
+        self.assertEqual(propuesta.status_code, 200, getattr(propuesta, "data", None))
+        self.assertEqual(propuesta.data["observaciones"], [
+            "NROREF no coincide con ningún NUMERO del lote (excepción histórica o titular fuera del lote): se usa CUILTIT."])
+
+    def test_nroref_numerico_coincide_con_numero_numerico_del_titular(self):
+        self.importar(raiz_extra={"NUMERO": "1"}, integrante_extra={"NROREF": 1.0})
+        propuesta = self.proponer()
+        self.assertEqual(propuesta.status_code, 200, getattr(propuesta, "data", None))
+        self.assertEqual(propuesta.data["observaciones"], [])
