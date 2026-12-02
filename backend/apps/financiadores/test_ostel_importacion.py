@@ -236,9 +236,11 @@ class ImportacionAdministrativaTests(TestCase):
         self.assertEqual(res.data["resumen"]["valida"], 1)
         self.assertEqual(res.data["filas"][0]["original"]["CUIL"], "123")
         self.assertEqual(len(res.data["filas"][0]["correcciones"]), 1)
-        self.assertEqual(self.corregir(r, datos=d).status_code, 400)
+        vieja = self.corregir(r, datos=d)
+        self.assertEqual(vieja.status_code, 409)
+        self.assertEqual(vieja.data["detail"], "La fila cambió o ya fue aplicada. Recargá el lote.")
         self.aplicar(res.data)
-        self.assertEqual(self.corregir(res.data, datos=d).status_code, 400)
+        self.assertEqual(self.corregir(res.data, datos=d).status_code, 409)
 
     def test_codpar_conserva_tipo_y_literal_sin_crear_familias(self):
         codigos = ("0007", " ZZ ", 7, None)

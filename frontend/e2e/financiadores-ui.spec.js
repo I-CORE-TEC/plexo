@@ -1726,6 +1726,42 @@ test("OSTEL aplica válidas y subsana pendientes sin habilitar cobertura", async
 });
 
 
+test("OSTEL: una fila desactualizada responde 409 y ofrece recargar el lote", async ({ page }) => {
+  await escenario(page);
+  const conflicto = { fila: 1, fila_excel: 2, hoja: "afimotook", revision: 1, estado: "revision", grupo: "conflicto", diferencias: [], errores: ["Documento y CUIL no concuerdan"], bloqueo_fuente: "", datos: { numero_interno: "1", numero: "FAMILIA", documento: "99018501", cuil: "123", nombre: "PERSONA FICTICIA 1" }, original: { CUIL: "123" }, correcciones: [] };
+  let lote = { id: 190, tipo: "padron", version: 3, estado: "preview", filas: [conflicto], resumen: resumenMensual([conflicto]) };
+  let envios = 0;
+  await page.route("**/api/financiadores/21/importaciones/**", (route) => route.fulfill({ json: lista([lote]) }));
+  await page.route("**/api/financiadores/21/previsualizar-ostel/**", (route) => route.fulfill({ json: lote }));
+  await page.route("**/api/financiadores/21/subsanar-ostel/**", (route) => {
+    envios += 1;
+    // Otra persona ya aplicó la fila: el lote vigente la trae aplicada.
+    const aplicada = { ...conflicto, estado: "aplicada", revision: 2, errores: [] };
+    lote = { ...lote, filas: [aplicada], resumen: resumenMensual([aplicada]) };
+    return route.fulfill({ status: 409, json: { detail: "La fila cambió o ya fue aplicada. Recargá el lote." } });
+  });
+  await page.goto("/financiadores/padron?financiador=21");
+  await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
+  await page.getByLabel("Formato del archivo", { exact: true }).selectOption("ostel");
+  await page.getByLabel("Archivo Excel (.xlsx)", { exact: true }).setInputFiles({ name: "base-ficticia.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("ficticio") });
+  await page.getByRole("button", { name: "Revisar archivo", exact: true }).click();
+  await page.getByRole("tab", { name: /^Conflictos/ }).click();
+  await page.getByRole("button", { name: "Revisar fila", exact: true }).click();
+  await page.getByLabel("Motivo de la revisión", { exact: true }).fill("Verificado contra fuente ficticia");
+  await page.getByRole("button", { name: "Guardar y revalidar", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "La fila cambió o ya fue aplicada. Recargá el lote." })).toBeVisible();
+  // El botón es accesible por teclado: se activa con Enter.
+  const recargar = page.getByRole("button", { name: "Recargar lote", exact: true });
+  await recargar.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "Subsanar fila", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Recargar lote", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Ver detalle", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Revisar fila", exact: true })).toHaveCount(0);
+  expect(envios).toBe(1);
+});
+
+
 for (const formato of ["sistema", "ostel"]) {
   test(`cobertura elegida y conflicto conservado en formato ${formato}`, async ({ page }) => {
     await escenario(page);

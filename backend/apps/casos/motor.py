@@ -1663,15 +1663,55 @@ def cola_ordenada(qs):
     ).order_by("_rango", "orden", "ingreso", "id")
 
 
+def _area_de_la_cola(nodo):
+    """El área cuya fila ordena a este nodo, o None si el flujo no tiene área."""
+    return nodo.version.flujo.area_id
+
+
+def _bloquear_cola(nodo):
+    """Serializa a quien toca el orden de la fila de este nodo.
+
+    El orden manual es UNO SOLO por área (cruza los nodos), así que el candado
+    es la fila del ÁREA: dos «Adelantar» o un «Adelantar» y una llegada en la
+    misma guardia se esperan en vez de pisarse. Si el flujo no tiene área, la
+    fila es la del nodo y el candado es el propio nodo.
+
+    Orden de candados (siempre el mismo, para no abrir un deadlock): el caso
+    (si se va a tocar), después este, después las filas de ítems. Debe llamarse
+    dentro de una transacción.
+    """
+    area_id = _area_de_la_cola(nodo)
+    if area_id is not None:
+        list(Area.objects.select_for_update().filter(pk=area_id).values_list("pk", flat=True))
+    else:
+        list(Nodo.objects.select_for_update().filter(pk=nodo.pk).values_list("pk", flat=True))
+
+
+def _items_de_la_cola(nodo):
+    """Los ítems vivos de la fila a la que pertenece este nodo (el área, o el
+    nodo si el flujo no tiene área)."""
+    area_id = _area_de_la_cola(nodo)
+    if area_id is not None:
+        return ItemFila.objects.filter(nodo__version__flujo__area=area_id)
+    return ItemFila.objects.filter(nodo=nodo)
+
+
+@transaction.atomic
 def _proximo_orden(nodo) -> int:
-    """Último lugar de la cola del nodo.
+    """Último lugar de la fila del ÁREA del nodo.
 
     Se usaba `count()` de los que esperan, pero eso no es una secuencia: si
     alguien sale de la cola el contador BAJA y el siguiente que llega repite un
     número ya usado. Con el orden solo como desempate no se notaba; desde que se
     puede reordenar a mano, dos personas en la misma posición sí se notan.
+
+    El orden manual cruza los nodos del área (#272): el que llega a otro nodo
+    tiene que quedar detrás de los que ya esperaban en cualquiera de ellos. El
+    candado del área hace que dos llegadas, o una llegada y un «Adelantar»,
+    no lean el mismo máximo.
     """
-    ultimo = ItemFila.objects.filter(nodo=nodo, atendido=False).aggregate(m=Max("orden"))["m"]
+    _bloquear_cola(nodo)
+    ultimo = _items_de_la_cola(nodo).filter(atendido=False).aggregate(m=Max("orden"))["m"]
     return 0 if ultimo is None else ultimo + 1
 
 
@@ -1784,17 +1824,30 @@ def mover_en_fila(item: ItemFila, posicion: int, autor=None) -> ItemFila:
     # Solo los que ESPERAN: quien ya está en un box sigue con `atendido=False`
     # pero no está en la cola, y meterlo acá correría las posiciones respecto de
     # las que muestra la pantalla.
+    # Candados en el orden de `avanzar`: caso → área → ítems. Tomar el área
+    # antes que el caso abría un deadlock con un avance del mismo paciente
+    # (avanzar tiene el caso y pide el área al encolar en el nodo siguiente).
+    _bloquear_caso(item.caso)
+    _bloquear_cola(item.nodo)
     cola = list(
         cola_ordenada(
-            ItemFila.objects.select_for_update()
-            .filter(nodo=item.nodo_id, atendido=False, box__isnull=True)
+            _items_de_la_cola(item.nodo)
+            .select_for_update(of=("self",))
+            .filter(atendido=False, box__isnull=True)
+            .order_by()
         )
     )
     ids = [i.id for i in cola]
     if item.id not in ids:
         raise ErrorMotor("El ítem no está en la cola.")
+    actual = ids.index(item.id)
     destino = max(0, min(int(posicion), len(cola) - 1))
-    cola.insert(destino, cola.pop(ids.index(item.id)))
+    if destino == actual:
+        # Nada que mover: ni se renumera ni queda un evento que mienta.
+        resultado = ItemFila.objects.get(pk=item.pk)
+        resultado.movido = False
+        return resultado
+    cola.insert(destino, cola.pop(actual))
     for n, it in enumerate(cola):
         if it.orden != n:
             it.orden = n
@@ -1804,7 +1857,9 @@ def mover_en_fila(item: ItemFila, posicion: int, autor=None) -> ItemFila:
         detalle=f"pasa al puesto {destino + 1} de {len(cola)}",
         autor=autor, nodo=item.nodo,
     )
-    return ItemFila.objects.get(pk=item.pk)
+    resultado = ItemFila.objects.get(pk=item.pk)
+    resultado.movido = True
+    return resultado
 
 
 @transaction.atomic
