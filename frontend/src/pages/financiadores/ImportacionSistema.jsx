@@ -62,6 +62,15 @@ export default function ImportacionSistema({ organizacion, tipo, formato, onApli
     } catch (err) { if (activo.current) setError(err); }
     finally { if (activo.current) setOcupado(false); }
   }
+  // 409: la fila cambió o ya se aplicó. Se vuelve a leer el lote y se cierra la edición.
+  async function recargarLote() {
+    setError(null);
+    const { data } = await lotes.refetch();
+    if (!activo.current) return;
+    const vigente = (Array.isArray(data) ? data : data?.results || []).find((item) => item.id === lote.id);
+    if (vigente) { setLote(vigente); setEdicion(null); }
+    else setError("No se pudo volver a leer el lote. Cerrá y reabrí la importación desde el historial.");
+  }
   async function guardar(accion) {
     setOcupado(true); setError(null);
     try {
@@ -121,7 +130,7 @@ export default function ImportacionSistema({ organizacion, tipo, formato, onApli
           accion={(f) => columnas.length > 0 && <Button variant="secondary" size="sm" className="whitespace-nowrap" disabled={ocupado || !!edicion}
             onClick={() => { setError(null); setEdicion({ ...f, valores: columnas.map((_, i) => f.original?.[i] ?? ""), motivo: "", lectura: ["aplicada", "omitida"].includes(f.estado) }); }}>
             {["aplicada", "omitida"].includes(f.estado) ? "Ver detalle" : "Revisar fila"}</Button>} />
-        {edicion && <RevisionFilaSistema edicion={edicion} setEdicion={setEdicion} columnas={columnas} ocupado={ocupado} error={error && errorFinanciador(error)}
+        {edicion && <RevisionFilaSistema edicion={edicion} setEdicion={setEdicion} columnas={columnas} ocupado={ocupado} error={error && errorFinanciador(error)} onRecargar={error?.status === 409 ? recargarLote : undefined}
           onGuardar={guardar} onCerrar={() => { setEdicion(null); setError(null); }} />}
       </section>}
 

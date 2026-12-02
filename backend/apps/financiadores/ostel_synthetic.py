@@ -174,6 +174,10 @@ def generar_escenarios():
              _persona(1, NUMERO="000001", NROREF="000001"),
              _persona(2, NUMERO="000002", NROREF="000002"),
              _persona(3, NUMERO="000003", NROREF="000001", CUILTIT=_cuil("99018502"))),
+        # Decisión #185: el afiliado finalizado el 31/10/2026 que carga el seed
+        # `seed_ostel_demo` (documento 99019025) vuelve el 15/11/2026, sin baja.
+        caso("reingreso_demo", _persona(525, NUMERO="000525", NROAFI="OSTEL-REING-001",
+                                       FECING=date(2026, 11, 15))),
     )
 
 

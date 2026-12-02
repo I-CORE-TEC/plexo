@@ -1232,7 +1232,9 @@ class ItemFilaViewSet(BaseModelViewSet):
             item = motor.mover_en_fila(item, posicion, autor=request.user)
         except motor.ErrorMotor as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(self.get_serializer(item).data)
+        # `movido` dice si el orden cambió: la pantalla solo avisa «se adelantó»
+        # cuando es verdad (#272).
+        return Response({**self.get_serializer(item).data, "movido": bool(getattr(item, "movido", True))})
 
 
 class EventoCasoViewSet(AuditaDetalleClinico, BaseModelViewSet):

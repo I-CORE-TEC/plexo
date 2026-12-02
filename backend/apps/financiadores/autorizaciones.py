@@ -15,6 +15,7 @@ from apps.finanzas.models import HechoAtencionCosteable
 from apps.registros.models import Ciudadano, DOCUMENTOS_NN, normalizar_documento
 from . import models as m
 from .cobertura import regla_aplicable
+from .padron import RevisionObsoleta
 from .permisos import superusuario, requerir_carga_manual, requerir_caso, requerir_resolver_autorizaciones
 from .services import auditar
 from .vigencias import convenio_aplicable, convenios_vigentes, q_cobertura, tiene_cobertura
@@ -263,7 +264,7 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
     if previo:
         return previo
     if obj.revision != revision:
-        raise ValidationError("La solicitud cambió. Actualizá la pantalla antes de resolver.")
+        raise RevisionObsoleta("La solicitud cambió. Actualizá la pantalla antes de resolver.")
     if obj.estado not in obj.ABIERTAS:
         raise ValidationError("La solicitud ya tiene una resolución terminal. Su historia se conserva.")
     if obj.plazo_respuesta and obj.plazo_respuesta <= timezone.now():
@@ -303,7 +304,9 @@ def reenviar(*, solicitud, usuario, revision, justificacion, clave):
     previo = _reintento(clave, usuario, "reenviar", peticion, obj)
     if previo:
         return previo
-    if obj.revision != revision or obj.estado != "observada":
+    if obj.revision != revision:
+        raise RevisionObsoleta("Sólo se reenvía la versión actual de una solicitud observada.")
+    if obj.estado != "observada":
         raise ValidationError("Sólo se reenvía la versión actual de una solicitud observada.")
     if obj.caso_id and (obj.caso.estado in Caso.ESTADOS_FINALIZADOS or obj.intento != intento_actual(obj.caso)):
         raise ValidationError("El intento ya no es actual. La solicitud conserva su historia.")
@@ -331,7 +334,9 @@ def anular(*, solicitud, usuario, revision, motivo, clave):
     previo = _reintento(clave, usuario, "anular", peticion, obj)
     if previo:
         return previo
-    if obj.revision != revision or obj.estado not in obj.ABIERTAS:
+    if obj.revision != revision:
+        raise RevisionObsoleta("Sólo se anula la versión actual de una solicitud pendiente u observada.")
+    if obj.estado not in obj.ABIERTAS:
         raise ValidationError("Sólo se anula la versión actual de una solicitud pendiente u observada.")
     anterior = obj.estado
     obj.estado, obj.motivo_resolucion = "anulada", motivo

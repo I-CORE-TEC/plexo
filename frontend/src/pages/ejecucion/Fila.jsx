@@ -168,7 +168,12 @@ export default function Fila() {
   // Adelantar a alguien que empeoró esperando. El backend renumera la cola
   // entera, así que se relee en vez de mover el ítem en el cliente.
   const mover = useAccion(({ id, posicion }) => api.post(`/items-fila/${id}/mover/`, { posicion }), {
-    onSuccess: (_, { quien }) => toast.ok(`${quien || "El paciente"} se adelantó un lugar`),
+    // El backend dice si el orden cambió (`movido`): sin cambio no hay aviso de
+    // «se adelantó», que sería mentira (#272).
+    onSuccess: (res, { quien }) =>
+      res?.movido === false
+        ? toast.info("El orden no cambió")
+        : toast.ok(`${quien || "El paciente"} se adelantó un lugar`),
     onError: (e) => toast.deError(e, "No se pudo cambiar el orden de la fila."),
   });
 

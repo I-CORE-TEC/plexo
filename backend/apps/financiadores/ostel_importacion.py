@@ -478,7 +478,7 @@ def subsanar(*, importacion, usuario, fila, revision, datos, motivo, accion="cor
         raise ValidationError("El lote no admite esta corrección.")
     actual = next((f for f in lote.filas if f["fila"] == fila), None)
     if not actual or actual["estado"] in ("aplicada", "omitida") or actual["revision"] != revision:
-        raise ValidationError("La fila cambió o ya fue aplicada. Recargá el lote.")
+        raise padron.RevisionObsoleta("La fila cambió o ya fue aplicada. Recargá el lote.")
     if accion not in ("corregir", "omitir"):
         raise ValidationError("Acción no admitida.")
     if actual["bloqueo_fuente"] and accion != "omitir":
