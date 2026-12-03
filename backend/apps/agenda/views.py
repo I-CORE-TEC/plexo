@@ -8,32 +8,15 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
-from apps.common import ROL_CAPACIDADES, BaseModelViewSet, capacidades_de
+from apps.common import BaseModelViewSet, capacidades_de
 from apps.registros.models import Ciudadano
 
 from . import motor
 from .models import Agenda, Bloqueo, Disponibilidad, Turno
 from .serializers import (
     AgendaSerializer, BloqueoSerializer, DisponibilidadSerializer, TurnoSerializer,
+    instituciones_sin_identificar,
 )
-
-
-def instituciones_sin_identificar(user):
-    """Instituciones donde el usuario lee turnos SIN datos del paciente (#172).
-
-    Decisión del dueño: el rol `reportes` ve los turnos de su institución sólo
-    sin identificar al paciente. Se mira institución por institución y con todos
-    los roles que el usuario tiene en cada una: quien además es médico ahí, o es
-    reportes en A y médico en B, ve completo donde tiene el otro rol. Ningún otro
-    rol cambia.
-    """
-    if not getattr(user, "is_authenticated", False) or user.is_superuser:
-        return frozenset()
-    por_inst = {}
-    for inst_id, rol in user.membresias.filter(activo=True, institucion__isnull=False).values_list(
-            "institucion_id", "rol"):
-        por_inst.setdefault(inst_id, set()).update(ROL_CAPACIDADES.get(rol, set()))
-    return frozenset(inst for inst, caps in por_inst.items() if caps and caps <= {"reportes"})
 
 
 def _horarios_sin_paciente(horarios):
@@ -202,7 +185,8 @@ class BloqueoViewSet(BaseModelViewSet):
         r = super().create(request, *args, **kwargs)
         bloqueo = Bloqueo.objects.select_related("agenda").get(pk=r.data["id"])
         afectados = motor.turnos_en_rango(bloqueo.agenda, bloqueo.desde, bloqueo.hasta)
-        r.data["turnos_afectados"] = TurnoSerializer(afectados, many=True).data
+        r.data["turnos_afectados"] = TurnoSerializer(
+            afectados, many=True, context=self.get_serializer_context()).data
         return r
 
 

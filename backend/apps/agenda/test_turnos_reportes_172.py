@@ -22,6 +22,7 @@ from apps.instituciones.models import Area, Institucion
 from apps.registros.models import Ciudadano
 
 from .models import Agenda, Disponibilidad, Turno
+from .serializers import TurnoSerializer
 
 IDENTIFICATORIOS = {
     "ciudadano": None, "paciente": None, "documento": None, "caso": None,
@@ -182,3 +183,10 @@ class TurnosParaReportesTests(TestCase):
         api = self.cliente(self.reportes_a)
         self.assertEqual(api.get(f"/api/turnos/{self.turno_b.id}/").status_code, 404)
         self.assertEqual(_filas(api.get("/api/turnos/", {"search": DNI_B})), [])
+
+    def test_serializar_con_el_pedido_sin_el_conjunto_tambien_oculta(self):
+        # Otro llamador del serializer (p. ej. los turnos afectados de un bloqueo)
+        # que sólo pase el pedido no destapa al paciente.
+        pedido = type("Pedido", (), {"user": self.reportes_a})()
+        datos = TurnoSerializer(self.turno_a, context={"request": pedido}).data
+        self.assert_sin_identificar(datos)
