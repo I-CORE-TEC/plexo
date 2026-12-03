@@ -96,5 +96,5 @@ class ArbolActualTests(SimpleTestCase):
         self.assertEqual(nuevos, [], "Operación nueva que rompe al escritor viejo: justificar expand/contract.")
 
     def test_la_linea_base_no_tiene_entradas_obsoletas(self):
-        actuales = {tuple(h) for h in rolling.hallazgos_del_arbol()}
+        actuales = {(h.app, h.migracion) for h in rolling.hallazgos_del_arbol()}
         self.assertEqual(set(rolling.LINEA_BASE) - actuales, set())
