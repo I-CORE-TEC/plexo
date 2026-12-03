@@ -379,4 +379,7 @@ class EnsayoSinRedTests(BaseFlujo):
         integ = self.ver.nodos.get(tipo=Nodo.Tipo.INTEGRACION)
         with patch("apps.casos.motor.urlopen", return_value=_RespuestaFalsa()) as llamada:
             motor._aplicar_efecto_entrada(caso, integ)
-        self.assertEqual(llamada.call_count, 1)
+        # El nodo es un POST (AUD-006): no sale en línea, queda programado para
+        # el envío posterior al commit. Fuera del ensayo SÍ se programa.
+        self.assertEqual(llamada.call_count, 0)
+        self.assertEqual(caso.entregas_integracion.count(), 1)

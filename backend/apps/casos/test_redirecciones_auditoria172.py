@@ -124,7 +124,7 @@ class RedireccionesIntegracionAuditoria172Tests(TestCase):
         paciente, motivo = cliente.buscar_paciente_con_motivo(self.url, "DNI_SINTETICO")
         self.assertEqual(paciente["resourceType"], "Patient")
         self.assertIsNone(motivo)
-        self.assertEqual(len(self.origenes), 3)
+        self.assertEqual(len(self.origenes), 2)  # GET genérico + FHIR; el POST se envía por la cola
         self.assertEqual(self.destinos, [])
 
     def test_redirect_obligatorio_conserva_error_controlado_y_no_contacta_destino(self):
