@@ -33,30 +33,51 @@ services:
     ports:
       - "8002:8000"
 
+  # Los procesos de fondo cargan la misma configuración que `backend`: sin
+  # `ENTORNO: demo` heredan `produccion` del compose base, el control de
+  # producción incompleta (AUD-026) los frena al arrancar y quedan reiniciándose.
   # Ver la nota del entorno vacío: sólo `backend` migra.
   tiempos:
     environment:
+      ENTORNO: demo
       EJECUTAR_MIGRACIONES: "0"
     depends_on:
       backend:
         condition: service_healthy
 
+  monitor:
+    environment:
+      ENTORNO: demo
+
   costos:
+    environment:
+      ENTORNO: demo
     depends_on:
       backend:
         condition: service_healthy
 
   respaldos:
     environment:
+      ENTORNO: demo
       EJECUTAR_MIGRACIONES: "0"
     depends_on:
       backend:
         condition: service_healthy
 
   repartos:
+    environment:
+      ENTORNO: demo
     depends_on:
       backend:
         condition: service_healthy
+
+  integraciones:
+    environment:
+      ENTORNO: demo
+
+  geografia:
+    environment:
+      ENTORNO: demo
 
   frontend:
     ports: !override
