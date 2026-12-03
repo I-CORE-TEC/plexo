@@ -13,6 +13,8 @@ Branches: one feature branch per unit from origin/main (211414a), worktrees unde
 - S6 (#27) "Un efecto elegido queda fuera de `casos.motor` con una interfaz explícita." / "El motor conserva la decisión de transacción y la transición de caso." / "Las pruebas de guardas y transiciones afectadas siguen cubriendo el comportamiento." / "No se introducen dependencias inversas nuevas entre apps."
 - S7 (#172) Incorporate AUD findings that are in-repo code fixes (005, 006, 010, 018-repartos, 020, 024, 035, 039 gaps, 047, P1 verification #267); list owner/security-policy/production items without deciding.
 - S8 (#188) Concise list of owner decisions D1–D12 (question, options, recommendation, consequence). No code, status unchanged.
+- S10 (tramo 3b, #172) Follow-ups: A1 demo compose gives every service the demo environment; A2 admin shows AUD-006 deliveries to non-superuser staff limited to their institution (URL/body hidden); A3 dashboard labels for `integraciones`/`repartos_eventos`; B AUD-039 matrix over estadias-cama, traslados, /api/usuarios/<id>/, finance, /api/mis-tareas/, /api/pantalla/<token>/, /api/estado/, portal.
+- S11 (owner decisions) C1 "Restringir a datos sin identificar al paciente" (reportes reads turnos without patient data); C2 "Quitar el flag para usar la variable" (drop `--workers 3` in .railway/app.ts); C3 "Correrlo solo de noche o a pedido" (backend.yml nightly + workflow_dispatch instead of every main push).
 - S9 Method: "Deben de validarse como si fuesen usuarios reales. Al finalizarse, debe mergearse en qa si hay algun cambio y pasar los issues a In Qa".
 
 ## Tasks
@@ -31,6 +33,10 @@ Branches: one feature branch per unit from origin/main (211414a), worktrees unde
 | T10 | S7 | AUD-039 matrix gaps on #263 | delegated writer; leak fix strong tier | done | PR #288 -> #263 merged |
 | T11 | S7 | #267 rebase/merge | inline | done | PR #267 merged; flaky fix #289 |
 | T12 | S8 | #188 D1–D12 decision list | inline | done | final report |
+| T14 | S10 A1-A3, S11 C2 | demo compose, admin deliveries, labels, gunicorn flag | inline (A2 high-risk, verifier PASS) | in review | PR #293 |
+| T15 | S10 B | AUD-039 coverage (54 cells) | delegated writer; no leak | in review | PR #295 |
+| T16 | S11 C1 | reportes turnos without patient identity | inline strong tier + verifier PASS | in review | PR #294 |
+| T17 | S11 C3 | nightly backend evidence | inline (CI) | in review | PR #296 |
 | T13 | S9 | real-user validation, promotion main->qa, comments, In QA | inline | done | PR #292 merged to qa (91d5a00) |
 
 ## Log
@@ -43,3 +49,5 @@ Branches: one feature branch per unit from origin/main (211414a), worktrees unde
 - L6 (2026-12-03): CI flake root cause: test_esperas clock/approval race got RevisionObsoleta (409, since 1d5f35b) -> PR #289 merged. Merged to main: #269 (#27), #286 (AUD-047), #289, #267 (P1 verify), #288 -> #263 branch (AUD-039 list leak fix), #284 (AUD-005), #285 (AUD-020), #266 (#30). #283 (AUD-010) fixed missing-rates crash under geografia test settings (c09ae2c) + doc conflict merge; #287 (AUD-006) conflicts with #284 resolved + egress env on integraciones worker (cc01d8c); #264 merged main (bb94be1). All three CI rerunning. Docker Desktop engine returned 500 -> coordinator holds restart decision; real-user validation, AUD-035 (T6), promotion main->qa, comments and In QA pending. Owner-held: #268 (Actions spending).
 - L7 (2026-12-03): Real-user validation on local stack t3-valid (Orca browser). #30 Mailpit ALERTA/RECUPERADO + dashboard banner; #27 receta+estudio on case 4310; AUD-006 timeline + receptor Idempotency-Key; AUD-039 lomas.admin (admin B + reportes A) reads 0 casos; AUD-047 reset-escuela 200 via tour, 400 on Hospital Central. Found: 429 on CSV export was silent in UI -> PR #291 (errorDeRespuesta + toast), validated desktop + 390px. Stack, tab and validation worktree torn down. Next: merge #291, promote main->qa, comments, In QA.
 - L8 (2026-12-03): #291 merged to main (9f3a60d). Promotion #292 main->qa CI green, merged (91d5a00). Spanish comments on #30, #27, #172; Project status In QA for the three; issues stay OPEN; #188 unchanged (In progress). #268 held (owner).
+- L9 (2026-12-03, user): "Ajustes chicos, apruebo que los desarrolles" / "La AUD-039, orquesta el desarrollo". Owner form answers: C1 "Restringir a datos sin identificar al paciente", C2 "Quitar el flag para usar la variable", C3 "Correrlo solo de noche o a pedido". #268 was already merged to main (push trigger) before C3 -> follow-up PR #296.
+- L10 (2026-12-03): A2 RED 3 fail -> GREEN 46 OK. C1 RED 8F+7E -> GREEN; 588 OK related modules; verifier PASS both (note: serializer fail-open -> hardened e17f690). B writer: 54 cells OK; reported /api/usuarios/ union as leak -> re-classified: list read is open to any member by design (owner item), test pins "never more than the union". Owner items: traslados/estadías readable by any member incl. reportes (patient data), user directory read, shared legajo edit, /api/estado/ to any session. Docker Desktop engine 500 during real-user validation -> waiting.
