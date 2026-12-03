@@ -42,6 +42,9 @@ clínica, Internación, Farmacia, Red ni Finanzas.
 - **Panel de propiedades** por nodo: área y **grupos responsables**, qué formulario
   pide, área de destino de una derivación, sector de la cama, duración de la espera,
   estado que aplica, o el padrón FHIR externo que consulta un nodo de integración.
+  Un nodo de integración **POST** envía y sigue: no guarda la respuesta ni detiene el
+  caso, y el editor oculta esas dos opciones. Para decidir con datos remotos, usá un
+  **GET**.
 - **Constructor de reglas** en las decisiones: *campo · operador · valor*
   (`=`, `≠`, `>`, `<`, contiene) para bifurcar. Una conexión sin condición es la
   rama por defecto.

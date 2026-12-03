@@ -171,13 +171,16 @@ class MigracionExistenciasAuditoria172Tests(TransactionTestCase):
 
     def preparar_estado_anterior(self):
         executor = MigrationExecutor(connection)
+        # Se restaura a las hojas del grafo (no sólo a `nueva`): si no, deja sin
+        # aplicar migraciones posteriores (0005_operacion_stock) a otros módulos.
+        self.hojas = executor.loader.graph.leaf_nodes()
         executor.migrate([self.anterior])
         return executor.loader.project_state([self.anterior]).apps.get_model("farmacia", "Existencia")
 
     def restaurar_estado_final(self, existencia):
         # Sólo filas sintéticas de esta prueba; jamás resolver datos reales.
         existencia.objects.filter(deposito_id=self.deposito.pk).delete()
-        MigrationExecutor(connection).migrate([self.nueva])
+        MigrationExecutor(connection).migrate(self.hojas)
 
     def constraints(self, existencia):
         with connection.cursor() as cursor:

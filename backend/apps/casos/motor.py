@@ -53,6 +53,8 @@ from apps.flujos.models import Conexion, Nodo, VersionFlujo
 from apps.instituciones.models import Area, Cama, EstadiaCama, Grupo
 from apps.registros.models import EntradaHistoria, HistoriaClinica
 
+from .efectos import historia_clinica as _efecto_hc
+from .efectos.historia_clinica import asegurar_historia  # noqa: F401  (fachada pública)
 from .models import Caso, EventoCaso, ItemFila, Notificacion, ValorCampo
 
 
@@ -695,8 +697,10 @@ def _host_permitido(url: str) -> bool:
     interno que no está expuesto a internet y guardar la respuesta en un campo
     del caso, que después se lee desde la pantalla.
 
-    Es lista blanca y no «bloquear rangos privados» porque el DNS puede cambiar
-    de respuesta entre la validación y la petición. Y la lista vive en settings,
+    Es lista blanca porque «bloquear rangos privados» por sí solo no alcanza: el
+    DNS puede cambiar de respuesta entre la validación y la petición. El
+    transporte (`apps.http_seguro`) suma esa segunda capa resolviendo una vez,
+    validando la IP y conectando a ella (AUD-005). Y la lista vive en settings,
     no en el flujo: habilitar un destino es una decisión de infraestructura, no
     de quien dibuja el diagrama.
     """
@@ -824,7 +828,16 @@ def _llamar_externo(caso: Caso, nodo: Nodo, autor=None):
 
     metodo = (cfg.get("metodo") or "GET").upper()
     cuerpo = cfg.get("cuerpo")
-    datos = json.dumps(cuerpo).encode() if (cuerpo and metodo != "GET") else None
+    if metodo != "GET":
+        # «Enviar y seguir» (#172 AUD-006): un POST nunca hace esperar al caso ni
+        # se emite antes del commit. Sólo se guarda la intención; la respuesta no
+        # se lee, así que `guardar_en` y `obligatorio` no aplican (la publicación
+        # los rechaza; una versión vieja que los traiga los ve ignorados).
+        from .entregas import programar
+
+        programar(caso, nodo, url, metodo, cuerpo)
+        return
+    datos = None
     pedido = Request(url, data=datos, method=metodo)
     pedido.add_header("Content-Type", "application/json")
     pedido.add_header("Accept", "application/json")
@@ -1371,43 +1384,26 @@ def _correr_automaticos(caso: Caso, autor=None):
     return caso
 
 
-def asegurar_historia(caso: Caso):
-    """Garantiza que el paciente del caso tenga su historia clínica (ingreso = HC)."""
-    if caso.ciudadano_id:
-        HistoriaClinica.objects.get_or_create(ciudadano=caso.ciudadano)
-
-
 def _hc_del_caso(caso: Caso) -> HistoriaClinica:
     if not caso.ciudadano_id:
         raise ErrorMotor("El caso no tiene un paciente asociado.")
-    asegurar_historia(caso)
-    return caso.ciudadano.historia_clinica
+    return _efecto_hc.historia_de(caso)
 
 
 def agregar_receta(caso: Caso, detalle: str, autor=None):
     """El médico o enfermería emite una receta que queda en la historia clínica."""
-    from apps.registros.models import Receta
-
     _exigir_clinico(caso, autor)
     hc = _hc_del_caso(caso)
-    r = Receta.objects.create(historia=hc, detalle=detalle, autor=autor if (autor and autor.is_authenticated) else None)
+    r = _efecto_hc.emitir_receta(hc, detalle, autor=autor)
     _registrar(caso, "Receta emitida", detalle=detalle[:120], autor=autor, nodo=caso.nodo_actual)
     return r
 
 
 def agregar_estudio(caso: Caso, tipo: str, autor=None):
     """El médico o enfermería solicita un estudio (queda pendiente en la HC)."""
-    from apps.registros.models import Estudio
-    from apps.simulacion.contexto import autor_real
-
     _exigir_clinico(caso, autor)
     hc = _hc_del_caso(caso)
-    # `Estudio.autor` es texto: `pre_save` no lo corrige si se simula un perfil.
-    firmante = autor_real(autor)
-    e = Estudio.objects.create(
-        historia=hc, tipo=tipo, fecha=timezone.now().date(),
-        autor=(firmante.nombre_completo if (firmante and firmante.is_authenticated) else ""),
-    )
+    e = _efecto_hc.solicitar_estudio(hc, tipo, autor=autor)
     _registrar(caso, "Estudio solicitado", detalle=tipo, autor=autor, nodo=caso.nodo_actual)
     return e
 
@@ -2730,7 +2726,16 @@ def validar_version(version) -> list[dict]:
         #    habilitó. Avisarlo al publicar es mucho mejor que descubrirlo con un
         #    paciente esperando: el flujo se dibuja hoy y se ejecuta mañana.
         if n.tipo == Nodo.Tipo.INTEGRACION:
-            url = ((n.config or {}).get("url") or "").strip()
+            cfg_i = n.config or {}
+            if (str(cfg_i.get("metodo") or "GET").upper() != "GET" and cfg_i.get("fhir") != "Patient"
+                    and (cfg_i.get("guardar_en") or cfg_i.get("obligatorio"))):
+                problemas.append({"sev": "error", "nodo_id": n.pk,
+                                  "titulo": "Envío con respuesta o detención",
+                                  "detalle": f"«{n.titulo}» es un POST: se envía después de guardar el paso y "
+                                             "el caso no espera la respuesta, así que no puede guardarla "
+                                             "(guardar_en) ni detener el caso (obligatorio). Usá un GET si "
+                                             "necesitás el dato."})
+            url = (cfg_i.get("url") or "").strip()
             if not url:
                 problemas.append({"sev": "error", "nodo_id": n.pk,
                                   "titulo": f"«{n.titulo}» no tiene URL",

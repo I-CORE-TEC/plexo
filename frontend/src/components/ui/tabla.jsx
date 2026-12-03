@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { tokens } from "@/api/client";
+import { errorDeRespuesta, tokens } from "@/api/client";
 import { query, useLista } from "@/api/queries";
 import { Icon } from "@/components/icons";
 import { EstadoError, EstadoVacio, SkeletonTabla } from "@/components/ui/estados";
+import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 
 const TAMANOS = [10, 25, 50, 100];
@@ -364,6 +365,7 @@ export function TablaRecurso({
    * importa (ahí puede haber cien mil casos y alguien atendiendo pacientes).
    */
   const [exportando, setExportando] = useState(false);
+  const toast = useToast();
 
   async function exportar() {
     setExportando(true);
@@ -372,7 +374,7 @@ export function TablaRecurso({
       const r = await fetch(`/api/${recurso}/${qs}`, {
         headers: { Authorization: `Bearer ${tokens.access}` },
       });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) throw await errorDeRespuesta(r);
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -385,6 +387,8 @@ export function TablaRecurso({
       a.remove();
       // Se libera enseguida: el blob queda retenido hasta revocarlo.
       URL.revokeObjectURL(url);
+    } catch (e) {
+      toast.deError(e, "No se pudo descargar la planilla.");
     } finally {
       setExportando(false);
     }

@@ -5,11 +5,13 @@ Constructor y motor de flujos para procesos de salud / Estado.
 Backend: Django + DRF. Base de datos: Supabase (Postgres). Auth: JWT (SimpleJWT).
 """
 
+import re
 from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
 from corsheaders.defaults import default_headers
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 import os
 
@@ -237,10 +239,14 @@ if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.parse(
             DATABASE_URL,
-            conn_max_age=600,
             ssl_require=env_bool("DATABASE_SSL", True),
         )
     }
+    # Persistencia, chequeo de salud y límites de tiempo por sesión, desde el
+    # entorno (#172, AUD-020). Ver config/conexiones.py y docs/DESPLIEGUE.md.
+    from config.conexiones import aplicar_a_postgres
+
+    aplicar_a_postgres(DATABASES["default"], os.environ)
 else:
     DATABASES = {
         "default": {
@@ -387,8 +393,9 @@ devuelve el CapabilityStatement y se sirve sin credenciales.
 # interno que no está expuesto a internet — y guardar la respuesta en un campo
 # del caso, que después se lee desde la pantalla.
 #
-# Se resuelve con lista blanca y no bloqueando rangos privados porque el DNS
-# puede cambiar de respuesta entre la validación y la petición (rebinding).
+# Se resuelve con lista blanca: bloquear rangos privados por sí solo no alcanza
+# porque el DNS puede cambiar de respuesta entre la validación y la petición
+# (rebinding). El transporte suma la validación de IP fijada (ver EGRESO_*).
 #
 # VACÍA POR DEFECTO: la función viene apagada y hay que habilitar cada host a
 # conciencia, del lado de la infraestructura y no del diseñador del flujo.
@@ -398,6 +405,33 @@ INTEGRACIONES_PERMITIDAS = [
 # Tope de espera de una llamada externa. El motor la hace en línea, así que un
 # servicio lento colgaría el avance del caso.
 INTEGRACIONES_TIMEOUT = int(env("SALUD_INTEGRACIONES_TIMEOUT", "6"))
+
+# Envíos POST de integraciones (#172 AUD-006): se guardan con el caso y salen
+# después del commit, con `Idempotency-Key` y reintentos acotados. Ver
+# apps/casos/entregas.py y docs/INTEGRACION-API.md.
+INTEGRACIONES_ENTREGA_INMEDIATA = env("SALUD_INTEGRACIONES_ENTREGA_INMEDIATA", "true").lower() in ("1", "true", "yes")
+INTEGRACIONES_ENTREGA_MAX_INTENTOS = int(env("SALUD_INTEGRACIONES_ENTREGA_MAX_INTENTOS", "8"))
+INTEGRACIONES_ENTREGA_LEASE_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_LEASE_SEGUNDOS", "120"))
+INTEGRACIONES_ENTREGA_BACKOFF_INICIAL_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_BACKOFF_INICIAL_SEGUNDOS", "30"))
+INTEGRACIONES_ENTREGA_BACKOFF_MAXIMO_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_BACKOFF_MAXIMO_SEGUNDOS", "3600"))
+INTEGRACIONES_ENTREGA_ESPERA_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_ESPERA_SEGUNDOS", "5"))
+INTEGRACIONES_ENTREGA_VIGENCIA_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_VIGENCIA_SEGUNDOS", "86400"))
+
+# --- Egreso de integraciones (AUD-005) -----------------------------------------
+# Además de la lista blanca de hosts, el transporte (`apps.http_seguro`) resuelve
+# el nombre UNA vez, exige que todas las IP sean públicas y conecta a esa IP ya
+# validada (sin segunda consulta DNS que aprovechar con rebinding). Red privada,
+# loopback, link-local (metadatos 169.254.169.254), CGNAT y reservadas quedan
+# bloqueadas salvo que infraestructura habilite el rango acá, en CIDR:
+#   SALUD_EGRESO_REDES_PERMITIDAS=10.20.0.0/16,fd12::/16
+EGRESO_REDES_PERMITIDAS = [
+    r.strip() for r in env("SALUD_EGRESO_REDES_PERMITIDAS", "").split(",") if r.strip()
+]
+# Puertos de destino habilitados. "*" habilita cualquiera (no recomendado).
+_egreso_puertos = env("SALUD_EGRESO_PUERTOS", "80,443").strip()
+EGRESO_PUERTOS_PERMITIDOS = None if _egreso_puertos == "*" else tuple(
+    int(p) for p in _egreso_puertos.split(",") if p.strip()
+)
 
 # --- Cache ------------------------------------------------------------------
 # `portal` guarda los contadores de intentos del portal del paciente. Va en la
@@ -464,6 +498,20 @@ INSTITUCIONAL_THROTTLE_RATES = {
 INSTITUCIONAL_LOGIN_FALLOS_EMAIL = int(env("INSTITUCIONAL_LOGIN_FALLOS_EMAIL") or "10")
 INSTITUCIONAL_LOGIN_FALLOS_IP = int(env("INSTITUCIONAL_LOGIN_FALLOS_IP") or "100")
 INSTITUCIONAL_LOGIN_VENTANA_SEGUNDOS = int(env("INSTITUCIONAL_LOGIN_VENTANA_SEGUNDOS") or "900")
+# Cupos de acciones caras por persona (#172, AUD-010; ver apps/limites_acciones.py).
+# Por cuenta y no por IP, para no bloquear a un hospital entero detrás de NAT.
+# Formato DRF «cantidad/periodo» (s, m, h, d); un valor mal escrito frena el arranque.
+ACCIONES_THROTTLE_RATES = {
+    alcance: env(f"SALUD_TASA_{alcance.upper()}", tasa)
+    for alcance, tasa in {
+        "exportacion": "60/hour",
+        "importacion": "30/hour",
+        "fhir_busqueda": "120/minute",
+    }.items()
+}
+for _alcance, _tasa in ACCIONES_THROTTLE_RATES.items():
+    if not re.fullmatch(r"[1-9][0-9]*/(s|m|h|d)[a-z]*", _tasa or ""):
+        raise ImproperlyConfigured(f"SALUD_TASA_{_alcance.upper()} debe ser «cantidad/periodo», por ejemplo 60/hour.")
 INSTITUCIONAL_OUTBOX_POLITICA = {
     clave: int(env(f"INSTITUCIONAL_OUTBOX_{clave.upper()}") or "0")
     for clave in ("max_intentos", "lease_segundos", "backoff_inicial_segundos", "backoff_maximo_segundos", "espera_segundos")
@@ -568,6 +616,10 @@ STORAGES = {
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Silenciar un aviso de `check --deploy` es una decisión registrada del dueño
+# (#188), no un arreglo: ids separados por coma, p. ej. `plexo.W001`.
+SILENCED_SYSTEM_CHECKS = [c.strip() for c in env("DJANGO_CHECKS_SILENCIADOS", "").split(",") if c.strip()]
 
 # --- Producción incompleta no arranca (#172, AUD-026) ---------------------- #
 #
