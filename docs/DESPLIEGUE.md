@@ -188,6 +188,23 @@ quedar en su valor de ejemplo:
 - [ ] **`SALUD_INTEGRACIONES_PERMITIDAS`** sólo con los hosts efectivamente
       autorizados. Viene vacía a propósito: la función está apagada hasta que
       infraestructura habilite cada host.
+- [ ] **Envíos POST de integraciones (#172 AUD-006).** Los POST salen después del
+      commit del caso con un `Idempotency-Key` y los reintenta un worker: dejar
+      corriendo `python manage.py procesar_integraciones` como proceso aparte
+      (`--una-pasada` para un cron, `--max-trabajos N`, por defecto 100). Para
+      conciliar: `--estado` (conteos JSON por estado, sin payloads) y `--reintentar <id>`
+      (devuelve una entrega `fallido` a `pendiente` con la misma clave). Variables
+      (por defecto): `SALUD_INTEGRACIONES_ENTREGA_INMEDIATA` (`true`),
+      `SALUD_INTEGRACIONES_ENTREGA_MAX_INTENTOS` (8),
+      `SALUD_INTEGRACIONES_ENTREGA_LEASE_SEGUNDOS` (120),
+      `SALUD_INTEGRACIONES_ENTREGA_BACKOFF_INICIAL_SEGUNDOS` (30),
+      `SALUD_INTEGRACIONES_ENTREGA_BACKOFF_MAXIMO_SEGUNDOS` (3600),
+      `SALUD_INTEGRACIONES_ENTREGA_ESPERA_SEGUNDOS` (5),
+      `SALUD_INTEGRACIONES_ENTREGA_VIGENCIA_SEGUNDOS` (86400). El destino debe
+      deduplicar por `Idempotency-Key`.
+      El servicio `integraciones` de `docker-compose.yml` ya lo corre (latido `integraciones`,
+      visible en el healthcheck). Una entrega es visible para el operador en el Admin
+      («Entregas de integración», sólo lectura, sin URL ni cuerpo) y en la línea de tiempo del caso.
 - [ ] **Egreso (AUD-005).** Todo pedido saliente (nodo de integración, padrón
       FHIR, RENAPER, catálogo geográfico) pasa por `apps.http_seguro`: sólo
       `https` en producción, sólo los puertos de `SALUD_EGRESO_PUERTOS`

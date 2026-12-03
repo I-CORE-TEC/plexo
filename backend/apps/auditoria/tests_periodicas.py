@@ -237,3 +237,14 @@ class RepartosVigiladosTests(TestCase):
         datos = latidos.estado()
         self.assertEqual(datos["servicios"]["repartos_eventos"]["estado"], "atrasado")
         self.assertIn("repartos_eventos", datos["atrasados"])
+
+
+class IntegracionesVigiladasTests(TestCase):
+    def test_el_worker_de_integraciones_callado_se_reporta_atrasado(self):
+        # #172 AUD-006: el worker que despacha los POST late en cada pasada.
+        latir("integraciones")
+        Latido.objects.filter(servicio="integraciones").update(
+            momento=timezone.now() - timedelta(minutes=11))
+        datos = latidos.estado()
+        self.assertEqual(datos["servicios"]["integraciones"]["estado"], "atrasado")
+        self.assertIn("integraciones", datos["atrasados"])
