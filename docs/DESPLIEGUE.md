@@ -27,7 +27,7 @@ no se nota desde afuera**:
 |---|---|---|
 | `db` | PostgreSQL 16 | Todo se cae, y se nota |
 | `backend` | Django + gunicorn | Todo se cae, y se nota |
-| `frontend` | nginx que sirve la app y proxea `/api/`, `/admin/` y `/static/` | Todo se cae, y se nota |
+| `frontend` | nginx que sirve la app y proxea `/api/`, `/admin/` y `/static/` (`/fhir/` da 404 hasta decidir D10) | Todo se cae, y se nota |
 | `tiempos` | Reactiva las esperas vencidas y avisa demoras, cada 2 min | **El sistema responde normalmente**, pero un paciente que entró a «observación 6 horas» no vuelve nunca y los avisos de demora no salen |
 | `repartos` | Procesa la distribución de gastos entre atenciones | Las solicitudes se acumulan en base y se recuperan al volver. No se pierde nada, pero los informes quedan desactualizados sin decirlo |
 | `costos` | Recupera hechos de atención pendientes de costear | Igual: se acumulan |
@@ -173,14 +173,21 @@ Se verificó leyendo `main`. No se verificó ninguna infraestructura en vivo.
     (`backend/apps/auditoria/latidos.py:91-108,232`).
   - Falta todo lo que depende del destino: bucket, claves y ensayo en una VM
     nueva.
-- **TLS y ruta FHIR (AUD-024): no hecho, depende de la topología.**
-  - `frontend/nginx.conf:21,31` **reemplaza** `X-Forwarded-Proto` con el
-    esquema que ve nginx. Detrás de un terminador TLS externo que le habla http,
-    Django ve http y redirige sin fin.
-  - `/fhir/` existe en Django (`backend/config/urls.py:185`), pero nginx no lo
-    proxea: cae en la SPA (`nginx.conf:9`).
-  - El cambio correcto depende de quién termina el TLS y de si se expone FHIR
-    (diseño §6.4, puntos 1 y 10). Por eso no se tocó.
+- **TLS y ruta FHIR (AUD-024): hecho en `frontend/nginx.conf`; la decisión D10 sigue abierta.**
+  - `X-Forwarded-Proto` ya no se pisa con `$scheme`: si nginx termina el TLS se
+    reenvía `$scheme` (https); si está detrás de un balanceador que le habla http,
+    se reenvía el header entrante cuando vale exactamente `https`. Django ve https
+    y deja de redirigir sin fin. Verificado: sin header, o con `http`,
+    `/api/estado/` responde 301; con `X-Forwarded-Proto: https` llega a la vista.
+  - `/fhir/` y `/fhir` responden **404 explícito** desde nginx, no el `index.html`
+    de la SPA. FHIR no se expone hasta que el dueño decida D10. Para exponerlo,
+    reemplazar el bloque `location ~ ^/fhir(/|$)` por un `proxy_pass
+    http://backend:8000` con los mismos `proxy_set_header` que `/api/`.
+  - Riesgo: si nginx queda expuesto por http sin proxy TLS delante, un cliente
+    puede mandar `X-Forwarded-Proto: https` y saltarse el redirect. El proxy debe
+    estar siempre delante.
+  - Prueba sin levantar el stack: `sh frontend/scripts/verificar-nginx.sh`
+    (`nginx -t` en Docker más las reglas anteriores).
 - **Retención (AUD-032): mecanismo hecho, plazos sin validar.**
   - `purgar_datos` funciona en seco por defecto y protege la historia clínica
     y los accesos (`backend/apps/auditoria/retencion.py:88-115`).
@@ -208,7 +215,7 @@ autoriza gastos, contrataciones ni despliegues.
 | D7 | Canal de alertas y guardias | Herramienta que consulte `/api/estado/`, a quién avisa y cómo escala | Un monitor externo con un usuario de solo lectura, que avise ante cualquier `atrasado`, con una guardia nombrada. | Alerta de archivado atrasado y de disco; verificar las tareas del #30. |
 | D8 | Indicadores de disponibilidad | Los que exija el contrato o la jurisdicción | Ninguna sin el contrato. | AUD-036. |
 | D9 | Dominio, DNS y HSTS | Dominio definitivo, TTL, fecha para el HSTS de un año | Primer despliegue con `DJANGO_HSTS_SECONDS` bajo; subirlo cuando el dominio esté confirmado. | `plexo.W002`, `plexo.W003` y TLS. |
-| D10 | Terminación TLS y FHIR (AUD-024) | TLS en el nginx propio o en un balanceador externo; FHIR expuesto o no | TLS en el nginx propio con `SALUD_PROXIES_DE_CONFIANZA=1` (diseño §6.4). FHIR sólo si hay una contraparte acordada (#188, §6). | El cambio de `frontend/nginx.conf`. |
+| D10 | Terminación TLS y FHIR (AUD-024) | TLS en el nginx propio o en un balanceador externo; FHIR expuesto o no | TLS en el nginx propio con `SALUD_PROXIES_DE_CONFIANZA=1` (diseño §6.4). FHIR sólo si hay una contraparte acordada (#188, §6). | El cambio de `frontend/nginx.conf` (hecho: reenvía `X-Forwarded-Proto` y `/fhir/` da 404 explícito; falta proxear `/fhir/` si el dueño decide exponerlo). |
 | D11 | Detalles del respaldo continuo (runbook §8) | `gcompat` o WAL-G compilado; base que no arranca con configuración a medias o que arranca sin archivar; con el disco lleno, detener la base o descartar WAL | Lo implementado: `gcompat`, no arrancar y detener la base. | Activar D3 sin sorpresas. |
 | D12 | Acceso operativo | SSH y restricción de `/admin/` por IP | Sólo SSH con clave y `/admin/` limitado a IPs de operación. | Exponer el sistema. |
 
