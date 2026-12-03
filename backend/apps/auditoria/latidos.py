@@ -117,6 +117,11 @@ ESPERADOS = {
     # Avisos de boxes ocupados sin actividad (#172); corre en el bucle de tiempos.
     "revisar_boxes": 15 * 60,
     "respaldar": 36 * 60 * 60,
+    # Listener de repartos (#172, AUD-018): late cada ~2 s mientras vive y su
+    # healthcheck exige un latido de los últimos 2 min. Diez minutos dan margen
+    # a un reinicio sin dejar callado a un listener caído; la cola atrasada se
+    # mira aparte en `cola_repartos`.
+    "repartos_eventos": 10 * 60,
 }
 
 
@@ -240,7 +245,9 @@ def estado() -> dict:
     última migración aplicada.
     """
     ahora = timezone.now()
-    ultimos = {l.servicio: l for l in Latido.objects.all()}
+    # El monitor deja su latido pero no se vigila a sí mismo ni sirve de
+    # referencia de arranque: se renueva en cada pasada y nunca envejece.
+    ultimos = {l.servicio: l for l in Latido.objects.exclude(servicio="vigilar_estado")}
     fallos = {f.servicio: f for f in FalloPeriodico.objects.filter(consecutivos__gt=0)}
     arranque = _arranque(ultimos)
 

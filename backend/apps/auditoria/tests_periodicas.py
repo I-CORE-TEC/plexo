@@ -2,18 +2,21 @@
 Procesos periódicos (#30): una falla deja señal y un proceso colgado no frena a los demás.
 """
 from contextlib import contextmanager
+from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.db import connection, transaction
+from django.test import TestCase, TransactionTestCase
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import Membresia, Usuario
 from apps.auditoria import latidos
 from apps.auditoria.latidos import FalloPeriodico, Latido, latir, registrar_fallo
-from apps.auditoria.periodicas import Planificador
+from apps.auditoria.periodicas import Planificador, reciclar_conexiones
 from apps.casos.models import Notificacion
 from apps.instituciones.models import Institucion
 
@@ -204,3 +207,33 @@ class CandadoTests(TestCase):
             self.assertIn("otra pasada", out.getvalue())
         self.assertEqual(Notificacion.objects.count(), 0)
         self.assertEqual(Latido.objects.count(), 0)
+
+
+class ReciclarConexionesTests(TransactionTestCase):
+    """`_fallo` no puede matar la transacción de quien lo llama (CI de #30)."""
+
+    def test_fuera_de_una_transaccion_cierra_la_conexion(self):
+        connection.ensure_connection()
+        reciclar_conexiones()
+        self.assertIsNone(connection.connection)
+        self.assertTrue(Latido.objects.count() >= 0)  # reconecta sola
+
+    def test_dentro_de_una_transaccion_no_la_toca(self):
+        with transaction.atomic():
+            Latido.objects.create(servicio="x")
+            reciclar_conexiones()
+            self.assertIsNotNone(connection.connection)
+            self.assertTrue(Latido.objects.filter(servicio="x").exists())
+
+
+class RepartosVigiladosTests(TestCase):
+    def test_el_listener_de_repartos_esta_entre_los_esperados(self):
+        self.assertEqual(latidos.ESPERADOS["repartos_eventos"], 10 * 60)
+
+    def test_un_listener_callado_se_reporta_atrasado(self):
+        latir("repartos_eventos")
+        Latido.objects.filter(servicio="repartos_eventos").update(
+            momento=timezone.now() - timedelta(minutes=11))
+        datos = latidos.estado()
+        self.assertEqual(datos["servicios"]["repartos_eventos"]["estado"], "atrasado")
+        self.assertIn("repartos_eventos", datos["atrasados"])

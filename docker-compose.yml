@@ -90,6 +90,39 @@ services:
       backend:
         condition: service_healthy
 
+  # Monitor de procesos periódicos (#30): evalúa lo mismo que `/api/estado/` y
+  # consulta `/api/health/`; avisa al pasar a alerta, mientras siga y al
+  # recuperarse. Sin ALERTA_ESTADO_CORREOS ni ALERTA_ESTADO_WEBHOOK sólo escribe
+  # una línea ERROR en su log: quién recibe la alerta es una decisión pendiente.
+  # No se vigila a sí mismo: un chequeo externo sobre `/api/health/` cubre eso.
+  monitor:
+    build: ./backend
+    command: ["python", "manage.py", "vigilar_estado", "--intervalo", "${INTERVALO_MONITOR:-60}"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-salud}:${POSTGRES_PASSWORD:-salud}@db:5432/${POSTGRES_DB:-salud}
+      DATABASE_SSL: "false"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-change-me}
+      NOMBRE_SISTEMA: ${NOMBRE_SISTEMA:-PLEXO}
+      ENTORNO: ${ENTORNO:-produccion}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
+      SEED_DEMO: "0"
+      EJECUTAR_MIGRACIONES: "0"
+      MONITOR_HEALTH_URL: ${MONITOR_HEALTH_URL:-http://backend:8000/api/health/}
+      ALERTA_ESTADO_CORREOS: ${ALERTA_ESTADO_CORREOS:-}
+      ALERTA_ESTADO_WEBHOOK: ${ALERTA_ESTADO_WEBHOOK:-}
+      ALERTA_ESTADO_REPETIR_MIN: ${ALERTA_ESTADO_REPETIR_MIN:-60}
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-true}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+
   # Repartos por eventos: la fuente y su solicitud se confirman juntas.
   # El proceso recibe NOTIFY después del commit; la cola sobrevive a reinicios.
   repartos:

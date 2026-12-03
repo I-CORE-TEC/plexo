@@ -79,6 +79,19 @@ def lanzar_subproceso(nombre, argv):
     return HijoReal([sys.executable, "manage.py", *argv])
 
 
+def reciclar_conexiones():
+    """
+    Cierra las conexiones abiertas para que la próxima consulta reconecte.
+
+    Sólo las que no están dentro de un `atomic`: cerrar una en medio de una
+    transacción (un `TestCase`, o quien nos llame dentro de una) la mataría y
+    rompería todo lo que sigue. Fuera de una transacción es inocuo.
+    """
+    for conexion in connections.all(initialized_only=True):
+        if not conexion.in_atomic_block:
+            conexion.close()
+
+
 class _Estado:
     def __init__(self, nombre, timeout):
         self.nombre, self.timeout = nombre, timeout
@@ -107,7 +120,7 @@ class Planificador:
         registrar_fallo(e.nombre, detalle)
         # El runner vive días y sólo toca la base acá: si Postgres se reinició,
         # una conexión vieja haría fallar todos los registros siguientes.
-        connections.close_all()
+        reciclar_conexiones()
 
     def _arrancar(self, e):
         ahora = self.reloj()
