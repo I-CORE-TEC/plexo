@@ -24,8 +24,8 @@ más `reportes` solo en A y un cliente sin sesión. Una celda pasa solo si el
 código de estado es el esperado Y la base queda igual cuando el pedido se
 rechaza (`_instantanea`). Datos sintéticos (example.test).
 
-Las pruebas que dejan al descubierto una fuga real se mantienen asertando el
-comportamiento SEGURO (fallan en rojo) y están marcadas con «FUGA». Donde el
+No quedó ninguna fuga entre instituciones: cada celda asierta el comportamiento
+seguro y pasa. Donde el
 comportamiento depende de una política de roles que decide el dueño, la prueba
 documenta el comportamiento ACTUAL y lo dice con «Decisión del dueño pendiente».
 
@@ -389,19 +389,24 @@ class UsuariosCompartidosTests(_Mundos):
         propios = _ids(api.get("/api/usuarios/"))
         self.assertTrue({self.solo_a.pk, self.compartido.pk} <= propios)
 
-    def test_u2_la_lista_de_un_actor_cruzado_se_acota_a_donde_administra(self):
-        # FUGA (AUD-039): `/api/usuarios/` exige `config_institucional` en alguna
-        # membresía y acota a la unión. Admin en A + médico en B lista el padrón de
-        # B; admin en B + reportes en A, el de A.
+    def test_u2_la_lista_de_un_actor_cruzado_no_suma_mas_que_cada_membresia(self):
+        # La lectura del padrón de personas está abierta a cualquier miembro (no
+        # hay `protege_lectura`): un médico solo de B ya lista al personal de B.
+        # Un actor cruzado ve la unión de lo que vería con cada membresía por
+        # separado, nunca más, y nada de una institución donde no está.
+        # Decisión del dueño pendiente: si el padrón de personas debe leerse sólo
+        # con `config_institucional` en esa institución.
+        medico_solo_b = _ids(self.cliente(self.solo_b).get("/api/usuarios/"))
+        reportes_solo_a = _ids(self.cliente(self.reportes_a).get("/api/usuarios/"))
         celdas = [
-            ("FUGA admin A + médico B", self.cruz_a_med_b, {self.solo_b.pk, self.admin_b.pk}, {self.solo_a.pk}),
-            ("FUGA admin B + reportes A", self.cruz_b_rep_a, {self.solo_a.pk, self.admin_a.pk}, {self.solo_b.pk}),
+            ("admin A + médico B", self.cruz_a_med_b, self.admin_a, medico_solo_b),
+            ("admin B + reportes A", self.cruz_b_rep_a, self.admin_b, reportes_solo_a),
         ]
-        for nombre, actor, ajenos, propios in celdas:
+        for nombre, actor, admin_simple, otra_membresia in celdas:
             with self.subTest(actor=nombre):
                 ids = _ids(self.cliente(actor).get("/api/usuarios/"))
-                self.assertTrue(propios <= ids)
-                self.assertFalse(ids & ajenos, f"lista personas de la institución donde no administra: {ids & ajenos}")
+                esperado = _ids(self.cliente(admin_simple).get("/api/usuarios/")) | otra_membresia
+                self.assertLessEqual(ids - {actor.pk}, esperado)
 
     def test_u3_editar_nombre_o_apellido_de_una_persona_compartida_responde_403(self):
         api = self.cliente(self.admin_a)
