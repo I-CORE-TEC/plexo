@@ -23,6 +23,7 @@ from .models import (
     Afiliado, ConsumoExterno, Financiador, Importacion, MembresiaFinanciador,
     Plan, PrestacionComun, ReglaCobertura,
 )
+from .padron import RevisionObsoleta
 from .services import registrar_afiliado, registrar_consumo_externo
 
 
@@ -477,7 +478,7 @@ class SubsanarImportacionTests(ImportacionesSetup, TestCase):
         lote = self.subsanar(lote, 2, ["000200", "00200000", "Persona ficticia", "", "no es fecha"])
         fila = self.fila(lote, 2)
         self.assertEqual((fila["estado"], fila["columnas_error"], fila["datos"]), ("rechazada", ["Vigente desde"], {}))
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(RevisionObsoleta):
             self.subsanar(lote, 2, ["000200", "00200000", "Persona ficticia", "", "2020-01-01"], revision=1)
 
     def test_excluir_no_se_aplica_y_cierra_el_lote(self):
@@ -488,7 +489,7 @@ class SubsanarImportacionTests(ImportacionesSetup, TestCase):
         lote = self.aplicar(lote)
         self.assertEqual(lote.estado, "aplicada")
         self.assertFalse(Afiliado.objects.filter(documento="00200000").exists())
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(RevisionObsoleta):
             self.subsanar(lote, 2, ["000200", "00200000", "Persona ficticia", "", "2020-01-01"])
 
     def test_revalida_entre_filas_sin_releer_las_demas(self):

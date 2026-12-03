@@ -55,8 +55,10 @@ def seleccionar_afiliacion(*, caso, usuario, afiliado=None, particular=False, de
     elif afiliado:
         afiliado = Afiliado.objects.select_for_update().get(pk=afiliado.pk)
         from .vigencias import convenio_aplicable, tiene_cobertura
-        cubierto, motivo = tiene_cobertura(afiliado)
-        if motivo == "sin_cobertura":
+        # `estado_cobertura`, no `motivo`: pisaba el motivo que escribió la
+        # persona y el caso guardaba «vigente» como razón de la selección (#14).
+        cubierto, estado_cobertura = tiene_cobertura(afiliado)
+        if estado_cobertura == "sin_cobertura":
             raise ValidationError("El registro es sólo administrativo. Habilitá cobertura antes de seleccionarlo para una atención.")
         if not cubierto:
             raise ValidationError("La afiliación no está vigente para una nueva selección. Los casos anteriores conservan su afiliación.")

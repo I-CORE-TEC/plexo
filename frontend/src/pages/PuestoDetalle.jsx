@@ -32,7 +32,12 @@ export default function PuestoDetalle() {
   });
 
   const tomar = useAccion((caso) => api.post(`/casos/${caso}/tomar/`), {
-    onError: (e) => toast.deError(e, "No se pudo tomar el caso."),
+    onError: (e) => {
+      toast.deError(e, "No se pudo tomar el caso.");
+      // 409: otra persona lo tomó antes. Se relee el puesto para que la fila
+      // deje de ofrecer «Tomar» y muestre a quién quedó asignado.
+      if (e?.status === 409) q.refetch();
+    },
   });
   const llamar = useAccion(({ caso, box }) => api.post(`/casos/${caso}/llamar/`, { box_id: box }), {
     onError: (e) => toast.deError(e, "No se pudo llamar al paciente."),
