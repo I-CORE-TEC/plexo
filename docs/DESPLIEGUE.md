@@ -32,11 +32,116 @@ no se nota desde afuera**:
 | `repartos` | Procesa la distribución de gastos entre atenciones | Las solicitudes se acumulan en base y se recuperan al volver. No se pierde nada, pero los informes quedan desactualizados sin decirlo |
 | `costos` | Recupera hechos de atención pendientes de costear | Igual: se acumulan |
 | `respaldos` | Respaldo diario **con restauración verificada** | Deja de haber respaldos nuevos, en silencio |
+| `monitor` | Evalúa lo mismo que `/api/estado/`, consulta `/api/health/` y avisa (ver «Monitor de alertas») | Nadie avisa si otro proceso se cae: por eso hay que vigilarlo desde afuera (`/api/health/`) |
 
-**Esa es la razón de `/api/estado/`**: devuelve el latido de los cuatro y un 503 si
-alguno se quedó callado. Es el endpoint que hay que monitorear. `/api/health/` es
+**Esa es la razón de `/api/estado/`**: devuelve el latido y los fallos de cada
+tarea periódica y un 503 si alguna se quedó callada o falló repetidamente. Es el endpoint que hay que monitorear. `/api/health/` es
 otra cosa: responde si la instancia puede atender y si llega a la base, va sin
 autenticación y por eso no cuenta nada del sistema.
+
+### Tareas periódicas: aislamiento, fallos y umbrales (#30)
+
+`tiempos`, `costos` y `respaldos` corren `python manage.py correr_periodicas
+TAREA... --intervalo S`. Cada tarea es **su propio proceso hijo**, con su
+cadencia y su tiempo máximo: una pasada colgada de `correr_tiempos` ya no
+posterga `recordar_turnos` ni `alertar_saturacion` (antes iban en serie en un
+`while true` con `|| true`, y un cuelgue frenaba todo sin señal). Nunca hay dos
+pasadas de la misma tarea a la vez dentro de un runner.
+
+| Tarea | Servicio | Cadencia | Corte | Atrasada si no termina bien en | Fallos seguidos para alertar |
+|---|---|---|---|---|---|
+| `correr_tiempos` | `tiempos` | `INTERVALO_TIEMPOS` (120 s) | 10 min | 15 min | 2 |
+| `revisar_boxes` | `tiempos` | `INTERVALO_TIEMPOS` | 5 min | 15 min | 2 |
+| `recordar_turnos` | `tiempos` | `INTERVALO_TIEMPOS` | 10 min | 60 min | 2 |
+| `alertar_saturacion` | `tiempos` | `INTERVALO_TIEMPOS` | 10 min | 60 min | 2 |
+| `procesar_costos` | `costos` | `INTERVALO_COSTOS` (120 s) | 15 min | 15 min | 2 |
+| `respaldar` | `respaldos` | `INTERVALO_RESPALDO` (24 h) | 4 h | 36 h | 1 |
+| `repartos_eventos` (listener `escuchar_repartos`) | `repartos` | continuo: late cada ~2 s | no aplica (no es una pasada) | 10 min | no aplica |
+
+El listener de `repartos` no pasa por `correr_periodicas`: su latido
+`repartos_eventos` se vigila igual que los demás, con 10 minutos de margen (su
+healthcheck de Docker pide uno de los últimos 2 min; el margen absorbe un
+reinicio sin dejar callado a un listener caído). La cola de repartos atrasada se
+informa aparte como `cola_repartos` (AUD-018).
+
+- **Éxito**: el comando deja su latido al terminar (como antes) y pone en cero
+  sus fallos seguidos.
+- **Fallo**: salida distinta de cero, corte por tiempo o un proceso que no pudo
+  arrancar quedan en `FalloPeriodico` con hora, detalle y contador. En
+  `/api/estado/` cada tarea informa `fallos_consecutivos` y
+  `ultimo_fallo_hace_segundos`; al llegar al umbral pasa a `"falló"`, entra en
+  `atrasados` y el endpoint da **503**. Un único fallo de una tarea de 2 min no
+  alerta (lo absorbe la pasada siguiente); un respaldo fallido sí, en el acto.
+- **Concurrencia**: `recordar_turnos` y `alertar_saturacion` toman un candado
+  consultivo de PostgreSQL; si otra pasada (otro runner o una corrida a mano)
+  lo tiene, salen sin avisar ni latir. `correr_tiempos` y `revisar_boxes` ya
+  toman cada fila con `skip_locked`.
+- **Prueba a mano**: `python manage.py correr_periodicas correr_tiempos
+  --intervalo 60 --una-vez` corre una pasada con las mismas reglas y sale con
+  error si falló.
+- **Railway (QA)**: hoy no despliega `tiempos`, `costos` ni `respaldos`
+  (`.railway/` solo declara la API, la web y el cron de geografía). Si se
+  agregan, el comando de arranque es el mismo `correr_periodicas`.
+
+### Monitor de alertas (`monitor`, #30)
+
+`python manage.py vigilar_estado` (servicio `monitor` del compose, misma imagen
+que `backend`, `restart: unless-stopped`) corre cada `INTERVALO_MONITOR` (60 s)
+y evalúa **la misma condición que `/api/estado/`** (`latidos.estado()`; si la
+base o la evaluación fallan, eso ya es alerta) más un `GET` a
+`MONITOR_HEALTH_URL` (por defecto `http://backend:8000/api/health/`, 10 s; todo
+distinto de 200 o un timeout es alerta). No cambia la autenticación de
+`/api/estado/`: lee la condición desde adentro, sin usuario de servicio.
+
+| Evento | Qué hace |
+|---|---|
+| Pasa de bien a mal (o aparece un problema nuevo) | Un aviso con los servicios afectados |
+| Sigue mal | Repite cada `ALERTA_ESTADO_REPETIR_MIN` (60 min) |
+| Vuelve todo a la normalidad | Un aviso de «recuperado» |
+
+Canales, todos opcionales, por variable de entorno:
+
+- `ALERTA_ESTADO_CORREOS`: direcciones separadas por coma; usa los `EMAIL_*` y
+  `DEFAULT_FROM_EMAIL` del sistema.
+- `ALERTA_ESTADO_WEBHOOK`: URL http(s) que recibe un `POST` JSON
+  `{"estado": "alerta|alerta (sigue sin resolverse)|recuperado", "atrasados": [...], "detalle": "...", "momento": "ISO-8601"}`
+  (10 s de timeout).
+- Siempre: una línea `ERROR` por alerta en el log del contenedor
+  (`docker compose logs monitor`). Un canal que falla se anota en el log y no
+  tumba al monitor ni al otro canal.
+
+`python manage.py vigilar_estado --una-vez` hace una sola pasada y sale con
+código 1 si hay algo mal (sirve para probar a mano o desde un cron externo).
+
+**Límite conocido**: el monitor no se vigila a sí mismo (su latido
+`vigilar_estado` no integra los esperados, para que no se alerte a sí mismo).
+Si el contenedor muere, nadie avisa; eso lo cubre un chequeo externo de
+disponibilidad sobre `/api/health/` (decisión del dueño, abajo).
+
+**Pendiente de decisión del dueño**: quién recibe las alertas y por qué canal
+(correos, webhook, ambos), cada cuánto repetir, y quién opera el chequeo externo
+de `/api/health/`. Por defecto no hay canales configurados: sólo log.
+
+**Ver una alerta en local** (de punta a punta, con Mailpit como buzón):
+
+```bash
+# 1. Buzón de prueba (SMTP en 1025, web en http://localhost:8025)
+docker run -d --name mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit
+
+# 2. Levantar con el monitor apuntando al buzón (en .env o exportando)
+export EMAIL_HOST=host.docker.internal EMAIL_PORT=1025 EMAIL_USE_TLS=false
+export ALERTA_ESTADO_CORREOS=ops@example.org INTERVALO_MONITOR=10
+docker compose -f docker-compose.yml up -d backend monitor
+
+# 3. Forzar un fallo de una tarea (dos seguidos ponen `correr_tiempos` en «falló»)
+docker compose -f docker-compose.yml exec backend python manage.py shell -c   "from apps.auditoria.latidos import registrar_fallo as r; r('correr_tiempos','prueba'); r('correr_tiempos','prueba')"
+# `/api/estado/` (con sesión) da 503 con estado «falló»; en ≤ 10 s llega el correo
+# «ALERTA» a http://localhost:8025 y `docker compose logs monitor` muestra la línea ERROR.
+
+# 4. Recuperar: una pasada buena corta la racha
+docker compose -f docker-compose.yml exec backend python manage.py correr_periodicas correr_tiempos --intervalo 60 --una-vez
+# En ≤ 10 s llega el correo «RECUPERADO».
+```
 
 > **Sólo `backend` aplica migraciones.** Los demás arrancan con
 > `EJECUTAR_MIGRACIONES=0` y esperan a que esté sano. Cuatro contenedores de la
@@ -229,7 +334,8 @@ en CI.
 Esto no está construido y hay que decidirlo con el cliente:
 
 - **Dónde se hospeda.** Es el bloqueo declarado del proyecto.
-- **Herramienta de monitoreo** que consulte `/api/estado/` y a quién alerta.
+- **A quién alerta el `monitor`** y por qué canal (hoy sólo log), y el chequeo
+  externo de `/api/health/` que vigila al propio monitor.
 - **Política de alertas, guardias técnicas y escalamiento.**
 - **Indicadores de disponibilidad** exigidos por contrato o jurisdicción.
 
