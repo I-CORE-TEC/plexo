@@ -121,6 +121,34 @@ services:
       start_period: 30s
       retries: 3
 
+  # Envíos POST de integraciones (#172 AUD-006): el caso guarda la intención y
+  # este proceso la despacha con `Idempotency-Key` y reintentos acotados. La
+  # cola es una tabla, así que sobrevive a reinicios.
+  integraciones:
+    build: ./backend
+    entrypoint: ["python"]
+    command: ["manage.py", "procesar_integraciones"]
+    user: "10001:10001"
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-salud}:${POSTGRES_PASSWORD:-salud}@db:5432/${POSTGRES_DB:-salud}
+      DATABASE_SSL: "false"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-change-me}
+      ENTORNO: ${ENTORNO:-produccion}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
+      SEED_DEMO: "0"
+      SEED_GUARDIA: "0"
+      SALUD_INTEGRACIONES_PERMITIDAS: ${SALUD_INTEGRACIONES_PERMITIDAS:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "shell", "-c", "from datetime import timedelta; from django.utils import timezone; from apps.auditoria.latidos import Latido; import sys; sys.exit(0 if Latido.objects.filter(servicio='integraciones', momento__gte=timezone.now()-timedelta(minutes=2)).exists() else 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+
   # Recuperación económica separada del reloj clínico: un lote de costos lento
   # no puede retrasar reactivaciones, recordatorios ni alertas del paciente.
   # La cadencia es operativa y configurable; no expresa un SLA de costeo.

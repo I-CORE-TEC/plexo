@@ -97,6 +97,9 @@ quedar en su valor de ejemplo:
       `SALUD_INTEGRACIONES_ENTREGA_ESPERA_SEGUNDOS` (5),
       `SALUD_INTEGRACIONES_ENTREGA_VIGENCIA_SEGUNDOS` (86400). El destino debe
       deduplicar por `Idempotency-Key`.
+      El servicio `integraciones` de `docker-compose.yml` ya lo corre (latido `integraciones`,
+      visible en el healthcheck). Una entrega es visible para el operador en el Admin
+      («Entregas de integración», sólo lectura, sin URL ni cuerpo) y en la línea de tiempo del caso.
 - [ ] **Portal del paciente.** `EMAIL_HOST` y sus credenciales, `DEFAULT_FROM_EMAIL`
       y `PORTAL_URL_BASE` con el dominio real; sin correo nadie puede confirmar su
       cuenta ni recuperar la contraseña. `RENAPER_MODO` en `real` (con `simulado`

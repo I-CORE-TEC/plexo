@@ -824,7 +824,16 @@ def _llamar_externo(caso: Caso, nodo: Nodo, autor=None):
 
     metodo = (cfg.get("metodo") or "GET").upper()
     cuerpo = cfg.get("cuerpo")
-    datos = json.dumps(cuerpo).encode() if (cuerpo and metodo != "GET") else None
+    if metodo != "GET":
+        # «Enviar y seguir» (#172 AUD-006): un POST nunca hace esperar al caso ni
+        # se emite antes del commit. Sólo se guarda la intención; la respuesta no
+        # se lee, así que `guardar_en` y `obligatorio` no aplican (la publicación
+        # los rechaza; una versión vieja que los traiga los ve ignorados).
+        from .entregas import programar
+
+        programar(caso, nodo, url, metodo, cuerpo)
+        return
+    datos = None
     pedido = Request(url, data=datos, method=metodo)
     pedido.add_header("Content-Type", "application/json")
     pedido.add_header("Accept", "application/json")
@@ -2730,7 +2739,16 @@ def validar_version(version) -> list[dict]:
         #    habilitó. Avisarlo al publicar es mucho mejor que descubrirlo con un
         #    paciente esperando: el flujo se dibuja hoy y se ejecuta mañana.
         if n.tipo == Nodo.Tipo.INTEGRACION:
-            url = ((n.config or {}).get("url") or "").strip()
+            cfg_i = n.config or {}
+            if (str(cfg_i.get("metodo") or "GET").upper() != "GET" and cfg_i.get("fhir") != "Patient"
+                    and (cfg_i.get("guardar_en") or cfg_i.get("obligatorio"))):
+                problemas.append({"sev": "error", "nodo_id": n.pk,
+                                  "titulo": "Envío con respuesta o detención",
+                                  "detalle": f"«{n.titulo}» es un POST: se envía después de guardar el paso y "
+                                             "el caso no espera la respuesta, así que no puede guardarla "
+                                             "(guardar_en) ni detener el caso (obligatorio). Usá un GET si "
+                                             "necesitás el dato."})
+            url = (cfg_i.get("url") or "").strip()
             if not url:
                 problemas.append({"sev": "error", "nodo_id": n.pk,
                                   "titulo": f"«{n.titulo}» no tiene URL",

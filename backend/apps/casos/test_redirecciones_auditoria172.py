@@ -79,7 +79,8 @@ class RedireccionesIntegracionAuditoria172Tests(TestCase):
     def test_generico_get_y_post_no_contactan_destino_en_cinco_redirects(self):
         self.assertTrue(motor._host_permitido(self.url))
         self.assertFalse(motor._host_permitido(self.location))
-        for metodo in ("GET", "POST"):
+        # POST ya no sale en línea (AUD-006): su redirect se cubre en test_entrega_aud006.
+        for metodo in ("GET",):
             for codigo in (301, 302, 303, 307, 308):
                 with self.subTest(metodo=metodo, codigo=codigo):
                     self.destinos.clear()
@@ -116,7 +117,8 @@ class RedireccionesIntegracionAuditoria172Tests(TestCase):
         self.assertIn("Integración fallida", EventoCaso.objects.filter(caso=self.caso).last().titulo)
 
     def test_respuestas_200_legitimas_generica_y_fhir_siguen_funcionando(self):
-        for metodo in ("GET", "POST"):
+        # POST ya no sale en línea (AUD-006): su redirect se cubre en test_entrega_aud006.
+        for metodo in ("GET",):
             motor._llamar_externo(self.caso, self.nodo(url=self.url, metodo=metodo, cuerpo={"dato": "sintético"}))
             self.assertEqual(EventoCaso.objects.filter(caso=self.caso).last().detalle, "consulta realizada")
         paciente, motivo = cliente.buscar_paciente_con_motivo(self.url, "DNI_SINTETICO")

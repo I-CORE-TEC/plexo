@@ -399,6 +399,17 @@ INTEGRACIONES_PERMITIDAS = [
 # servicio lento colgaría el avance del caso.
 INTEGRACIONES_TIMEOUT = int(env("SALUD_INTEGRACIONES_TIMEOUT", "6"))
 
+# Envíos POST de integraciones (#172 AUD-006): se guardan con el caso y salen
+# después del commit, con `Idempotency-Key` y reintentos acotados. Ver
+# apps/casos/entregas.py y docs/INTEGRACION-API.md.
+INTEGRACIONES_ENTREGA_INMEDIATA = env("SALUD_INTEGRACIONES_ENTREGA_INMEDIATA", "true").lower() in ("1", "true", "yes")
+INTEGRACIONES_ENTREGA_MAX_INTENTOS = int(env("SALUD_INTEGRACIONES_ENTREGA_MAX_INTENTOS", "8"))
+INTEGRACIONES_ENTREGA_LEASE_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_LEASE_SEGUNDOS", "120"))
+INTEGRACIONES_ENTREGA_BACKOFF_INICIAL_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_BACKOFF_INICIAL_SEGUNDOS", "30"))
+INTEGRACIONES_ENTREGA_BACKOFF_MAXIMO_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_BACKOFF_MAXIMO_SEGUNDOS", "3600"))
+INTEGRACIONES_ENTREGA_ESPERA_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_ESPERA_SEGUNDOS", "5"))
+INTEGRACIONES_ENTREGA_VIGENCIA_SEGUNDOS = int(env("SALUD_INTEGRACIONES_ENTREGA_VIGENCIA_SEGUNDOS", "86400"))
+
 # --- Cache ------------------------------------------------------------------
 # `portal` guarda los contadores de intentos del portal del paciente. Va en la
 # base y no en memoria porque gunicorn corre varios workers: en memoria cada uno

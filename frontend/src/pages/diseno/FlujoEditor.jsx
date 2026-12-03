@@ -6,6 +6,7 @@ import { Icon } from "../../components/icons";
 import { estadoCaso, estadoVersion } from "../../lib/dominio";
 import { TIPOS_NODO, catDe } from "@/lib/nodos";
 import { useToast } from "@/components/ui/toast";
+import { configAlCambiarMetodo, mostrarGuardarRespuesta, mostrarObligatorio } from "./FlujoEditorIntegracion.js";
 
 const NODO_W = 200;
 // Alto del nodo. Es FIJO, no un mínimo: las conexiones salen y entran a media
@@ -3211,17 +3212,14 @@ function PanelNodo({ nodo, version, soloLectura, enVentana, flujoInstId, flujoAr
               <>
                 <Field label="Método">
                   <Select value={(nodo.config || {}).metodo || "GET"} onChange={(e) => {
-                    const metodo = e.target.value;
                     // POST no espera ni guarda la respuesta: se limpian las opciones que no aplican.
-                    setConfig(metodo === "POST"
-                      ? { metodo, guardar_en: null, ruta: null, obligatorio: false }
-                      : { metodo });
+                    setConfig(configAlCambiarMetodo(e.target.value));
                   }}>
                     <option value="GET">GET (consultar)</option>
                     <option value="POST">POST (enviar)</option>
                   </Select>
                 </Field>
-                {((nodo.config || {}).metodo || "GET") === "POST" ? (
+                {!mostrarGuardarRespuesta(nodo.config) ? (
                   <div style={{ fontSize: "var(--text-xs)", color: "var(--color-texto-debil)", lineHeight: 1.5 }}>
                     El envío sale después de guardar el paso, con una clave que evita duplicados.
                     El caso no espera la respuesta.
@@ -3247,7 +3245,7 @@ function PanelNodo({ nodo, version, soloLectura, enVentana, flujoInstId, flujoAr
                 )}
               </>
             )}
-            {((nodo.config || {}).fhir || ((nodo.config || {}).metodo || "GET") !== "POST") && (
+            {mostrarObligatorio(nodo.config) && (
               <Checkbox
                 checked={!!(nodo.config || {}).obligatorio}
                 onChange={(e) => setConfig({ obligatorio: e.target.checked })}

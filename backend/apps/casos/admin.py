@@ -7,7 +7,7 @@ from apps.admin_alcance import AlcanceInstitucionalAdmin, AlcanceInstitucionalIn
 from apps.formularios.integridad import bloquear_formularios, congelar_formularios
 from apps.formularios.models import Campo
 
-from .models import Caso, EventoCaso, ItemFila, ValorCampo
+from .models import Caso, EntregaIntegracion, EventoCaso, ItemFila, ValorCampo
 
 
 class ValorCampoInline(AlcanceInstitucionalInline, admin.TabularInline):
@@ -57,3 +57,27 @@ class ItemFilaAdmin(AlcanceInstitucionalAdmin, admin.ModelAdmin):
 class EventoCasoAdmin(AlcanceInstitucionalAdmin, admin.ModelAdmin):
     list_display = ("titulo", "caso", "autor", "fecha")
     search_fields = ("titulo",)
+
+
+@admin.register(EntregaIntegracion)
+class EntregaIntegracionAdmin(AlcanceInstitucionalAdmin, admin.ModelAdmin):
+    """Estado de los envíos POST (#172 AUD-006). Sólo lectura: se concilia por comando."""
+
+    list_display = ("id", "titulo", "caso", "metodo", "estado", "intentos", "codigo_http", "resultado",
+                    "disponible_en", "terminado_en")
+    list_filter = ("estado", "metodo")
+    search_fields = ("titulo", "clave_idempotencia")
+    # La URL y el cuerpo no se muestran: pueden llevar datos del paciente o credenciales.
+    exclude = ("url", "cuerpo")
+    readonly_fields = tuple(
+        f.name for f in EntregaIntegracion._meta.fields if f.name not in ("url", "cuerpo")
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

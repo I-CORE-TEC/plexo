@@ -253,6 +253,7 @@ AUD-006, #31). Los GET siguen siendo sincrónicos.
 - El POST no guarda la respuesta ni detiene el caso: la publicación rechaza
   `guardar_en` y `obligatorio` en un nodo POST («Envío con respuesta o detención»).
 - El ensayo del diseñador sigue sin salir a la red y no crea entregas.
+- Todo método distinto de GET sigue este camino (hoy el editor sólo ofrece GET y POST).
 - **Conciliación**: `python manage.py procesar_integraciones --estado` muestra
   conteos por estado (JSON, sin payloads). Si una respuesta se perdió y la entrega
   quedó `fallido`, `--reintentar <id>` la vuelve a `pendiente` con un plazo nuevo y la
