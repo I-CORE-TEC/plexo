@@ -156,6 +156,21 @@ export function mensajeError(error, porDefecto = "No se pudo completar la operac
   return porDefecto;
 }
 
+/**
+ * Convierte una respuesta fallida de una descarga por `fetch` en un `ApiError`,
+ * para que el toast muestre el `detail` del servidor (por ejemplo el 429 del
+ * cupo de exportaciones) y no un «HTTP 429» que nadie ve.
+ */
+export async function errorDeRespuesta(res) {
+  let data = null;
+  try {
+    data = await parse(res);
+  } catch {
+    data = null;
+  }
+  return new ApiError(res.status, data);
+}
+
 export async function parse(res) {
   const text = await res.text();
   if (!text) return null;
