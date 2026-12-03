@@ -53,6 +53,10 @@ psycopg.OperationalError: connection failed
 
 Son de infraestructura, no de código. **Pararlos antes de correr.**
 
+El presupuesto de conexiones de producción (cuántas entran en `max_connections`) está
+en [DESPLIEGUE.md](DESPLIEGUE.md#conexiones-y-límites-de-tiempo); sus pruebas son
+`config.test_conexiones` (incluyen consultas reales contra `statement_timeout`).
+
 ### 3. Dos corridas a la vez se destruyen entre sí
 
 Las dos usan la misma base `test_salud`. La que termina primero la borra, y la otra

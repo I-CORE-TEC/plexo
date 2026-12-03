@@ -23,6 +23,7 @@ from apps.flujos.models import Conexion, Nodo, VersionFlujo
 from apps.flujos.serializers import NodoSerializer, VersionFlujoSerializer
 from apps.instituciones.models import Area
 from . import autorizaciones as a, models as m
+from .padron import RevisionObsoleta
 from .esperas import continuar, registrar_espera, validar_avance, vencer_autorizaciones
 from .test_autorizaciones import AutorizacionSetup
 
@@ -401,7 +402,9 @@ class ConcurrenciaEsperasTests(EsperaSetup, TransactionTestCase):
                 try:
                     self.aprobar(m.SolicitudAutorizacion.objects.get(pk=obj.pk))
                     return "aprobada"
-                except ValidationError:
+                except (ValidationError, RevisionObsoleta):
+                    # Si el reloj gana la carrera, la aprobación llega con una revisión
+                    # vieja y se rechaza con 409 (1d5f35b): también es un rechazo válido.
                     return "resolucion_rechazada"
             finally:
                 close_old_connections()

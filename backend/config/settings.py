@@ -239,10 +239,14 @@ if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.parse(
             DATABASE_URL,
-            conn_max_age=600,
             ssl_require=env_bool("DATABASE_SSL", True),
         )
     }
+    # Persistencia, chequeo de salud y límites de tiempo por sesión, desde el
+    # entorno (#172, AUD-020). Ver config/conexiones.py y docs/DESPLIEGUE.md.
+    from config.conexiones import aplicar_a_postgres
+
+    aplicar_a_postgres(DATABASES["default"], os.environ)
 else:
     DATABASES = {
         "default": {
@@ -389,8 +393,9 @@ devuelve el CapabilityStatement y se sirve sin credenciales.
 # interno que no está expuesto a internet — y guardar la respuesta en un campo
 # del caso, que después se lee desde la pantalla.
 #
-# Se resuelve con lista blanca y no bloqueando rangos privados porque el DNS
-# puede cambiar de respuesta entre la validación y la petición (rebinding).
+# Se resuelve con lista blanca: bloquear rangos privados por sí solo no alcanza
+# porque el DNS puede cambiar de respuesta entre la validación y la petición
+# (rebinding). El transporte suma la validación de IP fijada (ver EGRESO_*).
 #
 # VACÍA POR DEFECTO: la función viene apagada y hay que habilitar cada host a
 # conciencia, del lado de la infraestructura y no del diseñador del flujo.
@@ -400,6 +405,22 @@ INTEGRACIONES_PERMITIDAS = [
 # Tope de espera de una llamada externa. El motor la hace en línea, así que un
 # servicio lento colgaría el avance del caso.
 INTEGRACIONES_TIMEOUT = int(env("SALUD_INTEGRACIONES_TIMEOUT", "6"))
+
+# --- Egreso de integraciones (AUD-005) -----------------------------------------
+# Además de la lista blanca de hosts, el transporte (`apps.http_seguro`) resuelve
+# el nombre UNA vez, exige que todas las IP sean públicas y conecta a esa IP ya
+# validada (sin segunda consulta DNS que aprovechar con rebinding). Red privada,
+# loopback, link-local (metadatos 169.254.169.254), CGNAT y reservadas quedan
+# bloqueadas salvo que infraestructura habilite el rango acá, en CIDR:
+#   SALUD_EGRESO_REDES_PERMITIDAS=10.20.0.0/16,fd12::/16
+EGRESO_REDES_PERMITIDAS = [
+    r.strip() for r in env("SALUD_EGRESO_REDES_PERMITIDAS", "").split(",") if r.strip()
+]
+# Puertos de destino habilitados. "*" habilita cualquiera (no recomendado).
+_egreso_puertos = env("SALUD_EGRESO_PUERTOS", "80,443").strip()
+EGRESO_PUERTOS_PERMITIDOS = None if _egreso_puertos == "*" else tuple(
+    int(p) for p in _egreso_puertos.split(",") if p.strip()
+)
 
 # --- Cache ------------------------------------------------------------------
 # `portal` guarda los contadores de intentos del portal del paciente. Va en la
