@@ -146,4 +146,4 @@ class FalloAuditoria(models.Model):
 
 # El latido de los procesos periódicos vive en `latidos.py`, con su explicación.
 # Se re-exporta acá para que Django lo descubra como modelo de esta app.
-from .latidos import Latido  # noqa: E402,F401
+from .latidos import FalloPeriodico, Latido  # noqa: E402,F401

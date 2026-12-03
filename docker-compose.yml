@@ -66,19 +66,18 @@ services:
   # demoras. Sin esto un caso que entra a «Observación 6 horas» no vuelve nunca
   # y los SLA declarados en el diseñador no se cumplen solos.
   #
-  # Es un bucle y no cron para no meter un demonio más en la imagen: el comando
-  # es idempotente y toma cada caso con `select_for_update(skip_locked)`, así que
-  # correrlo de más no hace daño.
+  # `correr_periodicas` y no cron, para no meter un demonio más en la imagen
+  # (#30): cada tarea corre en su propio proceso, con su cadencia y su tiempo
+  # máximo, así una pasada colgada o lenta no posterga a las otras. Una salida
+  # con error o un corte por tiempo quedan como fallo en `/api/estado/`.
   tiempos:
     build: ./backend
-    command: >
-      sh -c "while true; do
-               python manage.py correr_tiempos || true;
-               python manage.py recordar_turnos || true;
-               python manage.py alertar_saturacion || true;
-               python manage.py revisar_boxes || true;
-               sleep ${INTERVALO_TIEMPOS:-120};
-             done"
+    command: ["python", "manage.py", "correr_periodicas",
+              "correr_tiempos", "revisar_boxes", "recordar_turnos", "alertar_saturacion",
+              "--intervalo", "${INTERVALO_TIEMPOS:-120}"]
+    restart: unless-stopped
+    # El runner corta a sus hijos y les da 10 s; esto deja margen antes del SIGKILL.
+    stop_grace_period: 60s
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-salud}:${POSTGRES_PASSWORD:-salud}@db:5432/${POSTGRES_DB:-salud}
       DATABASE_SSL: "false"
@@ -90,6 +89,39 @@ services:
       # No siembra: de eso se ocupa `backend`.
       SEED_DEMO: "0"
       EJECUTAR_MIGRACIONES: "0"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Monitor de procesos periódicos (#30): evalúa lo mismo que `/api/estado/` y
+  # consulta `/api/health/`; avisa al pasar a alerta, mientras siga y al
+  # recuperarse. Sin ALERTA_ESTADO_CORREOS ni ALERTA_ESTADO_WEBHOOK sólo escribe
+  # una línea ERROR en su log: quién recibe la alerta es una decisión pendiente.
+  # No se vigila a sí mismo: un chequeo externo sobre `/api/health/` cubre eso.
+  monitor:
+    build: ./backend
+    command: ["python", "manage.py", "vigilar_estado", "--intervalo", "${INTERVALO_MONITOR:-60}"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-salud}:${POSTGRES_PASSWORD:-salud}@db:5432/${POSTGRES_DB:-salud}
+      DATABASE_SSL: "false"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-change-me}
+      NOMBRE_SISTEMA: ${NOMBRE_SISTEMA:-PLEXO}
+      ENTORNO: ${ENTORNO:-produccion}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
+      SEED_DEMO: "0"
+      EJECUTAR_MIGRACIONES: "0"
+      MONITOR_HEALTH_URL: ${MONITOR_HEALTH_URL:-http://backend:8000/api/health/}
+      ALERTA_ESTADO_CORREOS: ${ALERTA_ESTADO_CORREOS:-}
+      ALERTA_ESTADO_WEBHOOK: ${ALERTA_ESTADO_WEBHOOK:-}
+      ALERTA_ESTADO_REPETIR_MIN: ${ALERTA_ESTADO_REPETIR_MIN:-60}
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-true}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
     depends_on:
       backend:
         condition: service_healthy
@@ -161,12 +193,13 @@ services:
   # La cadencia es operativa y configurable; no expresa un SLA de costeo.
   costos:
     build: ./backend
-    command: >
-      sh -c "while true; do
-               python manage.py procesar_costos --limite ${COSTOS_LOTE:-100} || true;
-               sleep ${INTERVALO_COSTOS:-120};
-             done"
+    command: ["python", "manage.py", "correr_periodicas", "procesar_costos",
+              "--intervalo", "${INTERVALO_COSTOS:-120}"]
+    restart: unless-stopped
+    stop_grace_period: 60s
     environment:
+      # Lo lee `correr_periodicas` al armar la llamada a `procesar_costos`.
+      COSTOS_LOTE: ${COSTOS_LOTE:-100}
       DATABASE_URL: postgres://${POSTGRES_USER:-salud}:${POSTGRES_PASSWORD:-salud}@db:5432/${POSTGRES_DB:-salud}
       DATABASE_SSL: "false"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-change-me}
@@ -191,12 +224,13 @@ services:
   # día que hizo falta ninguno servía.
   respaldos:
     build: ./backend
-    command: >
-      sh -c "while true; do
-               python manage.py respaldar --conservar ${RESPALDOS_CONSERVAR:-14} || true;
-               sleep ${INTERVALO_RESPALDO:-86400};
-             done"
+    command: ["python", "manage.py", "correr_periodicas", "respaldar",
+              "--intervalo", "${INTERVALO_RESPALDO:-86400}"]
+    restart: unless-stopped
+    stop_grace_period: 60s
     environment:
+      # Lo lee `correr_periodicas` al armar la llamada a `respaldar`.
+      RESPALDOS_CONSERVAR: ${RESPALDOS_CONSERVAR:-14}
       DATABASE_URL: postgres://${POSTGRES_USER:-salud}:${POSTGRES_PASSWORD:-salud}@db:5432/${POSTGRES_DB:-salud}
       DATABASE_SSL: "false"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-change-me}

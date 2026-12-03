@@ -25,6 +25,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from apps.auditoria.candados import candado_exclusivo
 from apps.auditoria.latidos import latir
 from apps.accounts.models import Membresia
 from apps.casos.models import Notificacion
@@ -46,6 +47,14 @@ class Command(BaseCommand):
         parser.add_argument("--seco", action="store_true", help="Muestra qué haría, sin avisar.")
 
     def handle(self, *args, **opciones):
+        # Check-then-act: dos pasadas a la vez avisarían doble.
+        with candado_exclusivo('alertar_saturacion') as obtenido:
+            if not obtenido:
+                self.stdout.write("No hago nada: otra pasada está corriendo.")
+                return
+            self._pasada(**opciones)
+
+    def _pasada(self, **opciones):
         umbral = opciones["umbral"]
         seco = opciones["seco"]
         desde = timezone.now() - timedelta(hours=VENTANA_HORAS)
