@@ -20,6 +20,7 @@ from rest_framework import status
 from apps.auditoria.mixins import AuditaLecturaClinica, registrar_acceso
 from apps.auditoria.models import AccesoClinico
 from apps.common import BaseModelViewSet, ROL_CAPACIDADES, capacidades_de, tiene_capacidad
+from apps.limites_acciones import exigir_cupo
 from apps.simulacion.contexto import usuario_real
 
 from . import adjuntos, integridad, reglas
@@ -179,6 +180,8 @@ class CiudadanoViewSet(AuditaLecturaClinica, BaseModelViewSet):
     def exportar(self, request):
         """Exportación institucional con motivo y variante controlados por servidor."""
         from apps.registros.models import Ciudadano
+
+        exigir_cupo(request, "exportacion")
 
         try:
             institucion_id = int(request.data.get("institucion"))

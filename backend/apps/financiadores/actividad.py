@@ -11,6 +11,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from apps.instituciones.models import Institucion
+from apps.limites_acciones import exigir_cupo
 from apps.registros.models import normalizar_documento
 from .acceso import actividad_visible, auditar_actividad
 from .csv import texto_csv_seguro
@@ -162,6 +163,7 @@ def celda_csv(campo, valor):
 
 
 def exportar_actividad(request, org, qs, *, recurso="financiadores-actividad-csv", evento="exportar_actividad", nombre="actividad-financiador"):
+    exigir_cupo(request, "exportacion")
     reservas = list(qs[:LIMITE_EXPORTACION + 1])
     if len(reservas) > LIMITE_EXPORTACION:
         raise serializers.ValidationError(f"La exportación admite hasta {LIMITE_EXPORTACION} registros. Acotá las fechas u otros filtros.")

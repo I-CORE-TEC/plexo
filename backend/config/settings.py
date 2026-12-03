@@ -5,11 +5,13 @@ Constructor y motor de flujos para procesos de salud / Estado.
 Backend: Django + DRF. Base de datos: Supabase (Postgres). Auth: JWT (SimpleJWT).
 """
 
+import re
 from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
 from corsheaders.defaults import default_headers
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 import os
 
@@ -485,6 +487,20 @@ INSTITUCIONAL_THROTTLE_RATES = {
 INSTITUCIONAL_LOGIN_FALLOS_EMAIL = int(env("INSTITUCIONAL_LOGIN_FALLOS_EMAIL") or "10")
 INSTITUCIONAL_LOGIN_FALLOS_IP = int(env("INSTITUCIONAL_LOGIN_FALLOS_IP") or "100")
 INSTITUCIONAL_LOGIN_VENTANA_SEGUNDOS = int(env("INSTITUCIONAL_LOGIN_VENTANA_SEGUNDOS") or "900")
+# Cupos de acciones caras por persona (#172, AUD-010; ver apps/limites_acciones.py).
+# Por cuenta y no por IP, para no bloquear a un hospital entero detrás de NAT.
+# Formato DRF «cantidad/periodo» (s, m, h, d); un valor mal escrito frena el arranque.
+ACCIONES_THROTTLE_RATES = {
+    alcance: env(f"SALUD_TASA_{alcance.upper()}", tasa)
+    for alcance, tasa in {
+        "exportacion": "60/hour",
+        "importacion": "30/hour",
+        "fhir_busqueda": "120/minute",
+    }.items()
+}
+for _alcance, _tasa in ACCIONES_THROTTLE_RATES.items():
+    if not re.fullmatch(r"[1-9][0-9]*/(s|m|h|d)[a-z]*", _tasa or ""):
+        raise ImproperlyConfigured(f"SALUD_TASA_{_alcance.upper()} debe ser «cantidad/periodo», por ejemplo 60/hour.")
 INSTITUCIONAL_OUTBOX_POLITICA = {
     clave: int(env(f"INSTITUCIONAL_OUTBOX_{clave.upper()}") or "0")
     for clave in ("max_intentos", "lease_segundos", "backoff_inicial_segundos", "backoff_maximo_segundos", "espera_segundos")

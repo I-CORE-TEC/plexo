@@ -33,6 +33,7 @@ from apps.auditoria.models import AccesoClinico
 from apps.casos.models import Caso
 from apps.common import capacidades_de, capacidades_por_institucion_de
 from apps.instituciones.models import Institucion
+from apps.limites_acciones import espera
 from apps.registros.models import Ciudadano, normalizar_documento
 
 from . import recursos
@@ -117,6 +118,20 @@ def _fhir(datos, status=200):
 def _error(status, codigo, mensaje):
     severidad = "error" if status >= 500 else "warning" if status == 404 else "error"
     return _fhir(recursos.operation_outcome(severidad, codigo, mensaje), status=status)
+
+
+def _limitado(request):
+    """429 en OperationOutcome si la cuenta agotó su cupo de búsquedas (#172, AUD-010).
+
+    Una búsqueda pagina toda una tabla; un cliente que recorre páginas sin pausa
+    ocupa workers que también atienden la guardia.
+    """
+    segundos = espera(request, "fhir_busqueda")
+    if not segundos:
+        return None
+    respuesta = _error(429, "throttled", f"Alcanzaste el máximo de búsquedas. Volvé a intentar en {segundos} segundos.")
+    respuesta["Retry-After"] = str(segundos)
+    return respuesta
 
 
 def _instituciones(request, capacidad=None):
@@ -405,6 +420,8 @@ def patient_search(request):
     """
     if (negado := _falta_capacidad(request, "registros")) is not None:
         return negado
+    if (limitado := _limitado(request)) is not None:
+        return limitado
 
     # Desempate por id: `Ciudadano` ordena por apellido y nombre, que no son
     # únicos. Paginar sobre un orden con empates hace que una fila aparezca en
@@ -502,6 +519,8 @@ def encounter_search(request):
     """`GET /fhir/Encounter?patient=<id>&status=<estado FHIR>[,<otro>]`"""
     if (negado := _falta_capacidad(request, "trabajo")) is not None:
         return negado
+    if (limitado := _limitado(request)) is not None:
+        return limitado
 
     # `Caso` ordena por `-creado`, que no es único: hace falta el desempate para
     # que paginar no repitiera ni salteara episodios.
@@ -580,6 +599,8 @@ def organization_read(request, pk):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def organization_search(request):
+    if (limitado := _limitado(request)) is not None:
+        return limitado
     qs = _instituciones(request).order_by("nombre", "id")
     offset, count = _paginacion(request)
     filas = list(qs[offset:offset + count])

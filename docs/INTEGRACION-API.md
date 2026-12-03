@@ -236,8 +236,16 @@ Cosas que no existen y conviene no asumir:
   hoy es por consulta.
 - **No hay versionado de la API.** No hay `/api/v1/`. Un cambio incompatible se
   coordina, no se descubre.
-- **No hay límite de tasa** configurado. Eso no es una licencia para hacer polling
-  agresivo contra un sistema hospitalario.
+- **Solo las acciones caras tienen límite de tasa** (#172, AUD-010), por cuenta y no
+  por IP: exportaciones (CSV y XLSX), importaciones de padrón y búsquedas FHIR
+  (`/fhir/Patient`, `/fhir/Encounter`, `/fhir/Organization`). Pasado el cupo la API responde
+  429 con `Retry-After` (en FHIR, un `OperationOutcome` con código `throttled`).
+  Valores por defecto: 60 exportaciones por hora, 30 importaciones por hora y 120
+  búsquedas FHIR por minuto, ajustables con `SALUD_TASA_EXPORTACION`,
+  `SALUD_TASA_IMPORTACION` y `SALUD_TASA_FHIR_BUSQUEDA` (formato `cantidad/hour`,
+  `/minute`, `/day`; un valor mal escrito frena el arranque). Las lecturas puntuales
+  y el resto de la API no tienen límite; no es licencia para hacer polling agresivo
+  contra un sistema hospitalario.
 - **No hay conector a ningún sistema concreto.** La API está construida; el conector
   se define en el relevamiento.
 
