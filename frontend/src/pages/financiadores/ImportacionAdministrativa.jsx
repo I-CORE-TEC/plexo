@@ -46,6 +46,7 @@ export default function ImportacionAdministrativa({ organizacion, scope, formato
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState(null);
   const [aviso, setAviso] = useState(null);
+  const [obsoleto, setObsoleto] = useState(false);
   const [edicion, setEdicion] = useState(null);
   const [familia, setFamilia] = useState(null);
   const [motivo, setMotivo] = useState("");
@@ -65,9 +66,9 @@ export default function ImportacionAdministrativa({ organizacion, scope, formato
   const nombrePlan = (id) => planes.data?.find((p) => p.id === id)?.nombre || (id ? `plan ${id}` : "sin plan registrado");
 
   async function ejecutar(accion) {
-    setOcupado(true); setError(null);
+    setOcupado(true); setError(null); setObsoleto(false);
     try { await accion(); }
-    catch (e) { if (activo.current) setError(errorFinanciador(e)); }
+    catch (e) { if (activo.current) { setError(errorFinanciador(e)); setObsoleto(e?.status === 409); } }
     finally { if (activo.current) setOcupado(false); }
   }
   async function revisar(event) {
@@ -97,6 +98,15 @@ export default function ImportacionAdministrativa({ organizacion, scope, formato
         if (activo.current) { lotes.refetch(); await onAplicado(); }
       }
     });
+  }
+  // 409: la fila cambió o ya se aplicó. Se vuelve a leer el lote y se cierra la edición.
+  async function recargarLote() {
+    setObsoleto(false); setError(null);
+    const { data } = await lotes.refetch();
+    if (!activo.current) return;
+    const vigente = (Array.isArray(data) ? data : data?.results || []).find((item) => item.id === lote.id);
+    if (vigente) { setLote(vigente); setEdicion(null); }
+    else setError("No se pudo volver a leer el lote. Cerrá y reabrí la importación desde el historial.");
   }
   async function guardar(accion) {
     await ejecutar(async () => {
@@ -185,12 +195,12 @@ export default function ImportacionAdministrativa({ organizacion, scope, formato
         </div>}
         <div className="overflow-x-auto"><TablaFilas key={`${lote.id}:${pestana.key}`} filas={filas} persona={persona} detalle={detalle} accion={(f) => accion(f, false)} /></div>
       </div>
-      {edicion && <RevisionFilaOstel edicion={edicion} setEdicion={setEdicion} ocupado={ocupado} error={error}
+      {edicion && <RevisionFilaOstel edicion={edicion} setEdicion={setEdicion} ocupado={ocupado} error={error} onRecargar={obsoleto ? recargarLote : undefined}
         onGuardar={guardar} onCerrar={() => { setEdicion(null); setError(null); }} />}
       {familia && <FamiliaFilaOstel key={`${lote.id}:${familia.fila}`} organizacion={organizacion} lote={lote} fila={familia}
         onCerrar={() => setFamilia(null)} onAplicado={onAplicado} />}
     </section>}
-    {lote && !mensual && edicion && <RevisionFilaOstel edicion={edicion} setEdicion={setEdicion} ocupado={ocupado} error={error}
+    {lote && !mensual && edicion && <RevisionFilaOstel edicion={edicion} setEdicion={setEdicion} ocupado={ocupado} error={error} onRecargar={obsoleto ? recargarLote : undefined}
       onGuardar={guardar} onCerrar={() => { setEdicion(null); setError(null); }} />}
   </div>;
 }

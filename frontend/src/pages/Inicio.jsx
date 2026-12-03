@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
 import { api } from "@/api/client";
+import { usePermisosFinanzas } from "@/api/finanzas";
 import { useInstitucion } from "@/auth/InstitutionContext";
 import { Ayuda, Badge, Card, Spinner } from "@/components/ui";
 import { EstadoError } from "@/components/ui/estados";
@@ -29,6 +30,17 @@ export default function Inicio() {
     queryFn: () => api.get(`/instituciones/${institucion.id}/puesta-en-marcha/`),
     enabled: institucion?.id != null && (puedeVer("config_institucional") || puedeVer("casos_operar")),
   });
+  const permisosFinanzas = usePermisosFinanzas();
+  const puedeConfigurarCostos = !permisosFinanzas.isFetching && permisosFinanzas.permite("configurar_componentes", null);
+  const costos = useQuery({
+    queryKey: ["pendientes-valor-costos", institucion?.id, permisosFinanzas.usuarioId],
+    queryFn: () => api.get(`/componentes-costo/pendientes-valor/?institucion=${institucion.id}`),
+    enabled: institucion?.id != null && puedeConfigurarCostos,
+    retry: false,
+  });
+  const costosPendientes = Array.isArray(costos.data) ? costos.data : [];
+  const totalAtenciones = costosPendientes.reduce((suma, c) => suma + (c.atenciones || 0), 0);
+  const detalleCostos = `${totalAtenciones} ${totalAtenciones === 1 ? "atención espera" : "atenciones esperan"} valor: ${costosPendientes.map((c) => `${c.componente_nombre} (${c.prestacion_nombre})`).join(", ")}`;
   const supervision = puedeVer("supervision");
   const desde = isoHace(7);
   const hasta = isoHoy();
@@ -135,7 +147,8 @@ export default function Inicio() {
       <Card className="overflow-hidden">
         <div className="border-b border-division px-4 py-3"><div className="flex items-center gap-2"><h3 className="text-md font-bold">Requiere atención</h3><Ayuda align="right" etiqueta="Ayuda sobre Requiere atención"><strong>Configuración:</strong> pasos de puesta en marcha sin completar. <strong>Operación:</strong> casos urgentes activos, espera promedio de 30 minutos o más y turnos pasados sin presente ni ausente registrado.</Ayuda></div><p className="mt-1 text-xs text-texto-suave">Pendientes de configuración{supervision ? " y operación" : ""} que podés revisar desde tu rol.</p></div>
         <h4 className="px-4 pt-3 text-xs font-bold uppercase text-texto-suave">Configuración</h4>
-        {puesta.isLoading ? <p className="p-4 text-sm text-texto-suave">Comprobando pendientes…</p> : puesta.error ? <div className="p-4"><EstadoError error={puesta.error} onReintentar={puesta.refetch} titulo="No se pudieron consultar los pendientes" /></div> : !puesta.data ? <p className="p-4 text-sm text-texto-suave">No hay información de configuración para este rol.</p> : pendientes.length ? <ul className="divide-y divide-division">
+        {puesta.isLoading ? <p className="p-4 text-sm text-texto-suave">Comprobando pendientes…</p> : puesta.error ? <div className="p-4"><EstadoError error={puesta.error} onReintentar={puesta.refetch} titulo="No se pudieron consultar los pendientes" /></div> : !puesta.data && !costosPendientes.length ? <p className="p-4 text-sm text-texto-suave">No hay información de configuración para este rol.</p> : pendientes.length || costosPendientes.length ? <ul className="divide-y divide-division">
+          {costosPendientes.length > 0 && <li className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><div><strong className="text-sm">Costos sin valor vigente</strong><p className="text-xs text-texto-suave">{detalleCostos}</p></div><Link to="/finanzas?tab=costos&configurar=costos" className="rounded-md border border-borde px-3 py-1.5 text-xs text-accent hover:bg-accent-50">Revisar</Link></li>}
           {pendientes.map(([clave, titulo, ruta, detalle]) => <li key={clave} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><div><strong className="text-sm">{titulo}</strong><p className="text-xs text-texto-suave">{detalle}</p></div>{(clave !== "flujo_operativo" || puedeVer("diseno_flujos")) && <Link to={ruta} className="rounded-md border border-borde px-3 py-1.5 text-xs text-accent hover:bg-accent-50">Revisar</Link>}</li>)}
         </ul> : <p className="p-4 text-sm text-texto-suave">No hay pendientes de configuración.</p>}
         {supervision && <><h4 className="border-t border-division px-4 pt-3 text-xs font-bold uppercase text-texto-suave">Operación</h4>

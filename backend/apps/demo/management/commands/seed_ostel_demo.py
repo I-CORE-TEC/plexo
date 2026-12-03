@@ -5,7 +5,7 @@ devuelve el inventario actual; no restablece claves, permisos ni pendientes.
 Requiere `SEED_DEMO_OSTEL=True`, PostgreSQL y un entorno no productivo.
 """
 import json
-from datetime import time, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal
 from uuid import NAMESPACE_URL, uuid5
 
@@ -25,7 +25,7 @@ from apps.demo.claves import clave_demo
 from apps.demo.entorno import exigir_entorno_de_prueba
 from apps.farmacia import motor as farmacia_motor
 from apps.farmacia.models import Deposito, Insumo, LineaPedido, Lote, Pedido
-from apps.financiadores import autorizaciones, models as m
+from apps.financiadores import autorizaciones, models as m, vigencias
 from apps.financiadores.cobertura import cotizacion, reservar, seleccionar_afiliacion
 from apps.financiadores.facturas import clave_duplicado
 from apps.financiadores.padron import validar_generales
@@ -116,7 +116,7 @@ class Command(BaseCommand):
                 or Usuario.objects.filter(email__in=self._emails()).exists()
                 or m.PrestacionComun.objects.filter(codigo__in=[f"OSTEL-{c}" for c in CATALOGO]).exists()
                 or Red.objects.filter(nombre="Red de prestadores · Demo OSTEL").exists()
-                or Ciudadano.objects.filter(documento__in=[str(99019000 + i) for i in range(1, 25)]).exists()
+                or Ciudadano.objects.filter(documento__in=[str(99019000 + i) for i in range(1, 26)]).exists()
                 or CuentaPaciente.objects.filter(email=f"paciente@{DOMINIO}").exists()
                 or CuentaPaciente.objects.filter(documento="99019001", identidad="validada").exists()):
             raise CommandError("Hay identificadores reservados de OSTEL sin marcador completo. No se modifica ni se repara automáticamente.")
@@ -168,6 +168,7 @@ class Command(BaseCommand):
         for codigo, nombre, tipo, consulta, radiografia in PRESTADORES:
             self._institucion(codigo, nombre, tipo, consulta, radiografia, password)
         self._padron()
+        self._reingreso()
         self._actividad()
         self._red()
         self._portal(password)
@@ -326,6 +327,26 @@ class Command(BaseCommand):
                         codigo=f"OSTEL-{indice:03d}", nombre=nombre, apellido=apellido, fecha_nacimiento=afiliado.fecha_nacimiento)
                     m.VinculoCiudadano.objects.create(afiliado=afiliado, ciudadano=ciudadano, verificado_por=sede["personal"]["adm"])
                     sede.setdefault("pacientes", []).append(ciudadano)
+
+    def _reingreso(self):
+        """Afiliado ficticio finalizado el 31/10/2026 con plan activo (#185).
+
+        El archivo `reingreso_demo` de `ostel_synthetic` lo trae de vuelta con
+        FECING 15/11/2026; la importación lo agrupa como reingreso. No se suma
+        a `self.afiliados`: no participa de casos ni de la actividad clínica.
+        """
+        documento = "99019025"
+        afiliado = registrar_afiliado(
+            financiador=self.org, usuario=self.cuentas["admin"], numero="OSTEL-REING-001",
+            documento=documento, nombre="PERSONA FICTICIA OSTEL 0525", plan=self.planes[0], desde=date(2026, 1, 1),
+        )
+        afiliado.numero_interno = "000525"
+        afiliado.tipo_documento, afiliado.cuil = "DNI", identificador_fiscal(int(documento))
+        afiliado.save(update_fields=["numero_interno", "tipo_documento", "cuil"])
+        vigencias.finalizar_afiliacion(
+            usuario=self.cuentas["admin"], afiliado=afiliado, fecha=date(2026, 10, 31),
+            motivo="Baja administrativa ficticia de la demo para probar el reingreso",
+        )
 
     def _caso(self, codigo, prestacion, indice):
         sede = self.sedes[codigo]
