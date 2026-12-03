@@ -204,7 +204,7 @@ quedar en su valor de ejemplo:
       deduplicar por `Idempotency-Key`.
       El servicio `integraciones` de `docker-compose.yml` ya lo corre (latido `integraciones`,
       visible en el healthcheck). Una entrega es visible para el operador en el Admin
-      («Entregas de integración», sólo lectura, sin URL ni cuerpo) y en la línea de tiempo del caso.
+      («Entregas de integración», sólo lectura, sin URL ni cuerpo; un staff que no es superusuario ve sólo las de las instituciones que administra) y en la línea de tiempo del caso.
 - [ ] **Egreso (AUD-005).** Todo pedido saliente (nodo de integración, padrón
       FHIR, RENAPER, catálogo geográfico) pasa por `apps.http_seguro`: sólo
       `https` en producción, sólo los puertos de `SALUD_EGRESO_PUERTOS`
