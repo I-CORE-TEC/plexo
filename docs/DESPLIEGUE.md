@@ -185,6 +185,11 @@ conexiones = réplicas_backend × GUNICORN_WORKERS
            ≤ max_connections − superuser_reserved_connections (3 por defecto)
 ```
 
+**QA en Railway:** el comando de arranque de `.railway/app.ts` pasa `--workers 3`
+a gunicorn, y ese flag pisa a `GUNICORN_WORKERS`. Allí la cantidad de workers se
+cambia en esa configuración, no con la variable. Alinearla es una decisión de
+configuración remota pendiente (#188), no parte de este cambio.
+
 Con el `docker-compose.yml` actual (una réplica de cada cosa, 3 workers): 3 + 2 +
 3 + 3 + 1 + 3 = **15**. Sobra margen; el límite aparece al escalar réplicas o
 workers, o con un Postgres administrado chico (algunos planes dan 20–25
