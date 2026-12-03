@@ -334,3 +334,24 @@ antes una cuenta suelta.
   ([guía](guia-demo-padron-local.md)).
 - **`seed_demo` y `SEED_GUARDIA`**: corresponden a escenarios locales de
   desarrollo. Mantener `SEED_GUARDIA=0` en Railway.
+
+## Reset de la escuela de capacitación (`reset-escuela`)
+
+`POST /api/instituciones/<id>/reset-escuela/` vacía «Hospital Escuela Salud».
+Sólo super admin, sólo con `ENTORNO=demo` y sólo para esa institución
+(AUD-047, issue #172).
+
+- **Todo o nada.** Corre en una transacción. Si algo protegido impide borrar la
+  institución (por ejemplo un `AccesoFinanciero`), responde **409** con
+  `protegido_por` y no queda ningún borrado previo.
+- **Cuentas.** Sólo se borran cuentas operativas `escuela.*@salud.local` con
+  membresía exclusiva de la escuela. Las cuentas compartidas, globales,
+  staff/superusuario o privilegiadas se conservan, y los accesos de auditoría
+  de otras instituciones nunca se arrastran: si una cuenta candidata tiene
+  auditoría ajena, el reset se revierte con 409.
+- **Concurrencia.** La transacción bloquea la fila de la institución
+  (`SELECT ... FOR UPDATE`). Dos resets simultáneos se serializan: el segundo
+  espera al primero y, cuando la escuela ya fue vaciada, recibe **404**
+  («La institución ya no existe…») en lugar de un 200 con borrados inexistentes.
+- `limpiar_demo` no tiene este defecto: ya opera en una transacción con lock de
+  las tablas que modifica y revierte ante `IntegrityError`.
