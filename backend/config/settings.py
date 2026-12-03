@@ -237,10 +237,14 @@ if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.parse(
             DATABASE_URL,
-            conn_max_age=600,
             ssl_require=env_bool("DATABASE_SSL", True),
         )
     }
+    # Persistencia, chequeo de salud y límites de tiempo por sesión, desde el
+    # entorno (#172, AUD-020). Ver config/conexiones.py y docs/DESPLIEGUE.md.
+    from config.conexiones import aplicar_a_postgres
+
+    aplicar_a_postgres(DATABASES["default"], os.environ)
 else:
     DATABASES = {
         "default": {
