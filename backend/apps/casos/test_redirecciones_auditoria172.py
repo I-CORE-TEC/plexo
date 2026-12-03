@@ -15,7 +15,10 @@ from apps.instituciones.models import Institucion
 from apps.registros.models import Ciudadano
 
 
-@override_settings(INTEGRACIONES_PERMITIDAS=["127.0.0.1"], INTEGRACIONES_TIMEOUT=2)
+# El servidor sintético es loopback con puerto efímero: se habilita sólo acá
+# (AUD-005 bloquea loopback y puertos fuera de 80/443 por defecto).
+@override_settings(INTEGRACIONES_PERMITIDAS=["127.0.0.1"], INTEGRACIONES_TIMEOUT=2,
+                   EGRESO_REDES_PERMITIDAS=["127.0.0.0/8"], EGRESO_PUERTOS_PERMITIDOS=None)
 class RedireccionesIntegracionAuditoria172Tests(TestCase):
     def setUp(self):
         self.destinos = []

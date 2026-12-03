@@ -53,6 +53,8 @@ from apps.flujos.models import Conexion, Nodo, VersionFlujo
 from apps.instituciones.models import Area, Cama, EstadiaCama, Grupo
 from apps.registros.models import EntradaHistoria, HistoriaClinica
 
+from .efectos import historia_clinica as _efecto_hc
+from .efectos.historia_clinica import asegurar_historia  # noqa: F401  (fachada pública)
 from .models import Caso, EventoCaso, ItemFila, Notificacion, ValorCampo
 
 
@@ -695,8 +697,10 @@ def _host_permitido(url: str) -> bool:
     interno que no está expuesto a internet y guardar la respuesta en un campo
     del caso, que después se lee desde la pantalla.
 
-    Es lista blanca y no «bloquear rangos privados» porque el DNS puede cambiar
-    de respuesta entre la validación y la petición. Y la lista vive en settings,
+    Es lista blanca porque «bloquear rangos privados» por sí solo no alcanza: el
+    DNS puede cambiar de respuesta entre la validación y la petición. El
+    transporte (`apps.http_seguro`) suma esa segunda capa resolviendo una vez,
+    validando la IP y conectando a ella (AUD-005). Y la lista vive en settings,
     no en el flujo: habilitar un destino es una decisión de infraestructura, no
     de quien dibuja el diagrama.
     """
@@ -1380,43 +1384,26 @@ def _correr_automaticos(caso: Caso, autor=None):
     return caso
 
 
-def asegurar_historia(caso: Caso):
-    """Garantiza que el paciente del caso tenga su historia clínica (ingreso = HC)."""
-    if caso.ciudadano_id:
-        HistoriaClinica.objects.get_or_create(ciudadano=caso.ciudadano)
-
-
 def _hc_del_caso(caso: Caso) -> HistoriaClinica:
     if not caso.ciudadano_id:
         raise ErrorMotor("El caso no tiene un paciente asociado.")
-    asegurar_historia(caso)
-    return caso.ciudadano.historia_clinica
+    return _efecto_hc.historia_de(caso)
 
 
 def agregar_receta(caso: Caso, detalle: str, autor=None):
     """El médico o enfermería emite una receta que queda en la historia clínica."""
-    from apps.registros.models import Receta
-
     _exigir_clinico(caso, autor)
     hc = _hc_del_caso(caso)
-    r = Receta.objects.create(historia=hc, detalle=detalle, autor=autor if (autor and autor.is_authenticated) else None)
+    r = _efecto_hc.emitir_receta(hc, detalle, autor=autor)
     _registrar(caso, "Receta emitida", detalle=detalle[:120], autor=autor, nodo=caso.nodo_actual)
     return r
 
 
 def agregar_estudio(caso: Caso, tipo: str, autor=None):
     """El médico o enfermería solicita un estudio (queda pendiente en la HC)."""
-    from apps.registros.models import Estudio
-    from apps.simulacion.contexto import autor_real
-
     _exigir_clinico(caso, autor)
     hc = _hc_del_caso(caso)
-    # `Estudio.autor` es texto: `pre_save` no lo corrige si se simula un perfil.
-    firmante = autor_real(autor)
-    e = Estudio.objects.create(
-        historia=hc, tipo=tipo, fecha=timezone.now().date(),
-        autor=(firmante.nombre_completo if (firmante and firmante.is_authenticated) else ""),
-    )
+    e = _efecto_hc.solicitar_estudio(hc, tipo, autor=autor)
     _registrar(caso, "Estudio solicitado", detalle=tipo, autor=autor, nodo=caso.nodo_actual)
     return e
 

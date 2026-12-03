@@ -160,6 +160,12 @@ Principio que ordena todo: **plantilla** (flujo + versión + grafo) frente a **c
 (instancia en ejecución). El motor usa la misma definición para diseñar y para
 ejecutar; nadie programa una pantalla a mano.
 
+El motor (`apps/casos/motor.py`) coordina las transiciones, las guardas, las
+transacciones y la trazabilidad. Los efectos se extraen de a poco a
+`apps/casos/efectos/` detrás de una interfaz explícita (primero: historia
+clínica, recetas y estudios, #27). Un efecto nunca importa el motor, y `motor`
+sigue reexportando los nombres públicos para los llamadores actuales.
+
 ## 5. Qué falta
 
 ### Decisiones pendientes
