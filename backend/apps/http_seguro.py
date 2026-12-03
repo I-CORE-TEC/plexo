@@ -72,11 +72,17 @@ def _redes_habilitadas():
     return redes
 
 
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
 def _ip_permitida(ip, redes):
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     if any(ip.version == red.version and ip in red for red in redes):
         return True
+    if isinstance(ip, ipaddress.IPv6Address) and (ip.is_site_local or ip in _NAT64):
+        # Explícitos: según la versión de Python, `is_global` no siempre los excluye.
+        return False
     return ip.is_global and not ip.is_multicast and not ip.is_reserved
 
 
@@ -128,7 +134,7 @@ def _conectar(direcciones, timeout):
     for familia, tipo, proto, direccion in direcciones:
         sock = socket.socket(familia, tipo, proto)
         try:
-            if timeout is not None:
+            if isinstance(timeout, (int, float)):
                 sock.settimeout(timeout)
             sock.connect(direccion)
             return sock
