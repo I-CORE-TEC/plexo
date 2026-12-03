@@ -11,6 +11,7 @@ R2: nunca se devuelven evoluciones, recetas, casos ni la historia clínica.
 """
 import ipaddress
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.db.models import Q
 from django.db.models.functions import Coalesce
@@ -26,7 +27,7 @@ from apps.auditoria.models import AccesoClinico
 from apps.casos.models import ItemFila
 from apps.casos.views import VIGENCIA_LLAMADO_H
 from apps.common import institucion_de_archivo, partes_de_ruta_clinica, respuesta_de_archivo
-from apps.financiadores.models import VinculoCiudadano
+from apps.financiadores.models import ReservaCobertura, SolicitudAutorizacion, VinculoCiudadano
 from apps.financiadores.vigencias import afiliados_vigentes
 from apps.registros.adjuntos import pertenece_al_estudio
 from apps.registros.models import ArchivoClinico, Estudio
@@ -257,6 +258,83 @@ def _ip_valida(request):
         return None
 
 
+# Cuántas autorizaciones y copagos se listan por cobertura, los más nuevos primero.
+LIMITE_COBERTURA = 20
+
+
+def _importe(valor):
+    """El importe como texto decimal (`"2000.00"`), o None si falta o no es un número."""
+    try:
+        return str(Decimal(str(valor))) if valor not in (None, "") else None
+    except InvalidOperation:
+        return None
+
+
+def _autorizacion(s):
+    """Lo que la persona ve de su autorización. El motivo, sólo si fue rechazada.
+
+    Nunca: justificación, evidencia, número externo, caso, nodo ni usuarios.
+    """
+    datos = {
+        "id": s.id,
+        "estado": s.estado,
+        "estado_display": s.get_estado_display(),
+        "prestacion": s.comun.nombre,
+        "cantidad_solicitada": s.cantidad_solicitada,
+        "cantidad_aprobada": s.cantidad_aprobada,
+        "vigencia_desde": s.vigencia_desde,
+        "vigencia_hasta": s.vigencia_hasta,
+        "creado": s.creado.date(),
+        "resuelto_en": s.resuelto_en,
+    }
+    if s.estado == "rechazada":
+        datos["motivo"] = s.motivo_resolucion
+    return datos
+
+
+def _copago(r):
+    return {
+        "id": r.id,
+        "prestacion": r.comun.nombre,
+        "fecha": r.fecha,
+        "estado": r.estado,
+        "estado_display": r.get_estado_display(),
+        "importe_reservado": _importe(r.evaluacion.get("importe_paciente")),
+        "importe_aceptado": _importe((r.aceptacion or {}).get("importe")),
+        "institucion": r.caso.institucion.nombre,
+    }
+
+
+def _con_copago(r):
+    return Decimal(_importe(r.evaluacion.get("importe_paciente")) or 0) > 0 or _importe((r.aceptacion or {}).get("importe")) is not None
+
+
+def _autorizaciones_y_copagos(afiliados, persona):
+    """Las autorizaciones y los copagos propios de cada afiliado mostrado.
+
+    Un registro atado a un ciudadano (o a un caso de uno) tiene que ser de esta
+    persona: el de uno descartado por R1 o el de otra persona no se muestra.
+    Sin ciudadano, vale lo que ya se sabe por el afiliado.
+    """
+    propios, ajenos = set(persona.ids), set(persona.descartados)
+    ids = [a.id for a in afiliados]
+
+    def mio(*ciudadanos):
+        return all(c is None or (c in propios and c not in ajenos) for c in ciudadanos)
+
+    solicitudes = SolicitudAutorizacion.objects.filter(afiliado_id__in=ids).select_related("comun", "caso").order_by("-creado", "-id")
+    reservas = ReservaCobertura.objects.filter(afiliado_id__in=ids).select_related("comun", "caso__institucion").order_by("-fecha", "-id")
+    autorizaciones = {i: [] for i in ids}
+    copagos = {i: [] for i in ids}
+    for s in solicitudes:
+        if len(autorizaciones[s.afiliado_id]) < LIMITE_COBERTURA and mio(s.ciudadano_id, s.caso.ciudadano_id if s.caso_id else None):
+            autorizaciones[s.afiliado_id].append(_autorizacion(s))
+    for r in reservas:
+        if len(copagos[r.afiliado_id]) < LIMITE_COBERTURA and mio(r.caso.ciudadano_id) and _con_copago(r):
+            copagos[r.afiliado_id].append(_copago(r))
+    return autorizaciones, copagos
+
+
 class CoberturaView(_DelPaciente):
     @extend_schema(tags=ETIQUETA, summary="Mi cobertura", responses=OpenApiTypes.OBJECT)
     def get(self, request):
@@ -268,6 +346,9 @@ class CoberturaView(_DelPaciente):
           documento, pero nadie lo verificó (decisión del 08/10/2026).
         - Si un vínculo apunta a un registro descartado por fecha de
           nacimiento, la afiliación es de otra persona y no se muestra.
+        - Cada cobertura trae `autorizaciones` y `copagos` propios (#185): estado,
+          prestación, vigencia y, si se rechazó, el motivo; y el importe reservado
+          y el aceptado. Los últimos 20 de cada uno, los más nuevos primero.
         """
         cuenta = request.user
         persona = persona_de(cuenta)
@@ -287,11 +368,11 @@ class CoberturaView(_DelPaciente):
         ).values_list("afiliado_id", "ciudadano_id"):
             vinculos.setdefault(afiliado_id, set()).add(ciudadano_id)
         propios = set(persona.ids)
+        mostradas = [a for a in afiliados if not vinculos.get(a.id, set()) & persona.descartados]
+        autorizaciones, copagos = _autorizaciones_y_copagos(mostradas, persona)
         coberturas = []
-        for a in afiliados:
+        for a in mostradas:
             vinculados = vinculos.get(a.id, set())
-            if vinculados & persona.descartados:
-                continue
             coberturas.append({
                 "id": a.id,
                 "financiador": a.financiador.nombre,
@@ -300,5 +381,7 @@ class CoberturaView(_DelPaciente):
                 "numero": a.numero,
                 "desde": a.desde,
                 "confirmada": bool(vinculados & propios),
+                "autorizaciones": autorizaciones[a.id],
+                "copagos": copagos[a.id],
             })
         return Response({"coberturas": coberturas})

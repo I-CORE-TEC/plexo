@@ -41,7 +41,7 @@ async function escenario(page, opciones = {}) {
         if (estado.fallo === "transitorio") { estado.fallo = ""; return route.fulfill({ status: 503, json: { detail: "No se pudo confirmar. Reintentá la misma operación." } }); }
         if (estado.fallo === "revision") {
           estado.fallo = ""; Object.assign(estado.solicitud, { revision: 2, estado: "rechazada", puede_resolver: false });
-          return route.fulfill({ status: 400, json: { detail: "La solicitud cambió. Actualizá antes de resolver." } });
+          return route.fulfill({ status: 409, json: { detail: "La solicitud cambió. Actualizá antes de resolver." } });
         }
         if (path.endsWith("/resolver/")) Object.assign(estado.solicitud, { estado: body.decision === "observar" ? "observada" : body.decision === "aprobar" ? "aprobada" : "rechazada", revision: 2, puede_resolver: false, motivo_resolucion: body.motivo, ...body });
         if (path.endsWith("/reenviar/")) Object.assign(estado.solicitud, { estado: "pendiente", revision: 2, puede_reenviar: false, justificacion: body.justificacion });
