@@ -470,6 +470,15 @@ class InstitucionViewSet(BaseModelViewSet):
 
         try:
             with transaction.atomic():
+                # Serializa resets concurrentes: el segundo espera el lock de la fila
+                # y, si el primero ya vació la escuela, responde 404 en vez de
+                # informar borrados que no hizo.
+                inst = Institucion.objects.select_for_update().filter(pk=inst.pk).first()
+                if inst is None or inst.nombre != NOMBRE_ESCUELA:
+                    return Response(
+                        {"detail": "La institución ya no existe o dejó de ser la escuela de capacitación."},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
                 # Las tres tablas que hay que borrar a mano, y por qué.
                 #
                 # PROTECT aborta el borrado SIEMPRE, incluso cuando lo que protege se
