@@ -122,6 +122,9 @@ ESPERADOS = {
     # a un reinicio sin dejar callado a un listener caído; la cola atrasada se
     # mira aparte en `cola_repartos`.
     "repartos_eventos": 10 * 60,
+    # Worker de envíos POST de integraciones (#172, AUD-006): late en cada pasada
+    # (cada ~5 s); diez minutos, igual que repartos.
+    "integraciones": 10 * 60,
 }
 
 

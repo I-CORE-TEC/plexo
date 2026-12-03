@@ -280,7 +280,10 @@ class ReintentosTests(Base):
         self.assertFalse(any("RESPUESTA_PRIVADA" in t for t in textos))
 
 
-@override_settings(INTEGRACIONES_PERMITIDAS=["127.0.0.1"], INTEGRACIONES_TIMEOUT=3)
+# El receptor sintético es loopback con puerto efímero: se habilita sólo acá
+# (la política de egreso de AUD-005 los bloquea por defecto).
+@override_settings(INTEGRACIONES_PERMITIDAS=["127.0.0.1"], INTEGRACIONES_TIMEOUT=3,
+                   EGRESO_REDES_PERMITIDAS=["127.0.0.0/8"], EGRESO_PUERTOS_PERMITIDOS=None)
 class ReceptorRealTests(Base):
     """Un receptor HTTP local de verdad: llega el cuerpo y el Idempotency-Key."""
 
