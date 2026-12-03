@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { api, tokens } from "@/api/client";
+import { api, errorDeRespuesta, tokens } from "@/api/client";
 import { query, useAccion, useLista } from "@/api/queries";
 import { useInstitucion } from "@/auth/InstitutionContext";
 import { Icon } from "@/components/icons";
@@ -230,7 +230,7 @@ function useExportarCSV(recurso, params, toast) {
       const r = await fetch(`/api/${recurso}/${query({ ...params, formato: "csv" })}`, {
         headers: { Authorization: `Bearer ${tokens.access}` },
       });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) throw await errorDeRespuesta(r);
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement("a");
       a.href = url;
