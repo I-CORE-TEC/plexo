@@ -320,11 +320,23 @@ class InstitucionScopedMixin:
             user.membresias.filter(activo=True).values_list("institucion_id", flat=True)
         )
 
+    def _capacidades_de_lectura(self):
+        """Capacidades que exige esta lectura, o None si la lectura no está protegida."""
+        if self.request.method not in SAFE_METHODS or not getattr(self, "protege_lectura", False):
+            return None
+        return CapacidadPermission._capacidades(self) or None
+
     def get_queryset(self):
         qs = super().get_queryset()
         user = self.request.user
         if self.institucion_path and user.is_authenticated and not user.is_superuser:
             ids = self.instituciones_del_usuario()
+            caps = self._capacidades_de_lectura()
+            if caps is not None:
+                # Lectura protegida (#172, AUD-039): la capacidad tiene que estar en
+                # ESA institución. Antes alcanzaba con tenerla en cualquiera, y quien
+                # era admin en B y reportes en A listaba los registros clínicos de A.
+                ids = [inst for inst in set(ids) if tiene_alguna_capacidad(user, caps, inst)]
             qs = qs.filter(**{f"{self.institucion_path}__in": ids})
         return qs
 

@@ -15,10 +15,9 @@ quedaron abiertas en el plan (`docs/plans/2026-10-19-matriz-permisos-172.md`):
 - P4: configuración y stock de B desde A (listas, detalle y acciones de stock).
 
 Una celda pasa solo si la respuesta es la esperada y la base queda igual. Datos
-sintéticos. Las celdas que exponen una fuga real van como `expectedFailure` con
-la descripción exacta, sin tocar el código de permisos.
+sintéticos. Las fugas de lista que encontró P2 (rol sin capacidad en A, admin en
+B) quedaron corregidas en `InstitucionScopedMixin` y se prueban como celdas normales.
 """
-import unittest
 
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -283,21 +282,17 @@ class MembresiasCruzadasTests(_Base):
     # Fugas reales de la lista (hallazgo AUD-039): `CapacidadPermission` exige la
     # capacidad en ALGUNA membresía y el queryset se acota por la UNIÓN de las
     # instituciones del usuario. Quien es admin en B y reportes en A lista los
-    # registros clínicos de A. Se dejan como `expectedFailure` hasta que se decida
-    # el arreglo (permisos: no se toca desde esta prueba).
-    @unittest.expectedFailure
+    # registros clínicos de A. Corregido en `InstitucionScopedMixin.get_queryset`:
+    # la lectura protegida se acota a las instituciones donde rige la capacidad.
     def test_p2_lista_casos_no_revela_a_un_rol_sin_capacidad_en_esa_institucion(self):
         self._lista_sin_fuga("casos", self.a.caso.pk, self.b.caso.pk)
 
-    @unittest.expectedFailure
     def test_p2_lista_historias_no_revela_a_un_rol_sin_capacidad_en_esa_institucion(self):
         self._lista_sin_fuga("historias-clinicas", self.a.historia.pk, self.b.historia.pk)
 
-    @unittest.expectedFailure
     def test_p2_lista_entradas_no_revela_a_un_rol_sin_capacidad_en_esa_institucion(self):
         self._lista_sin_fuga("entradas-historia", self.a.entrada.pk, self.b.entrada.pk)
 
-    @unittest.expectedFailure
     def test_p2_lista_estudios_no_revela_a_un_rol_sin_capacidad_en_esa_institucion(self):
         self._lista_sin_fuga("estudios", self.a.estudio.pk, self.b.estudio.pk)
 
@@ -317,19 +312,15 @@ class MembresiasCruzadasTests(_Base):
                              EventoCaso.objects.filter(caso=b.caso).first().pk),
         }
 
-    @unittest.expectedFailure
     def test_p2_lista_recetas_no_revela_a_un_rol_sin_capacidad_en_esa_institucion(self):
         self._lista_sin_fuga("recetas", *self._extras()["recetas"])
 
-    @unittest.expectedFailure
     def test_p2_lista_consentimientos_no_revela_a_un_rol_sin_capacidad_en_esa_institucion(self):
         self._lista_sin_fuga("consentimientos", *self._extras()["consentimientos"])
 
-    @unittest.expectedFailure
     def test_p2_lista_valores_no_revela_a_un_rol_sin_capacidad_en_esa_institucion(self):
         self._lista_sin_fuga("valores-campo", *self._extras()["valores-campo"])
 
-    @unittest.expectedFailure
     def test_p2_lista_eventos_no_revela_a_un_rol_sin_capacidad_en_esa_institucion(self):
         self._lista_sin_fuga("eventos-caso", *self._extras()["eventos-caso"])
 
