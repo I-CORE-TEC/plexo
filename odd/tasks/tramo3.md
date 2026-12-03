@@ -19,18 +19,18 @@ Branches: one feature branch per unit from origin/main (211414a), worktrees unde
 
 | ID | Spec | Unit | Route | Status | Commit/PR |
 |---|---|---|---|---|---|
-| T1 | S1-S5 | #30 fix 3 red tests + monitor + repartos in ESPERADOS | delegated writer (parallel units) | pending | PR #266 |
-| T2 | S6 | #27 verify PR #269 vs AC, validate | inline (no code expected) | pending | PR #269 |
-| T3 | S7 | AUD-047 reset_escuela | delegated writer | pending | |
-| T4 | S7 | AUD-010 action throttles | delegated writer + verifier (guard) | pending | |
-| T5 | S7 | AUD-020 DB/gunicorn timeouts | delegated writer | pending | |
-| T6 | S7 | AUD-035 legacy/rolling diagnostics | delegated writer | pending | |
-| T7 | S7 | AUD-006 integration outbox ("Enviar y seguir") | delegated writer | pending | |
-| T8 | S7 | AUD-005 egress/SSRF | strong tier + verifier (security) | pending | |
-| T9 | S7 | AUD-024 nginx proto + /fhir/ on #264 | delegated writer + verifier (deploy) | pending | PR #264 |
-| T10 | S7 | AUD-039 matrix gaps on #263 | delegated writer | pending | PR #263 |
-| T11 | S7 | #267 rebase/merge | inline | pending | PR #267 |
-| T12 | S8 | #188 D1–D12 decision list | inline | pending | |
+| T1 | S1-S5 | #30 fix 3 red tests + monitor + repartos in ESPERADOS | delegated writer (parallel units) | done | PR #266 merged; integraciones in ESPERADOS via #287 |
+| T2 | S6 | #27 verify PR #269 vs AC, validate | inline (no code expected) | done | PR #269 merged |
+| T3 | S7 | AUD-047 reset_escuela | delegated writer | done | PR #286 merged |
+| T4 | S7 | AUD-010 action throttles | delegated writer + verifier (guard) | done | PR #283 merged; UI 429 toast PR #291 |
+| T5 | S7 | AUD-020 DB/gunicorn timeouts | delegated writer | done | PR #285 merged |
+| T6 | S7 | AUD-035 legacy/rolling diagnostics | delegated writer | done | PR #290 merged |
+| T7 | S7 | AUD-006 integration outbox ("Enviar y seguir") | delegated writer | done | PR #287 merged |
+| T8 | S7 | AUD-005 egress/SSRF | strong tier + verifier (security) | done | PR #284 merged |
+| T9 | S7 | AUD-024 nginx proto + /fhir/ on #264 | delegated writer + verifier (deploy) | done | PR #264 merged |
+| T10 | S7 | AUD-039 matrix gaps on #263 | delegated writer; leak fix strong tier | done | PR #288 -> #263 merged |
+| T11 | S7 | #267 rebase/merge | inline | done | PR #267 merged; flaky fix #289 |
+| T12 | S8 | #188 D1–D12 decision list | inline | done | final report |
 | T13 | S9 | real-user validation, promotion main->qa, comments, In QA | inline | pending | |
 
 ## Log
@@ -41,3 +41,4 @@ Branches: one feature branch per unit from origin/main (211414a), worktrees unde
 - L4 decision: #268 (AUD-031, +~40 min Actions per main push) held as owner decision (spending). #27 AC asks for one extracted effect; PR #269 meets it.
 - L5 progress (2026-12-03): T8 AUD-005 inline -> PR #284 (274 OK, verifier PASS, hardening 6a1f050). T5 AUD-020 -> PR #285 (verifier PASS; Railway `--workers 3` overrides GUNICORN_WORKERS: owner/#188). T3 AUD-047 -> PR #286 (planner review PASS). T9 AUD-024 -> PR #264 ada16c8 (/fhir 404, D10 owner; verifier PASS, residual: header spoof on plain-http exposure). T10 -> #263 found real list leak; fixed inline -> stacked PR #288 (RED 8 fail, GREEN 32 OK, 1516 OK in affected apps; verifier pending). T1 #30 -> #266 0236da1 (monitor vigilar_estado, CI fix). #267/#269 merged main, CI pending.
 - L6 (2026-12-03): CI flake root cause: test_esperas clock/approval race got RevisionObsoleta (409, since 1d5f35b) -> PR #289 merged. Merged to main: #269 (#27), #286 (AUD-047), #289, #267 (P1 verify), #288 -> #263 branch (AUD-039 list leak fix), #284 (AUD-005), #285 (AUD-020), #266 (#30). #283 (AUD-010) fixed missing-rates crash under geografia test settings (c09ae2c) + doc conflict merge; #287 (AUD-006) conflicts with #284 resolved + egress env on integraciones worker (cc01d8c); #264 merged main (bb94be1). All three CI rerunning. Docker Desktop engine returned 500 -> coordinator holds restart decision; real-user validation, AUD-035 (T6), promotion main->qa, comments and In QA pending. Owner-held: #268 (Actions spending).
+- L7 (2026-12-03): Real-user validation on local stack t3-valid (Orca browser). #30 Mailpit ALERTA/RECUPERADO + dashboard banner; #27 receta+estudio on case 4310; AUD-006 timeline + receptor Idempotency-Key; AUD-039 lomas.admin (admin B + reportes A) reads 0 casos; AUD-047 reset-escuela 200 via tour, 400 on Hospital Central. Found: 429 on CSV export was silent in UI -> PR #291 (errorDeRespuesta + toast), validated desktop + 390px. Stack, tab and validation worktree torn down. Next: merge #291, promote main->qa, comments, In QA.
