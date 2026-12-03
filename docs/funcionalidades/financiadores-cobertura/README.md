@@ -101,6 +101,11 @@ El circuito es: subir → **resumen previo** → confirmar. Cada fila termina
 (reintentable). El lote informa las cuatro categorías por separado y se puede
 descargar el listado de rechazos.
 
+Para el padrón OSTEL (40 columnas), las equivalencias internas de TIPODOC y
+CODPAR, la regla NROREF/CUILTIT y la matriz campo/requisito, ver la sección
+"Tramo 2 — homologación interna de identidad y familias (#223/#142)" en
+[`ostel-aceptacion.md`](ostel-aceptacion.md).
+
 ## Estados
 
 | Objeto | Estados |
