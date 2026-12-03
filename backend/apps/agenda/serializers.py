@@ -163,6 +163,15 @@ class AgendaSerializer(serializers.ModelSerializer):
         return attrs
 
 
+# Lo que identifica al paciente en un turno, con el valor que lo reemplaza para
+# quien sólo puede leerlo sin identificar (#172). Los textos libres van también:
+# el motivo o las observaciones suelen nombrar a la persona o su contacto.
+TURNO_SIN_IDENTIFICAR = {
+    "ciudadano": None, "paciente": None, "documento": None, "caso": None,
+    "motivo": "", "motivo_registro": "", "observaciones": "", "enlace": "",
+}
+
+
 class TurnoSerializer(serializers.ModelSerializer):
     estado_display = serializers.CharField(source="get_estado_display", read_only=True)
     modalidad_display = serializers.CharField(source="get_modalidad_display", read_only=True)
@@ -176,6 +185,9 @@ class TurnoSerializer(serializers.ModelSerializer):
     documento = serializers.CharField(source="ciudadano.documento", read_only=True)
     fin = serializers.DateTimeField(read_only=True)
     resuelto_por_nombre = serializers.SerializerMethodField()
+    # Falso cuando quien lee sólo tiene el rol `reportes` en la institución del
+    # turno (#172, decisión del dueño): el turno sale sin datos del paciente.
+    identifica_paciente = serializers.SerializerMethodField()
 
     class Meta:
         model = Turno
@@ -187,7 +199,7 @@ class TurnoSerializer(serializers.ModelSerializer):
             "motivo", "motivo_registro", "origen", "caso", "observaciones",
             "recordado_at", "cancelado_at", "creado",
             "resuelto_por", "resuelto_por_nombre", "resuelto_at",
-            "confirmado_via", "cancelado_via",
+            "confirmado_via", "cancelado_via", "identifica_paciente",
         ]
         # El estado se mueve con las acciones (`cancelar`, `llegada`, `ausente`),
         # que además de cambiarlo abren el caso o liberan el horario. Por PATCH
@@ -213,6 +225,16 @@ class TurnoSerializer(serializers.ModelSerializer):
             "recordado_at", "cancelado_at", "creado", "resuelto_por", "resuelto_at",
             "confirmado_via", "cancelado_via",
         ]
+
+    def get_identifica_paciente(self, obj) -> bool:
+        ocultas = self.context.get("instituciones_sin_identificar") or ()
+        return obj.agenda.institucion_id not in ocultas
+
+    def to_representation(self, obj):
+        datos = super().to_representation(obj)
+        if not datos["identifica_paciente"]:
+            datos.update(TURNO_SIN_IDENTIFICAR)
+        return datos
 
     def get_paciente(self, obj) -> str | None:
         c = obj.ciudadano

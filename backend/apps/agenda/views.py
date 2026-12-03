@@ -8,7 +8,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
-from apps.common import BaseModelViewSet, capacidades_de
+from apps.common import ROL_CAPACIDADES, BaseModelViewSet, capacidades_de
 from apps.registros.models import Ciudadano
 
 from . import motor
@@ -16,6 +16,28 @@ from .models import Agenda, Bloqueo, Disponibilidad, Turno
 from .serializers import (
     AgendaSerializer, BloqueoSerializer, DisponibilidadSerializer, TurnoSerializer,
 )
+
+
+def instituciones_sin_identificar(user):
+    """Instituciones donde el usuario lee turnos SIN datos del paciente (#172).
+
+    Decisión del dueño: el rol `reportes` ve los turnos de su institución sólo
+    sin identificar al paciente. Se mira institución por institución y con todos
+    los roles que el usuario tiene en cada una: quien además es médico ahí, o es
+    reportes en A y médico en B, ve completo donde tiene el otro rol. Ningún otro
+    rol cambia.
+    """
+    if not getattr(user, "is_authenticated", False) or user.is_superuser:
+        return frozenset()
+    por_inst = {}
+    for inst_id, rol in user.membresias.filter(activo=True, institucion__isnull=False).values_list(
+            "institucion_id", "rol"):
+        por_inst.setdefault(inst_id, set()).update(ROL_CAPACIDADES.get(rol, set()))
+    return frozenset(inst for inst, caps in por_inst.items() if caps and caps <= {"reportes"})
+
+
+def _horarios_sin_paciente(horarios):
+    return [{**h, "paciente": None} for h in horarios]
 
 
 def _fecha(texto, por_defecto=None):
@@ -65,13 +87,16 @@ class AgendaViewSet(BaseModelViewSet):
         """
         agenda = self.get_object()
         fecha = _fecha(request.query_params.get("fecha"))
+        horarios = motor.horarios_del_dia(agenda, fecha)
+        if agenda.institucion_id in instituciones_sin_identificar(request.user):
+            horarios = _horarios_sin_paciente(horarios)
         return Response({
             "agenda": {"id": agenda.id, "nombre": agenda.nombre,
                        "sobreturnos_max": agenda.sobreturnos_max,
                        "modalidad": agenda.modalidad,
                        "enlace_virtual": agenda.enlace_virtual},
             "fecha": fecha,
-            "horarios": motor.horarios_del_dia(agenda, fecha),
+            "horarios": horarios,
         })
 
     @action(detail=True, methods=["get"])
@@ -88,13 +113,16 @@ class AgendaViewSet(BaseModelViewSet):
         # Siempre arranca en lunes: una semana que empieza un miércoles no se
         # puede comparar con la de al lado ni con el horario semanal cargado.
         lunes = pedida - timedelta(days=pedida.weekday())
+        dias = motor.grilla_de_dias(agenda, lunes, dias=7)
+        if agenda.institucion_id in instituciones_sin_identificar(request.user):
+            dias = [{**d, "horarios": _horarios_sin_paciente(d["horarios"])} for d in dias]
         return Response({
             "agenda": {"id": agenda.id, "nombre": agenda.nombre,
                        "sobreturnos_max": agenda.sobreturnos_max,
                        "modalidad": agenda.modalidad,
                        "enlace_virtual": agenda.enlace_virtual},
             "desde": lunes,
-            "dias": motor.grilla_de_dias(agenda, lunes, dias=7),
+            "dias": dias,
         })
 
     @action(detail=True, methods=["get"], url_path="proximos-libres")
@@ -230,7 +258,18 @@ class TurnoViewSet(BaseModelViewSet):
             qs = qs.filter(inicio__date__lte=_fecha(h))
         if p.get("excluir_retrospectivos") == "1":
             qs = qs.exclude(estado=Turno.Estado.REALIZADO)
+        # Buscar o filtrar por paciente contesta «¿esta persona tiene turno?»:
+        # donde el usuario no puede identificar al paciente, esas filas no entran.
+        if p.get("search") or p.get("ciudadano") not in (None, ""):
+            ocultas = instituciones_sin_identificar(self.request.user)
+            if ocultas:
+                qs = qs.exclude(agenda__institucion__in=ocultas)
         return qs
+
+    def get_serializer_context(self):
+        contexto = super().get_serializer_context()
+        contexto["instituciones_sin_identificar"] = instituciones_sin_identificar(self.request.user)
+        return contexto
 
     def create(self, request, *args, **kwargs):
         """

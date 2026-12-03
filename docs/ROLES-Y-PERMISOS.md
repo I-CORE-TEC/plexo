@@ -105,6 +105,9 @@ Limites:
 - No opera casos, turnos, farmacia, internacion ni red.
 - No habilita historia clinica ni auditoria de accesos por si mismo.
 - Los reportes que muestren datos nominales deben exigir una capacidad mas especifica.
+- Turnos (#172, decision del dueno): los lee solo sin datos del paciente
+  (`identifica_paciente: false`), sin busqueda ni filtro por paciente. Detalle en
+  [`roles/04-reportes.md`](roles/04-reportes.md).
 
 ### Admin de institucion
 

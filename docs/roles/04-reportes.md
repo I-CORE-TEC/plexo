@@ -24,6 +24,15 @@ Conviene saberlo antes de mostrarlo en una demo.
 ## 3. Qué habilita hoy
 
 - La capacidad `reportes`, que los recursos pueden exigir para una lectura agregada.
+- Los turnos de su institución **sin datos del paciente** (#172, decisión del dueño:
+  «Restringir a datos sin identificar al paciente»). `GET /api/turnos/`, su detalle,
+  su CSV y las grillas `GET /api/agendas/{id}/dia/` y `/semana/` devuelven fecha,
+  agenda, área, profesional, estado y modalidad, con `ciudadano`, `paciente`,
+  `documento`, `caso`, `motivo`, `motivo_registro`, `observaciones` y `enlace`
+  vacíos y `identifica_paciente: false`. No puede buscar ni filtrar turnos por
+  paciente (`?search=`, `?ciudadano=`): esas filas no entran. Se evalúa por
+  institución: con otro rol en la misma institución (o en otra, para los turnos de
+  esa otra) ve el turno completo. La pantalla «Turnos» sigue sin aparecerle.
 - Nada más. No ve Estructura, Administración, Flujos, Casos, Padrón, Historia
   clínica, Internación, Farmacia, Red ni el Registro de accesos.
 
@@ -32,6 +41,7 @@ Conviene saberlo antes de mostrarlo en una demo.
 | Acción | Reportes |
 |---|---|
 | Consultar reportes agregados no nominales, cuando existan | ✅ |
+| Leer turnos de su institución sin datos del paciente (API) | ✅ |
 | Operar casos, turnos, filas, internación, farmacia, red | ❌ |
 | Ver historia clínica o padrón | ❌ |
 | Auditar accesos clínicos | ❌ |
