@@ -32,6 +32,9 @@ def _reloj():
     return time.time()
 
 
+TASAS_DE_FABRICA = {"exportacion": "60/hour", "importacion": "30/hour", "fhir_busqueda": "120/minute"}
+
+
 class AccionLimitada(Throttled):
     default_detail = "Alcanzaste el máximo de solicitudes para esta acción."
     extra_detail_singular = "Volvé a intentar en {wait} segundo."
@@ -41,7 +44,9 @@ class AccionLimitada(Throttled):
 class LimiteAccion(SimpleRateThrottle):
     def __init__(self, alcance):
         self.scope = f"accion_{alcance}"
-        self.rate = settings.ACCIONES_THROTTLE_RATES[alcance]
+        # Settings acotados (p. ej. los de las pruebas de geografía) pueden no
+        # definir las tasas: se usan las de fábrica en vez de romper la vista.
+        self.rate = getattr(settings, "ACCIONES_THROTTLE_RATES", {}).get(alcance, TASAS_DE_FABRICA[alcance])
         self.num_requests, self.duration = self.parse_rate(self.rate)
 
     @property
