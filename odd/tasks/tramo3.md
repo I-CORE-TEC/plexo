@@ -1,0 +1,43 @@
+# Tramo 3 — Salud board (I-CORE-TEC/plexo)
+
+Objective: close tramo 3 (#30, #27, #172, #188-decisions) validated as real users, merged to main then qa, issues In QA.
+Branches: one feature branch per unit from origin/main (211414a), worktrees under SistemaDeSalud-worktrees/. Delivery: feature PR -> main (merge commit) -> promotion main->qa. Test runner: Django `manage.py test` in Docker (Postgres), Vitest/Playwright for frontend.
+
+## Specs
+
+- S1 (#30) "La falla o lentitud de una tarea no bloquea las otras cadencias."
+- S2 (#30) "Cada tarea tiene señal de éxito/fallo y un umbral operativo documentado."
+- S3 (#30) "Un monitor consulta o recibe la condición expuesta por `/api/estado/`."
+- S4 (#30) "Los comandos siguen siendo seguros ante ejecuciones concurrentes cuando corresponda."
+- S5 (#30, from #7) "Un job exitoso deja el efecto esperado y un latido consistente." / "Un job fallido es detectable desde el mecanismo de monitoreo disponible." / "El escenario no usa la base de desarrollo ni borra respaldos reales."
+- S6 (#27) "Un efecto elegido queda fuera de `casos.motor` con una interfaz explícita." / "El motor conserva la decisión de transacción y la transición de caso." / "Las pruebas de guardas y transiciones afectadas siguen cubriendo el comportamiento." / "No se introducen dependencias inversas nuevas entre apps."
+- S7 (#172) Incorporate AUD findings that are in-repo code fixes (005, 006, 010, 018-repartos, 020, 024, 035, 039 gaps, 047, P1 verification #267); list owner/security-policy/production items without deciding.
+- S8 (#188) Concise list of owner decisions D1–D12 (question, options, recommendation, consequence). No code, status unchanged.
+- S9 Method: "Deben de validarse como si fuesen usuarios reales. Al finalizarse, debe mergearse en qa si hay algun cambio y pasar los issues a In Qa".
+
+## Tasks
+
+| ID | Spec | Unit | Route | Status | Commit/PR |
+|---|---|---|---|---|---|
+| T1 | S1-S5 | #30 fix 3 red tests + monitor + repartos in ESPERADOS | delegated writer (parallel units) | pending | PR #266 |
+| T2 | S6 | #27 verify PR #269 vs AC, validate | inline (no code expected) | pending | PR #269 |
+| T3 | S7 | AUD-047 reset_escuela | delegated writer | pending | |
+| T4 | S7 | AUD-010 action throttles | delegated writer + verifier (guard) | pending | |
+| T5 | S7 | AUD-020 DB/gunicorn timeouts | delegated writer | pending | |
+| T6 | S7 | AUD-035 legacy/rolling diagnostics | delegated writer | pending | |
+| T7 | S7 | AUD-006 integration outbox ("Enviar y seguir") | delegated writer | pending | |
+| T8 | S7 | AUD-005 egress/SSRF | strong tier + verifier (security) | pending | |
+| T9 | S7 | AUD-024 nginx proto + /fhir/ on #264 | delegated writer + verifier (deploy) | pending | PR #264 |
+| T10 | S7 | AUD-039 matrix gaps on #263 | delegated writer | pending | PR #263 |
+| T11 | S7 | #267 rebase/merge | inline | pending | PR #267 |
+| T12 | S8 | #188 D1–D12 decision list | inline | pending | |
+| T13 | S9 | real-user validation, promotion main->qa, comments, In QA | inline | pending | |
+
+## Log
+
+- L1 (2026-12-03, user): "arrancá el tramo 3 con el mismo método"
+- L2 method (user): "Deben de validarse como si fuesen usuarios reales. Al finalizarse, debe mergearse en qa si hay algun cambio y pasar los issues a In Qa"
+- L3 evidence: PR #266 CI `test` fails 3 PlanificadorTests with `OperationalError: the connection is closed` (run 46465282240): `Planificador._fallo` calls `connections.close_all()` inside the TestCase transaction on PostgreSQL.
+- L4 decision: #268 (AUD-031, +~40 min Actions per main push) held as owner decision (spending). #27 AC asks for one extracted effect; PR #269 meets it.
+- L5 progress (2026-12-03): T8 AUD-005 inline -> PR #284 (274 OK, verifier PASS, hardening 6a1f050). T5 AUD-020 -> PR #285 (verifier PASS; Railway `--workers 3` overrides GUNICORN_WORKERS: owner/#188). T3 AUD-047 -> PR #286 (planner review PASS). T9 AUD-024 -> PR #264 ada16c8 (/fhir 404, D10 owner; verifier PASS, residual: header spoof on plain-http exposure). T10 -> #263 found real list leak; fixed inline -> stacked PR #288 (RED 8 fail, GREEN 32 OK, 1516 OK in affected apps; verifier pending). T1 #30 -> #266 0236da1 (monitor vigilar_estado, CI fix). #267/#269 merged main, CI pending.
+- L6 (2026-12-03): CI flake root cause: test_esperas clock/approval race got RevisionObsoleta (409, since 1d5f35b) -> PR #289 merged. Merged to main: #269 (#27), #286 (AUD-047), #289, #267 (P1 verify), #288 -> #263 branch (AUD-039 list leak fix), #284 (AUD-005), #285 (AUD-020), #266 (#30). #283 (AUD-010) fixed missing-rates crash under geografia test settings (c09ae2c) + doc conflict merge; #287 (AUD-006) conflicts with #284 resolved + egress env on integraciones worker (cc01d8c); #264 merged main (bb94be1). All three CI rerunning. Docker Desktop engine returned 500 -> coordinator holds restart decision; real-user validation, AUD-035 (T6), promotion main->qa, comments and In QA pending. Owner-held: #268 (Actions spending).
