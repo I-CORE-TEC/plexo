@@ -590,6 +590,10 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Silenciar un aviso de `check --deploy` es una decisión registrada del dueño
+# (#188), no un arreglo: ids separados por coma, p. ej. `plexo.W001`.
+SILENCED_SYSTEM_CHECKS = [c.strip() for c in env("DJANGO_CHECKS_SILENCIADOS", "").split(",") if c.strip()]
+
 # --- Producción incompleta no arranca (#172, AUD-026) ---------------------- #
 #
 # Al final del módulo para que los errores específicos de arriba (clave de
