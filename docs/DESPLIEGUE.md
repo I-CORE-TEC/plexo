@@ -118,6 +118,7 @@ de Django no funciona**. La aplicación no lo necesita porque usa JWT.
 - [ ] `DATABASE_SSL=true` salvo que la base esté en la misma red privada.
 - [ ] Respaldos con destino **fuera del host de la base**. El volumen `respaldos`
       del compose vive al lado: sirve para verificar, no como copia de resguardo.
+
 - [ ] El presupuesto de conexiones de abajo entra en `max_connections` de la base.
 
 ### Conexiones y límites de tiempo
@@ -158,6 +159,17 @@ sistema ya tenía. Los procesos de fondo y `migrate` quedan sin límite a propó
 `DB_LOCK_TIMEOUT_MS` no tiene valor por defecto en ningún lado: cortar una espera
 de lock aborta la acción del usuario, y cuánto se tolera depende del objetivo de
 servicio, que todavía no está definido.
+
+**Qué cambia al actualizar (Railway, QA y compose).** Sin tocar variables, el
+comportamiento de procesos es el de antes: 3 workers, timeout de 30 s, conexión
+persistente de 600 s. Lo nuevo es que los workers web de gunicorn arrancan con
+`statement_timeout` e `idle_in_transaction_session_timeout` de 30 s (el timeout
+del worker), y que una conexión persistente muerta se descarta sola. Un servicio
+Railway con *start command* propio que invoque `gunicorn` con `--workers` o
+`--timeout` sigue mandando sobre `gunicorn.conf.py`. Para volver al
+comportamiento anterior en la web: `WEB_DB_STATEMENT_TIMEOUT_MS=0` y
+`WEB_DB_IDLE_IN_TRANSACTION_TIMEOUT_MS=0`. Pruebas:
+`python manage.py test config.test_conexiones`.
 
 #### Presupuesto
 
