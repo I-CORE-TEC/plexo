@@ -30,6 +30,9 @@ services:
       ENTORNO: ${ENTORNO:-produccion}
       SEED_DEMO: ${SEED_DEMO:-0}
       SALUD_INTEGRACIONES_PERMITIDAS: ${SALUD_INTEGRACIONES_PERMITIDAS:-}
+      # Egreso (AUD-005): redes internas habilitadas (CIDR) y puertos de destino.
+      SALUD_EGRESO_REDES_PERMITIDAS: ${SALUD_EGRESO_REDES_PERMITIDAS:-}
+      SALUD_EGRESO_PUERTOS: ${SALUD_EGRESO_PUERTOS:-80,443}
       # Portal del paciente (#120). Ver .env.example.
       PORTAL_URL_BASE: ${PORTAL_URL_BASE:-http://localhost:8080}
       RENAPER_MODO: ${RENAPER_MODO:-real}

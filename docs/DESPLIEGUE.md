@@ -83,6 +83,16 @@ quedar en su valor de ejemplo:
 - [ ] **`SALUD_INTEGRACIONES_PERMITIDAS`** sólo con los hosts efectivamente
       autorizados. Viene vacía a propósito: la función está apagada hasta que
       infraestructura habilite cada host.
+- [ ] **Egreso (AUD-005).** Todo pedido saliente (nodo de integración, padrón
+      FHIR, RENAPER, catálogo geográfico) pasa por `apps.http_seguro`: sólo
+      `https` en producción, sólo los puertos de `SALUD_EGRESO_PUERTOS`
+      (por defecto `80,443`; `*` habilita cualquiera), una sola resolución DNS y
+      conexión a esa IP, sin proxies del entorno y sin redirects. Si el host
+      resuelve a loopback, red privada, link-local (169.254.169.254), CGNAT,
+      multicast o reservadas, el pedido se corta antes de abrir un socket. Un
+      destino interno legítimo se habilita en `SALUD_EGRESO_REDES_PERMITIDAS`
+      (CIDR separados por coma, p. ej. `10.20.0.0/16`); un valor mal escrito
+      bloquea todo el egreso hasta corregirlo.
 - [ ] **Portal del paciente.** `EMAIL_HOST` y sus credenciales, `DEFAULT_FROM_EMAIL`
       y `PORTAL_URL_BASE` con el dominio real; sin correo nadie puede confirmar su
       cuenta ni recuperar la contraseña. `RENAPER_MODO` en `real` (con `simulado`

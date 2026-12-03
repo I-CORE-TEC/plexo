@@ -697,8 +697,10 @@ def _host_permitido(url: str) -> bool:
     interno que no está expuesto a internet y guardar la respuesta en un campo
     del caso, que después se lee desde la pantalla.
 
-    Es lista blanca y no «bloquear rangos privados» porque el DNS puede cambiar
-    de respuesta entre la validación y la petición. Y la lista vive en settings,
+    Es lista blanca porque «bloquear rangos privados» por sí solo no alcanza: el
+    DNS puede cambiar de respuesta entre la validación y la petición. El
+    transporte (`apps.http_seguro`) suma esa segunda capa resolviendo una vez,
+    validando la IP y conectando a ella (AUD-005). Y la lista vive en settings,
     no en el flujo: habilitar un destino es una decisión de infraestructura, no
     de quien dibuja el diagrama.
     """
