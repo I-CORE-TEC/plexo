@@ -117,7 +117,8 @@ class EstadoView(APIView):
         summary="Estado de los procesos periódicos",
         description=(
             "Latido del reloj del motor, los recordatorios de turno, la alerta de "
-            "saturación y el respaldo. Devuelve 503 si alguno se quedó callado, "
+            "saturación y el respaldo. Devuelve 503 si alguno se quedó callado o "
+            "acumuló fallos seguidos (estado «falló»), "
             "para que un monitor externo lo mire sin interpretar el cuerpo."
         ),
         responses={
@@ -129,9 +130,11 @@ class EstadoView(APIView):
                         "additionalProperties": {
                             "type": "object",
                             "properties": {
-                                "estado": {"type": "string", "enum": ["al día", "atrasado", "nunca"]},
+                                "estado": {"type": "string", "enum": ["al día", "atrasado", "nunca", "falló"]},
                                 "hace_segundos": {"type": "integer", "nullable": True},
                                 "detalle": {"type": "string"},
+                                "fallos_consecutivos": {"type": "integer"},
+                                "ultimo_fallo_hace_segundos": {"type": "integer"},
                             },
                         },
                     },

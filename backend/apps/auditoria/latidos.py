@@ -41,6 +41,50 @@ class Latido(models.Model):
         return f"{self.servicio} · {self.momento:%d/%m/%Y %H:%M}"
 
 
+class FalloPeriodico(models.Model):
+    """
+    Cuántas pasadas seguidas de un proceso periódico fallaron (#30).
+
+    El latido sólo registra éxitos: un comando que sale con error o se cuelga
+    dejaba el mismo rastro que uno que nunca corrió, y recién se notaba cuando
+    vencía el intervalo (horas, en el respaldo). Acá se anota el fallo apenas
+    ocurre. Una fila por servicio, igual que `Latido`.
+    """
+
+    servicio = models.CharField(max_length=60, unique=True)
+    momento = models.DateTimeField()
+    detalle = models.CharField(max_length=200, blank=True)
+    consecutivos = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "fallo de proceso periódico"
+        verbose_name_plural = "fallos de procesos periódicos"
+        ordering = ["servicio"]
+
+    def __str__(self):
+        return f"{self.servicio} · {self.consecutivos} fallo(s) seguido(s)"
+
+
+def registrar_fallo(servicio: str, detalle: str = ""):
+    """
+    Suma un fallo a `servicio`. Nunca falla hacia afuera, como `latir`: quien
+    vigila los procesos no puede morirse por no poder anotar que uno murió.
+    """
+    try:
+        with transaction.atomic():
+            fila, _ = FalloPeriodico.objects.get_or_create(
+                servicio=servicio, defaults={"momento": timezone.now()})
+            fila = FalloPeriodico.objects.select_for_update().get(pk=fila.pk)
+            fila.consecutivos += 1
+            fila.momento = timezone.now()
+            fila.detalle = detalle[:200]
+            fila.save()
+    except Exception:  # noqa: BLE001
+        import logging
+
+        logging.getLogger(__name__).exception("no se pudo registrar el fallo de %s", servicio)
+
+
 def latir(servicio: str, detalle: str = ""):
     """
     Deja constancia de que `servicio` terminó de correr recién.
@@ -51,6 +95,8 @@ def latir(servicio: str, detalle: str = ""):
     """
     try:
         Latido.objects.update_or_create(servicio=servicio, defaults={"detalle": detalle[:200]})
+        # Una pasada buena corta la racha; el último fallo queda como historia.
+        FalloPeriodico.objects.filter(servicio=servicio, consecutivos__gt=0).update(consecutivos=0)
     except Exception:  # noqa: BLE001
         import logging
 
@@ -71,7 +117,19 @@ ESPERADOS = {
     # Avisos de boxes ocupados sin actividad (#172); corre en el bucle de tiempos.
     "revisar_boxes": 15 * 60,
     "respaldar": 36 * 60 * 60,
+    # Listener de repartos (#172, AUD-018): late cada ~2 s mientras vive y su
+    # healthcheck exige un latido de los últimos 2 min. Diez minutos dan margen
+    # a un reinicio sin dejar callado a un listener caído; la cola atrasada se
+    # mira aparte en `cola_repartos`.
+    "repartos_eventos": 10 * 60,
 }
+
+
+# Fallos seguidos a partir de los cuales el servicio se da por caído. Un fallo
+# aislado en un proceso de cadencia de 2 min no debería avisar a nadie; el
+# respaldo diario que falla sí, porque no hay otra pasada que lo repare pronto.
+FALLOS_PARA_ALERTAR = {"respaldar": 1}
+FALLOS_PARA_ALERTAR_DEFECTO = 2
 
 
 # Un trabajo de reparto disponible no debería esperar más que esto con el
@@ -187,7 +245,10 @@ def estado() -> dict:
     última migración aplicada.
     """
     ahora = timezone.now()
-    ultimos = {l.servicio: l for l in Latido.objects.all()}
+    # El monitor deja su latido pero no se vigila a sí mismo ni sirve de
+    # referencia de arranque: se renueva en cada pasada y nunca envejece.
+    ultimos = {l.servicio: l for l in Latido.objects.exclude(servicio="vigilar_estado")}
+    fallos = {f.servicio: f for f in FalloPeriodico.objects.filter(consecutivos__gt=0)}
     arranque = _arranque(ultimos)
 
     servicios, atrasados = {}, []
@@ -227,6 +288,18 @@ def estado() -> dict:
         }
         if not al_dia:
             atrasados.append(nombre)
+
+    for nombre in esperados:
+        f = fallos.get(nombre)
+        s = servicios[nombre]
+        s["fallos_consecutivos"] = f.consecutivos if f else 0
+        if not f:
+            continue
+        s["ultimo_fallo_hace_segundos"] = int((ahora - f.momento).total_seconds())
+        if f.consecutivos >= FALLOS_PARA_ALERTAR.get(nombre, FALLOS_PARA_ALERTAR_DEFECTO):
+            s["estado"], s["detalle"] = "falló", f.detalle
+            if nombre not in atrasados:
+                atrasados.append(nombre)
 
     if continuo:
         servicios["wal_archivado"] = _estado_archivado(ahora)
