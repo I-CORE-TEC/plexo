@@ -24,45 +24,45 @@ Fecha: 19/10/2026. Base: `b6c0266` más los cambios de este corte (AUD-042). Est
 | `coberturas` | solo IsAuthenticated | — | no | — | aceptar_convenio, afiliacion, afiliados, arancel, cerrar_convenio, completar, configurar, convenio, evaluar, liberar, opciones, rechazar_convenio, recuperables, recuperar, reservar, resolver, revisar_contexto, vincular_prestacion | no relevado en este corte (dominio financiero; ver `PERMISOS_FINANCIEROS` en `casos.test_permisos_barrida`) |
 | `seguimiento-cobros` | solo IsAuthenticated | — | no | — | — | no relevado en este corte (dominio financiero; ver `PERMISOS_FINANCIEROS` en `casos.test_permisos_barrida`) |
 | `usuarios` | CapacidadPermission | config_institucional, gobierno_plataforma | no | — | iniciar_recuperacion, legajo, me | accounts.tests.PadronPorInstitucionTests, LegajoPorInstitucionTests |
-| `membresias` | CapacidadPermission | config_institucional, gobierno_plataforma | no | `institucion` | — | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE) |
+| `membresias` | CapacidadPermission | config_institucional, gobierno_plataforma | no | `institucion` | — | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE); test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P2 PATCH/PUT/POST con membresías cruzadas, P3 por rol) |
 | `legajos` | CapacidadPermission | config_institucional | sí | — | — | accounts.tests.LegajoAjenoTests (lista, PATCH, alta) |
-| `instituciones` | CapacidadPermission | gobierno_plataforma | no | `id` | metricas, puesta_en_marcha, reset_escuela, tablero, tablero_plataforma | **hueco** |
-| `areas` | CapacidadPermission | config_institucional | no | `institucion` | tablero | **hueco** |
-| `subareas` | CapacidadPermission | config_institucional | no | `area__institucion` | — | **hueco** |
-| `grupos` | CapacidadPermission | config_institucional | no | `area__institucion` | — | **hueco** |
-| `boxes` | CapacidadPermission | config_institucional | no | `area__institucion` | liberar, ocupar | **hueco** |
-| `camas` | CapacidadPermission | config_institucional · por acción: estado: internacion | no | `area__institucion` | estado, tablero | instituciones.test_camas (solo FK) |
+| `instituciones` | CapacidadPermission | gobierno_plataforma | no | `id` | metricas, puesta_en_marcha, reset_escuela, tablero, tablero_plataforma | **hueco**; test_matriz_roles_aud039_auditoria172 (P3 PATCH/PUT/POST por rol, P4 lista, detalle y acciones de B) |
+| `areas` | CapacidadPermission | config_institucional | no | `institucion` | tablero | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `subareas` | CapacidadPermission | config_institucional | no | `area__institucion` | — | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `grupos` | CapacidadPermission | config_institucional | no | `area__institucion` | — | **hueco**; test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `boxes` | CapacidadPermission | config_institucional | no | `area__institucion` | liberar, ocupar | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `camas` | CapacidadPermission | config_institucional · por acción: estado: internacion | no | `area__institucion` | estado, tablero | instituciones.test_camas (solo FK); test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
 | `estadias-cama` | CapacidadPermission | internacion | no | `cama__area__institucion` | — | **hueco** |
-| `formularios` | CapacidadPermission | diseno_flujos | no | `institucion` | duplicar, reordenar, usos | formularios.tests (solo FK) |
-| `campos` | CapacidadPermission | diseno_flujos | no | `formulario__institucion` | — | **hueco** |
-| `flujos` | CapacidadPermission | diseno_flujos | no | `institucion` | duplicar, mapa | flujos.tests (solo FK) |
-| `versiones-flujo` | CapacidadPermission | diseno_flujos | no | `flujo__institucion` | archivar, ensayo, nueva_version, publicar, validar | **hueco** |
-| `nodos` | CapacidadPermission | diseno_flujos | no | `version__flujo__institucion` | pantalla | casos.test_permisos.CreateHijoScopeTests (alta); flujos.tests (FK) |
-| `conexiones` | CapacidadPermission | diseno_flujos | no | `version__flujo__institucion` | — | **hueco** |
-| `casos` | CapacidadPermission | casos_operar | no | `institucion` | asignar, ausente, avanzar, cama, cancelar, cobertura, cobertura_afiliacion, cobertura_confirmar, cobertura_evaluar, continuar_autorizacion, devolver, egreso_cama, estudio, eventos, iniciar, interconsulta, llamar, pase, priorizar, receta, rellamar, tomar | casos.tests_api.ScopeInstitucionTest (lista, detalle); test_aislamiento_ab_auditoria172 (priorizar, cancelar) |
-| `valores-campo` | CapacidadPermission | casos_operar | no | `caso__institucion` | — | test_aislamiento_ab_auditoria172 (lista, ?caso, detalle) |
+| `formularios` | CapacidadPermission | diseno_flujos | no | `institucion` | duplicar, reordenar, usos | formularios.tests (solo FK); test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `campos` | CapacidadPermission | diseno_flujos | no | `formulario__institucion` | — | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `flujos` | CapacidadPermission | diseno_flujos | no | `institucion` | duplicar, mapa | flujos.tests (solo FK); test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `versiones-flujo` | CapacidadPermission | diseno_flujos | no | `flujo__institucion` | archivar, ensayo, nueva_version, publicar, validar | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `nodos` | CapacidadPermission | diseno_flujos | no | `version__flujo__institucion` | pantalla | casos.test_permisos.CreateHijoScopeTests (alta); flujos.tests (FK); test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `conexiones` | CapacidadPermission | diseno_flujos | no | `version__flujo__institucion` | — | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `casos` | CapacidadPermission | casos_operar | no | `institucion` | asignar, ausente, avanzar, cama, cancelar, cobertura, cobertura_afiliacion, cobertura_confirmar, cobertura_evaluar, continuar_autorizacion, devolver, egreso_cama, estudio, eventos, iniciar, interconsulta, llamar, pase, priorizar, receta, rellamar, tomar | casos.tests_api.ScopeInstitucionTest (lista, detalle); test_aislamiento_ab_auditoria172 (priorizar, cancelar); test_matriz_adversarial_aud039_auditoria172 (M3 todas las acciones de detalle); test_matriz_roles_aud039_auditoria172 (P2 lista: **fuga**, expectedFailure) |
+| `valores-campo` | CapacidadPermission | casos_operar | no | `caso__institucion` | — | test_aislamiento_ab_auditoria172 (lista, ?caso, detalle); test_matriz_roles_aud039_auditoria172 (P2 lista: **fuga**, expectedFailure) |
 | `items-fila` | CapacidadPermission | filas | no | `caso__institucion` | mover | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE, mover) |
-| `eventos-caso` | CapacidadPermission | casos_operar | no | `caso__institucion` | — | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE) |
+| `eventos-caso` | CapacidadPermission | casos_operar | no | `caso__institucion` | — | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE); test_matriz_roles_aud039_auditoria172 (P2 lista: **fuga**, expectedFailure) |
 | `notificaciones` | solo IsAuthenticated | — | no | — | leer, resumen | **hueco** |
-| `ciudadanos` | CapacidadPermission | padron_admision | sí | `institucion` | cobertura, configuracion_cobertura, exportar | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE); registros.tests_api (revelación) |
-| `historias-clinicas` | CapacidadPermission | historia_clinica | sí | `ciudadano__institucion` | verificar | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE) |
-| `entradas-historia` | CapacidadPermission | historia_clinica | sí | `historia__ciudadano__institucion` | — | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE) |
-| `estudios` | CapacidadPermission | historia_clinica · por acción: create: solicitud_estudios, update: solicitud_estudios, partial_update: solicitud_estudios, confirmar_archivo: config_institucional | sí | `historia__ciudadano__institucion` | confirmar_archivo | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE, confirmar-archivo) |
-| `recetas` | CapacidadPermission | historia_clinica · por acción: create: prescripcion, suspender: prescripcion | sí | `historia__ciudadano__institucion` | suspender | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE, suspender) |
-| `agendas` | CapacidadPermission | config_institucional | no | `institucion` | dia, proximos_libres, semana | agenda.tests_api (solo FK) |
-| `disponibilidades` | CapacidadPermission | config_institucional | no | `agenda__institucion` | — | **hueco** |
-| `bloqueos-agenda` | CapacidadPermission | turnos | no | `agenda__institucion` | — | **hueco** |
-| `turnos` | CapacidadPermission | turnos | no | `agenda__institucion` | ausente, cancelar, confirmar, llegada, modalidad, registrar_pasado, reprogramar | agenda.tests_api (solo FK de paciente) |
-| `insumos` | CapacidadPermission | config_institucional | no | `institucion` | — | **hueco** |
-| `depositos` | CapacidadPermission | config_institucional | no | `institucion` | — | **hueco** |
-| `lotes` | CapacidadPermission | farmacia_stock | no | `insumo__institucion` | — | **hueco** |
-| `stock` | CapacidadPermission | farmacia_stock | no | `deposito__institucion` | — | **hueco** |
-| `movimientos-stock` | CapacidadPermission | farmacia_stock | no | `insumo__institucion` | ajuste, baja, consumo, ingreso, transferencia, trazar_lote | farmacia.tests_api.StockDeOtroHospitalTests (acciones de escritura) |
-| `pedidos-stock` | CapacidadPermission | farmacia_stock | no | `origen__institucion` | alertas, entregar, preparar, rechazar | farmacia.test_pedidos_auditoria172, farmacia.tests_api (rechazar, DELETE, alta, alertas) |
-| `redes` | CapacidadPermission | gobierno_plataforma | no | — | camas, tablero | **hueco** |
+| `ciudadanos` | CapacidadPermission | padron_admision | sí | `institucion` | cobertura, configuracion_cobertura, exportar | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE); registros.tests_api (revelación); test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P2 lista) |
+| `historias-clinicas` | CapacidadPermission | historia_clinica | sí | `ciudadano__institucion` | verificar | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE); test_matriz_adversarial_aud039_auditoria172 (M1 FK; M2 alta); test_matriz_roles_aud039_auditoria172 (P2 lista: **fuga**, expectedFailure) |
+| `entradas-historia` | CapacidadPermission | historia_clinica | sí | `historia__ciudadano__institucion` | — | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE); test_matriz_adversarial_aud039_auditoria172 (M1 FK; M2 alta); test_matriz_roles_aud039_auditoria172 (P2 lista: **fuga**, expectedFailure) |
+| `estudios` | CapacidadPermission | historia_clinica · por acción: create: solicitud_estudios, update: solicitud_estudios, partial_update: solicitud_estudios, confirmar_archivo: config_institucional | sí | `historia__ciudadano__institucion` | confirmar_archivo | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE, confirmar-archivo); test_matriz_adversarial_aud039_auditoria172 (M1 FK; M2 alta); test_matriz_roles_aud039_auditoria172 (P2 lista: **fuga**, expectedFailure) |
+| `recetas` | CapacidadPermission | historia_clinica · por acción: create: prescripcion, suspender: prescripcion | sí | `historia__ciudadano__institucion` | suspender | test_aislamiento_ab_auditoria172 (lista, detalle, PATCH, DELETE, suspender); test_matriz_adversarial_aud039_auditoria172 (M2 alta); test_matriz_roles_aud039_auditoria172 (P2 lista: **fuga**, expectedFailure) |
+| `agendas` | CapacidadPermission | config_institucional | no | `institucion` | dia, proximos_libres, semana | agenda.tests_api (solo FK); test_matriz_adversarial_aud039_auditoria172 (M1 FK; M4 lista, detalle, dia, semana, proximos-libres); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2, P3) |
+| `disponibilidades` | CapacidadPermission | config_institucional | no | `agenda__institucion` | — | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `bloqueos-agenda` | CapacidadPermission | turnos | no | `agenda__institucion` | — | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2, P3) |
+| `turnos` | CapacidadPermission | turnos | no | `agenda__institucion` | ausente, cancelar, confirmar, llegada, modalidad, registrar_pasado, reprogramar | agenda.tests_api (solo FK de paciente); test_matriz_adversarial_aud039_auditoria172 (M2 alta; M4 lista, detalle, acciones, registrar-pasado) |
+| `insumos` | CapacidadPermission | config_institucional | no | `institucion` | — | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `depositos` | CapacidadPermission | config_institucional | no | `institucion` | — | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `lotes` | CapacidadPermission | farmacia_stock | no | `insumo__institucion` | — | test_matriz_adversarial_aud039_auditoria172 (M1 FK); test_matriz_roles_aud039_auditoria172 (P1 PUT/DELETE de B, P2 membresías cruzadas, P3 roles, P4 lista y detalle) |
+| `stock` | CapacidadPermission | farmacia_stock | no | `deposito__institucion` | — | test_matriz_roles_aud039_auditoria172 (P4 lista, detalle, escritura rechazada) |
+| `movimientos-stock` | CapacidadPermission | farmacia_stock | no | `insumo__institucion` | ajuste, baja, consumo, ingreso, transferencia, trazar_lote | farmacia.tests_api.StockDeOtroHospitalTests (acciones de escritura); test_matriz_roles_aud039_auditoria172 (P2/P3/P4 todas las acciones entre instituciones y por rol) |
+| `pedidos-stock` | CapacidadPermission | farmacia_stock | no | `origen__institucion` | alertas, entregar, preparar, rechazar | farmacia.test_pedidos_auditoria172, farmacia.tests_api (rechazar, DELETE, alta, alertas); test_matriz_roles_aud039_auditoria172 (P4 lista) |
+| `redes` | CapacidadPermission | gobierno_plataforma | no | — | camas, tablero | **hueco**; test_matriz_roles_aud039_auditoria172 (P3 POST por rol, P4 lista y PUT/PATCH/DELETE) |
 | `traslados` | CapacidadPermission | traslados_red | no | — | aceptar, cancelar, destinos, en_camino, no_llego, rechazar, recibido, solicitar | red.tests_api.TrasladosAPITests (no-llego, solicitar) |
 | `accesos-clinicos` | PuedeAuditar | — | no | — | de_paciente | auditoria.tests (lista); test_aislamiento_ab_auditoria172 (de-paciente) |
-| `consentimientos` | CapacidadPermission | padron_admision | sí | `ciudadano__institucion` | evidencia | test_aislamiento_ab_auditoria172 (lista, detalle, evidencia, PATCH, DELETE) |
+| `consentimientos` | CapacidadPermission | padron_admision | sí | `ciudadano__institucion` | evidencia | test_aislamiento_ab_auditoria172 (lista, detalle, evidencia, PATCH, DELETE); test_matriz_adversarial_aud039_auditoria172 (M2 alta); test_matriz_roles_aud039_auditoria172 (P2 lista: **fuga**, expectedFailure) |
 | `obligaciones-financieras` | solo IsAuthenticated | — | no | — | aprobar_ajuste, movimientos, rechazar_ajuste, reducir | no relevado en este corte (dominio financiero; ver `PERMISOS_FINANCIEROS` en `casos.test_permisos_barrida`) |
 | `movimientos-dinero` | solo IsAuthenticated | — | no | — | aprobar, previsualizar_reintegro, rechazar, reintegrar | no relevado en este corte (dominio financiero; ver `PERMISOS_FINANCIEROS` en `casos.test_permisos_barrida`) |
 | `politicas-cobro` | PermisoCobros | — | no | — | — | no relevado en este corte (dominio financiero; ver `PERMISOS_FINANCIEROS` en `casos.test_permisos_barrida`) |
@@ -143,3 +143,54 @@ Lo cubren `apps.test_admin_alcance_auditoria172` (lista, cambio, borrado, histor
 Agregar un viewset sin capacidad ni alcance hace fallar `apps.test_matriz_permisos_auditoria172`. Agregar un `ModelAdmin` sin el mixin hace fallar `apps.test_admin_alcance_auditoria172`. Las exenciones se justifican en esas pruebas. Para regenerar la tabla: recorrer `config.api.router.registry` con los mismos atributos.
 
 **Actualización 19/10 (decisión del dueño sobre AUD-008):** `CasoViewSet`, `ValorCampoViewSet` y `EventoCasoViewSet` pasan a `protege_lectura = True` con `casos_operar`: configurador, reportes, auditor y plataforma ya no leen casos, valores ni eventos; los roles operativos sí. Esto cierra el hueco 4 y la lectura de AUD-008. La clasificación por campo (administrativo/clínico) queda como evolución posible, no implementada.
+
+## Actualización 30/11/2026 (AUD-039, matriz adversarial)
+
+Nuevo módulo: `backend/apps/test_matriz_adversarial_aud039_auditoria172.py`. Mismo actor que el A/B anterior: `admin` solo en A, dueña de los objetos ajenos: B. Cada matriz usa `subTest`, una celda por caso. Datos sintéticos.
+
+### Qué cubre
+
+- **M1, re-apuntar FK por PATCH** (objeto de A, valor de B): `ciudadanos.institucion`, `historias-clinicas.ciudadano`, `entradas-historia.historia` y `.caso`, `estudios.historia`, `membresias.institucion` y `.areas`, `areas.institucion`, `subareas.area`, `boxes.area`, `camas.area`, `formularios.institucion`, `campos.formulario`, `flujos.institucion`, `versiones-flujo.flujo`, `nodos.version`, `.formulario` y `.grupos`, `conexiones.origen` y `.destino`, `agendas.institucion`, `disponibilidades.agenda`, `bloqueos-agenda.agenda`, `insumos.institucion`, `depositos.institucion`, `lotes.insumo`. La condición dura es que la fila (y los M2M) de A no cambie.
+- **M2, alta en A con padre de B:** entradas, estudios, recetas, consentimientos, historias clínicas y turnos. Se espera 400/403/404 y que no se cree ninguna fila.
+- **M3, acciones de detalle de `casos` sobre un caso de B:** avanzar, devolver, ausente, tomar, asignar, llamar, rellamar, pase, interconsulta, cama (GET y POST), egreso-cama, estudio, receta, cobertura, cobertura-afiliacion, cobertura-confirmar, cobertura-evaluar, continuar-autorizacion, iniciar y eventos. Todas dan 404; el caso y sus eventos quedan iguales.
+- **M4, turnos y agendas de B:** turnos fuera de la lista, detalle 404, acciones (ausente, cancelar, confirmar, llegada, modalidad, reprogramar) 404 y `registrar-pasado` con agenda de B rechazado. Agendas fuera de la lista, detalle 404 y `dia`, `semana`, `proximos-libres` 404.
+
+### Resultado
+
+- **Fuga encontrada:** ninguna. En ninguna celda cambió una fila ni se creó un objeto.
+- **Campos ignorados, no rechazados:** en 15 celdas de M1 el PATCH responde 200 y la fila no cambia, porque el serializer trata el campo como solo lectura en edición: `membresias.institucion`, `areas.institucion`, `subareas.area`, `boxes.area`, `camas.area`, `formularios.institucion`, `campos.formulario`, `flujos.institucion`, `versiones-flujo.flujo`, `nodos.version`, `disponibilidades.agenda`, `bloqueos-agenda.agenda`, `insumos.institucion`, `depositos.institucion`, `lotes.insumo`. La prueba acepta 200 en M1 solo si la fila queda igual. Cambiar el padre de un objeto no es una función de la API.
+- **Límite de M1:** prueba el PATCH. El PUT se cubre en la actualización del 03/12/2026 (abajo).
+
+### Sigue abierto
+
+- ~~Lista, detalle, PATCH y DELETE A/B de `instituciones`, `redes`, `estadias-cama` y `stock`, y de subáreas, grupos, boxes, campos, versiones, conexiones, disponibilidades, bloqueos, insumos, depósitos y lotes (M1 prueba solo la FK).~~ Cubierto el 03/12/2026 (P1, P4), salvo `estadias-cama`.
+- Acciones de detalle sobre objetos de B de `versiones-flujo` (publicar, archivar…), `boxes` (ocupar, liberar), `camas` (estado) y `formularios` (duplicar…).
+- Dominio financiero dentro de esta matriz (financiadores, coberturas, autorizaciones y los 22 recursos de finanzas). El cruce entre financiadores tiene pruebas propias del dominio, fuera de la matriz: `financiadores.test_ficha_afiliado` (otro financiador: 404, sin auditar acceso), `test_ficha_historia`, `test_consulta_derechos`, `test_facturas`, `test_api` (lote de otro financiador) y `test_autorizaciones`.
+- `/api/mis-tareas/`, `/api/pantalla/<token>/` y `/api/estado/`.
+- Portal `/api/mi/` dentro de esta matriz. El cruce entre pacientes tiene pruebas propias: `portal.tests_red` (turno ajeno: 404 al confirmar y cancelar; estudio de otra persona: 404 sin descarga; archivo de otra institución no se sirve).
+- FHIR `Patient`/`Encounter`: fuera de esta matriz; los cubre `fhir.test_capacidades_institucionales_auditoria172` (AUD-046).
+- Admin: `auth.group` y portal.
+- ~~Actor con membresías en A y en B a la vez.~~ Cubierto el 03/12/2026 (P2), con una fuga en las listas.
+- Roles distintos dentro de la misma institución (esta matriz usa siempre `admin`).
+- Acciones de lista de `casos` y `ciudadanos`, y altas (POST) de las demás FK de M1.
+
+## Actualización 03/12/2026 (AUD-039, PUT, membresías cruzadas y roles)
+
+Nuevo módulo: `backend/apps/test_matriz_roles_aud039_auditoria172.py` (32 pruebas, 8 `expectedFailure`). Mismos datos sintéticos (`_mundo`). Cada celda asserta el código de estado **y** que la fila quede igual (o que no se cree ni mueva nada).
+
+### Qué cubre
+
+- **P1, PUT y DELETE:** PUT y DELETE de objetos de B con un admin de A (config, diseño, stock, turnos): 404 y fila igual. PUT de un objeto de A con la FK apuntada a B: la fila no cambia (campos de solo lectura al editar, o 400; `ciudadanos`, `historias-clinicas`, `entradas-historia` y `estudios` no admiten PUT: 405). Control: el PUT legítimo sigue funcionando.
+- **P2, actor con membresía en A y en B:** admin en A y médico en B no configura B (PUT, PATCH, DELETE y altas: 403), no se promueve a admin en B (PATCH y PUT de su membresía), no crea ni edita membresías de B, y no mueve el stock de B (ingreso, ajuste, baja, consumo y transferencia: 403, sin movimientos ni cambio de existencias). Al revés (reportes en A, admin en B): 403 en A y 200 en B. El detalle valida contra la institución del objeto.
+- **P3, roles dentro de una institución:** reportes, auditor, configurador, jefe de área, administrativo, enfermería y médico contra PATCH, PUT y DELETE de recursos de configuración, diseño, stock y turnos. La tabla de roles por capacidad está escrita a mano en la prueba, no leída de `ROL_CAPACIDADES`. Ningún rol de institución, admin incluido, escribe `instituciones` ni `redes`. Solo el admin gestiona membresías y roles; el admin no asigna roles estatales (400); `is_superuser`, `is_staff` e `is_active` no se escriben desde la API; el stock solo lo mueven `farmacia_stock`.
+- **P4, configuración y stock de B desde A:** lista y detalle (404) de 18 recursos, incluidos `instituciones`, `stock`, `lotes`, `depositos`, `insumos`; filtros `?institucion=B` sin efecto; acciones de detalle de boxes, camas, versiones, formularios, flujos e instituciones sobre B; acciones de stock con mezclas insumo/depósito de A y B; `trazar-lote` de un lote de B; `stock` de solo lectura; `redes` solo las propias y sin escritura.
+
+### Fuga encontrada (hallazgo, sin corregir)
+
+**Lista de recursos con lectura protegida, con permiso evaluado contra la unión de membresías.** `CapacidadPermission.has_permission` exige la capacidad en *alguna* membresía activa y `InstitucionScopedMixin` acota el queryset a *todas* las instituciones del usuario. Un actor que es **admin en B y `reportes` en A** (sin `casos_operar` ni `historia_clinica` en A) recibe en `GET /api/<recurso>/` los registros de **A**, donde su rol no tiene esa capacidad. El detalle (`GET /api/<recurso>/<id>/`) sí rechaza (403/404), porque valida contra la institución del objeto. Afecta a: `casos`, `historias-clinicas`, `entradas-historia`, `estudios`, `recetas`, `consentimientos`, `valores-campo` y `eventos-caso`. `ciudadanos` no la tiene. No se tocó el código de permisos: las 8 pruebas están como `expectedFailure` con el contraejemplo. Cuando se corrija el queryset (acotar la lista a las instituciones donde el rol tiene la capacidad), hay que quitar el `expectedFailure`.
+
+### Sigue abierto
+
+- Dominio financiero dentro de esta matriz (ver arriba) y `/api/mis-tareas/`, `/api/pantalla/<token>/`, `/api/estado/`, portal `/api/mi/`.
+- Lista y detalle A/B de `estadias-cama` (sin prueba) y acciones de detalle sobre B de `traslados` con membresías cruzadas.
+- Edición de un usuario compartido entre A y B por el admin de A (`/api/usuarios/<id>/`): sin prueba.
