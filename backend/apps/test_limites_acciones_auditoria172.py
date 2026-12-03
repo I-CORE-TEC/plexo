@@ -99,3 +99,27 @@ class LimitesAccionesTests(APITestCase):
                 self.assertLogs("apps.limites_acciones", level="ERROR"):
             for _ in range(3):
                 self.assertEqual(self.client.get(self.padron).status_code, 200)
+
+    def test_exportar_padron_de_ciudadanos_se_limita_por_cuenta(self):
+        self.como(self.medico)
+        for _ in range(2):
+            # Falla la validación (400), pero el intento ya ocupó un lugar del cupo.
+            self.assertEqual(self.client.post("/api/ciudadanos/exportar/", {}, format="json").status_code, 400)
+        self.assert_limitado(self.client.post("/api/ciudadanos/exportar/", {}, format="json"))
+        self.como(self.admin)
+        self.assertEqual(self.client.post("/api/ciudadanos/exportar/", {}, format="json").status_code, 400)
+
+    def test_busquedas_fhir_de_paciente_y_encuentro_comparten_el_cupo(self):
+        self.como(self.medico)
+        self.assertEqual(self.client.get("/fhir/Patient", {"identifier": "1"}).status_code, 200)
+        self.assertEqual(self.client.get("/fhir/Encounter").status_code, 200)
+        self.assert_limitado(self.client.get("/fhir/Patient", {"identifier": "1"}))
+        self.assert_limitado(self.client.get("/fhir/Encounter"))
+        self.reloj.return_value = INICIO + 61
+        self.assertEqual(self.client.get("/fhir/Encounter").status_code, 200)
+
+    def test_sin_autenticar_no_se_cuenta_y_sigue_rechazado(self):
+        for _ in range(4):
+            self.assertIn(self.client.get("/fhir/Organization").status_code, (401, 403))
+        self.como(self.medico)
+        self.assertEqual(self.client.get("/fhir/Organization").status_code, 200)
