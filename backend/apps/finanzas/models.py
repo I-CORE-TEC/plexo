@@ -331,6 +331,9 @@ class ValorComponente(models.Model):
     registrado = models.DateTimeField(auto_now_add=True)
     reemplaza = models.OneToOneField("self", on_delete=models.PROTECT, null=True, blank=True, related_name="reemplazado_por")
     motivo_correccion = models.CharField(max_length=255, blank=True)
+    # Distinto de `fuente` (referencia opcional del valor): explica por qué un
+    # componente cuesta $0 y es obligatorio sólo en ese caso.
+    motivo_importe_cero = models.CharField(max_length=255, blank=True)
     class Meta:
         ordering = ["componente_id", "vigente_desde", "id"]
         constraints = [
@@ -340,6 +343,10 @@ class ValorComponente(models.Model):
 
     def clean(self):
         super().clean()
+        if self.importe is not None and self.importe == 0 and not (self.motivo_importe_cero or "").strip():
+            raise ValidationError({
+                "motivo_importe_cero": "Un valor de $0 requiere un motivo documentado (por ejemplo, insumo donado o provisto por un programa).",
+            })
         if self.reemplaza_id:
             if self.reemplaza.componente_id != self.componente_id:
                 raise ValidationError("Un valor sucesor debe pertenecer al mismo componente.")

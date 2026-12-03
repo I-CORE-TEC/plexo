@@ -55,13 +55,22 @@ class EscenariosOSTELTests(unittest.TestCase):
             "nroref_numero_coherente",
             "nroref_numero_ausente",
             "nroref_numero_ambiguo",
-            "nroref_cuiltit_discordantes",
+            "nroref_cuiltit_discordantes", "reingreso_demo",
         })
         self.assertEqual(len(generar_escenarios()), len(self.catalogo))
         for escenario in self.catalogo.values():
             for lote in escenario.lotes:
                 for fila in lote.filas:
                     self.assertEqual(len(fila), 40)
+
+    def test_reingreso_demo_es_una_fila_posterior_a_la_baja_de_la_semilla(self):
+        filas = self.filas("reingreso_demo")
+        self.assertEqual(len(filas), 1)
+        fila = filas[0]
+        self.assertEqual((fila["NRODOC"], fila["NUMERO"], fila["NROAFI"]), ("99019025", "000525", "OSTEL-REING-001"))
+        self.assertEqual(fila["FECING"], date(2026, 11, 15))
+        self.assertIsNone(fila["FECBAJ"])
+        self.assertNotEqual(fila["ESTADO"], "B")
 
     def test_determinismo_e_inmutabilidad(self):
         self.assertEqual(generar_escenarios(), generar_escenarios())

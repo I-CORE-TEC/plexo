@@ -135,7 +135,8 @@ test("móvil y teclado mantienen el diálogo acotado y devuelven el foco", async
   const caja = await dialogo.boundingBox();
   expect(caja.x).toBeGreaterThanOrEqual(0);
   expect(caja.x + caja.width).toBeLessThanOrEqual(390);
-  await expect(dialogo.getByText(/CUIL/)).toHaveCount(0);
+  // Sin valores de CUIL: las observaciones pueden nombrar la columna CUILTIT, nunca un número.
+  await expect(dialogo.getByText(/\b\d{2}-?\d{8}-?\d\b/)).toHaveCount(0);
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press("Tab");
     expect(await dialogo.evaluate((el) => el.contains(document.activeElement))).toBe(true);
@@ -155,7 +156,9 @@ test("petición pendiente conserva contexto y un 403 descarta la propuesta sin r
     if (route.request().method() === "GET") {
       const respuesta = await fetchReal(route);
       const query = new URL(route.request().url()).searchParams;
-      esperado = { importacion: Number(query.get("importacion")), fila: Number(query.get("fila")), ...await respuesta.json() };
+      // parentesco y observaciones son informativos: el servidor los recalcula y no se reenvían.
+      const { parentesco, observaciones, ...propuesta } = await respuesta.json(); // eslint-disable-line no-unused-vars
+      esperado = { importacion: Number(query.get("importacion")), fila: Number(query.get("fila")), ...propuesta };
       await route.fulfill({ response: respuesta });
     } else {
       pedidos.push(route.request().postDataJSON());

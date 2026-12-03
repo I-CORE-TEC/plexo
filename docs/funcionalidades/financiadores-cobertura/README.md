@@ -101,6 +101,11 @@ El circuito es: subir → **resumen previo** → confirmar. Cada fila termina
 (reintentable). El lote informa las cuatro categorías por separado y se puede
 descargar el listado de rechazos.
 
+Para el padrón OSTEL (40 columnas), las equivalencias internas de TIPODOC y
+CODPAR, la regla NROREF/CUILTIT y la matriz campo/requisito, ver la sección
+"Tramo 2 — homologación interna de identidad y familias (#223/#142)" en
+[`ostel-aceptacion.md`](ostel-aceptacion.md).
+
 ## Estados
 
 | Objeto | Estados |
@@ -198,6 +203,16 @@ Si no hay ninguna, la prestación no está cubierta por esa cobertura.
   cargos anteriores.
 - No se puede corregir la afiliación de un caso con reservas abiertas: primero hay
   que resolverlas.
+- Si el paciente tiene más de una afiliación vigente, no hay un orden entre ellas:
+  admisión elige una por caso y escribe el motivo. Ese motivo queda tal cual en el
+  historial de afiliación y en la línea de tiempo del caso (#14; hasta el
+  02/12/2026 se guardaba «vigente» en su lugar, y esos registros previos no se
+  pueden reconstruir).
+- El texto libre `obra_social` del padrón es legado de sólo lectura: se muestra
+  como «Declarada: …» mientras no haya afiliación verificada, y el comando
+  `diagnosticar_coberturas_legacy` sólo lo clasifica (por ejemplo
+  `candidato_unico` o `sin_padron_verificado`) sin crear afiliados, vínculos ni
+  afiliaciones de caso.
 - Finalizar una afiliación impide elegirla para casos nuevos y conserva la
   identidad, los casos anteriores y los consumos del período. Reactivarla conserva
   el acumulado previo; incluir a la persona en una importación **no la reactiva**.
@@ -242,6 +257,30 @@ Si no hay ninguna, la prestación no está cubierta por esa cobertura.
   económica; un saldo del paciente no lo habilita por sí solo.
 - Las consultas y exportaciones autorizadas dejan evidencia administrativa, sin
   datos de la historia clínica.
+
+### Portal del paciente: autorizaciones y copagos
+
+«Mi cobertura» (`GET /api/mi/cobertura/`, `/mi/cobertura` en la app del paciente)
+suma, dentro de cada afiliación que ya mostraba, dos listas con lo propio (#185):
+
+- `autorizaciones`: estado, prestación (nombre del catálogo común), cantidades
+  solicitada y aprobada, vigencia desde/hasta, fecha de alta y de resolución. El
+  `motivo` sólo viaja cuando la solicitud fue rechazada.
+- `copagos`: prestación, fecha, estado de la reserva, importe reservado (el
+  importe del paciente de la evaluación), importe aceptado (`null` si el paciente
+  todavía no lo aceptó) e institución. Sólo reservas con importe a cargo del
+  paciente.
+
+Cada lista trae las 20 más nuevas. La app muestra «Sin autorizaciones
+registradas» y «Sin copagos registrados» cuando están vacías.
+
+Alcance: sólo las solicitudes y reservas de los afiliados que el portal ya le
+muestra a esa cuenta (mismo documento, sin los vinculados a un registro
+descartado por R1). Si la solicitud tiene ciudadano, o la reserva un caso con
+ciudadano, tiene que ser de la persona; el de otra persona o el de un registro
+descartado no se muestra. Nunca se devuelven justificación, evidencia, número
+externo, caso, nodo ni usuarios de la institución, ni el nombre interno de la
+prestación del hospital.
 
 ## Pantallas y rutas
 

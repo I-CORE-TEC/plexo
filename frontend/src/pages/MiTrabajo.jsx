@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/api/client";
 import { useAccion, useLista } from "@/api/queries";
@@ -450,8 +450,14 @@ function TarjetaTarea({ b }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [abierto, setAbierto] = useState(true);
+  const qc = useQueryClient();
   const tomar = useAccion((caso) => api.post(`/casos/${caso}/tomar/`), {
-    onError: (e) => toast.deError(e, "No se pudo tomar el caso."),
+    onError: (e) => {
+      toast.deError(e, "No se pudo tomar el caso.");
+      // 409: otra persona lo tomó antes. Se relee la lista para que la fila
+      // deje de ofrecer «Tomar» y muestre a quién quedó asignado.
+      if (e?.status === 409) qc.invalidateQueries({ queryKey: ["mis-tareas"] });
+    },
   });
 
   return (

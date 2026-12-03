@@ -153,7 +153,8 @@ class PrescripcionAutorizacionTests(AutorizacionSetup, APITestCase):
             "clave": str(uuid4())}
         antes = self.huella()
         obsoleta = self.client.post(reenviar, {**datos, "revision": 1}, format="json")
-        self.assertEqual(obsoleta.status_code, 400)
+        # #185: una revisión vieja es un conflicto (409), no un dato inválido.
+        self.assertEqual(obsoleta.status_code, 409)
         self.assertEqual(self.huella(), antes)
         self.assertEqual(self.client.get(descarga).status_code, 403)
         cambio = self.presentar(clave=clave_presentacion, contenido=PDF + b"otro documento")

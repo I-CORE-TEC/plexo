@@ -27,6 +27,10 @@ export const diaMes = conFormato((anio, mes, dia) => `${dia}/${mes}`);
 /** «dd/mm/aaaa». */
 export const diaMesAnio = conFormato((anio, mes, dia) => `${dia}/${mes}/${anio}`);
 
+/** «$ 2.000,00»: un importe en pesos (llega como texto decimal); sin dato, «—». */
+export const pesos = (importe) => (importe == null || importe === "" || Number.isNaN(Number(importe)) ? "—"
+  : new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(Number(importe)));
+
 export const primerNombre = (nombre = "") => nombre.trim().split(/\s+/)[0] || "";
 
 // Lo que todavía puede pasar con un turno, y lo que ya pasó.
