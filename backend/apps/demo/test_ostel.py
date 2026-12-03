@@ -1,6 +1,6 @@
 """Contratos del escenario OSTEL: aislamiento, repetición y cobertura entre prestadores."""
 import json
-from datetime import datetime
+from datetime import date, datetime
 from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from threading import Barrier
@@ -77,9 +77,42 @@ class OstelCargaTests(TestCase):
     def test_tres_convenios_un_padron_y_tarifas_diferentes(self):
         org = m.Financiador.objects.get(nombre=ORGANIZACION)
         self.assertEqual(m.Convenio.objects.filter(financiador=org, estado="activo").count(), 3)
-        self.assertEqual(m.Afiliado.objects.filter(financiador=org).count(), 24)
+        self.assertEqual(m.Afiliado.objects.filter(financiador=org).count(), 25)
         self.assertEqual(m.Afiliado.objects.filter(financiador=org, titular__isnull=False).count(), 18)
         self.assertEqual(set(m.ArancelConvenio.objects.filter(convenio__financiador=org, prestacion__codigo="OSTEL-CONS").values_list("importe", flat=True)), {22000, 28000})
+
+    def test_reingreso_valido_de_la_demo_se_previsualiza_y_se_aplica(self):
+        """#185: el afiliado finalizado de la semilla vuelve con el archivo `reingreso_demo`."""
+        from uuid import uuid4
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.financiadores.ostel_synthetic import generar_escenarios, generar_xlsx
+
+        org = m.Financiador.objects.get(nombre=ORGANIZACION)
+        afiliado = m.Afiliado.objects.get(financiador=org, numero="OSTEL-REING-001")
+        self.assertEqual(afiliado.documento, "99019025")
+        self.assertIsNotNone(afiliado.finalizado_en)
+        self.assertEqual(timezone.localtime(afiliado.finalizado_en).date(), date(2026, 10, 31))
+        plan = afiliado.plan
+        self.assertTrue(plan.activo)
+        lote = next(e for e in generar_escenarios() if e.codigo == "reingreso_demo").lotes[0]
+        cliente = APIClient()
+        cliente.force_authenticate(Usuario.objects.get(email=f"admin@{DOMINIO}"))
+        base = f"/api/financiadores/{org.pk}/"
+        previa = cliente.post(base + "previsualizar-ostel/", {
+            "archivo": SimpleUploadedFile("reingreso_demo.xlsx", generar_xlsx(lote)),
+            "clave": str(uuid4()), "fuente": "base",
+        }, format="multipart")
+        self.assertEqual(previa.status_code, 200, previa.data)
+        self.assertEqual([f["grupo"] for f in previa.data["filas"]], ["reingreso"])
+        self.assertEqual(previa.data["filas"][0]["estado"], "valida")
+        aplicada = cliente.post(base + "aplicar-ostel/", {
+            "importacion": previa.data["id"], "grupos": ["reingreso"], "motivo": "Reingreso ficticio de la demo",
+        }, format="json")
+        self.assertEqual(aplicada.status_code, 200, aplicada.data)
+        afiliado.refresh_from_db()
+        self.assertIsNone(afiliado.finalizado_en)
+        self.assertEqual(afiliado.plan_id, plan.pk)
+        self.assertEqual(afiliado.desde, date(2026, 11, 15))
 
     def test_cupo_compartido_sin_compartir_fichas_clinicas(self):
         org = m.Financiador.objects.get(nombre=ORGANIZACION)
@@ -252,5 +285,5 @@ class OstelConcurrenciaTests(TransactionTestCase):
         self.assertEqual(sorted(resultados), [False, True])
         self.assertEqual(Institucion.objects.count(), 3)
         self.assertEqual(m.Financiador.objects.count(), 1)
-        self.assertEqual(m.Afiliado.objects.count(), 24)
+        self.assertEqual(m.Afiliado.objects.count(), 25)
         self.assertEqual(Usuario.objects.count(), len(Command._emails()))

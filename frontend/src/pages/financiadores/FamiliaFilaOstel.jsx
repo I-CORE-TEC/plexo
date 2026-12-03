@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { api } from "@/api/client";
 import { errorFinanciador, rutaFinanciador } from "@/api/financiadores";
 import { Button, Modal } from "@/components/ui";
+import { PARENTESCOS } from "@/components/financiadores/padronCampos";
 
 export default function FamiliaFilaOstel({ organizacion, lote, fila, onCerrar, onAplicado }) {
   const [propuesta, setPropuesta] = useState(null);
@@ -37,7 +38,9 @@ export default function FamiliaFilaOstel({ organizacion, lote, fila, onCerrar, o
     if (ocupado || !propuesta || !titular || confirmado) return;
     setOcupado(true); setError(null);
     try {
-      await api.post(ruta, { ...fuente, ...propuesta });
+      // El servidor recalcula parentesco y observaciones; no admite esos campos en el cuerpo.
+      const { parentesco, observaciones, ...cuerpo } = propuesta; // eslint-disable-line no-unused-vars
+      await api.post(ruta, { ...fuente, ...cuerpo });
       if (!activo.current) return;
       setConfirmado(true);
       setPropuesta(null);
@@ -71,11 +74,16 @@ export default function FamiliaFilaOstel({ organizacion, lote, fila, onCerrar, o
         <h3 className="font-semibold">Titular propuesto</h3><p>{titular.datos.nombre || "Sin nombre"}</p>
         <p className="text-sm text-texto-debil">Número interno: {titular.datos.numero_interno || "Sin informar"} · fila {titular.fila_excel ?? titular.fila}</p>
       </section>}
+      {propuesta && titular && <p>{propuesta.parentesco
+        ? `Parentesco propuesto: ${PARENTESCOS[propuesta.parentesco] ?? propuesta.parentesco}`
+        : "Parentesco: queda sin clasificar (se puede completar en la ficha)."}</p>}
+      {propuesta?.observaciones?.length > 0 && <ul role="note" aria-label="Observaciones de la propuesta" className="list-disc space-y-1 pl-5 text-sm text-texto-debil">
+        {propuesta.observaciones.map((o) => <li key={o}>{o}</li>)}</ul>}
       {propuesta && !titular && <p role="alert">No se pudo identificar una única fila aplicada del titular. Cierre y vuelva a consultar el lote.</p>}
-      <p className="rounded-md bg-superficie-2 p-3 text-sm">Sólo se confirma el vínculo familiar. No se interpreta CODPAR ni se modifican la clasificación del parentesco o los derechos de cobertura.</p>
+      <p className="rounded-md bg-superficie-2 p-3 text-sm">Se confirma el vínculo familiar y, si el parentesco está vacío, la clase propuesta por equivalencia interna. No se modifican los derechos de cobertura.</p>
       {ocupado && <p role="status">Procesando…</p>}
       {error && <p role="alert">{error}</p>}
-      {confirmado && <p role="status">Vínculo confirmado. No se modificaron la clasificación ni la cobertura.</p>}
+      {confirmado && <p role="status">Vínculo confirmado. No se modificó la cobertura.</p>}
     </div>
   </Modal>, document.body);
 }
