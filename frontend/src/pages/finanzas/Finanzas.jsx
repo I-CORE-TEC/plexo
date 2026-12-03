@@ -242,6 +242,14 @@ function ContenidoFinanzas({ institucion, permisos }) {
     className={secundaria ? "h-auto min-h-10 w-full justify-start py-2 text-left" : undefined}
     disabled={permisos.isFetching || (accion.catalogo && !catalogoListo)}
     onClick={() => abrir(accion.tipo)}>{accion.label}</Button>;
+  // Enlace `?configurar=costos` (por ejemplo desde Inicio): abre la configuración una sola vez.
+  const configurarSolicitado = searchParams.get("configurar") === "costos";
+  const puedeConfigurarCostos = !permisos.isFetching && permisos.permite("configurar_componentes", null);
+  useEffect(() => {
+    if (!configurarSolicitado || permisos.isFetching) return;
+    if (puedeConfigurarCostos) setModal({ tipo: "configuracion-costos" });
+    setSearchParams((previos) => { const siguientes = new URLSearchParams(previos); siguientes.delete("configurar"); return siguientes; }, { replace: true });
+  }, [configurarSolicitado, permisos.isFetching, puedeConfigurarCostos, setSearchParams]);
   const abrirCuenta = (id) => setModal({ tipo: "cuenta-existente", id });
   const habilitada = (accion, fila) => !permisos.isFetching && permisos.permite(accion, fila.area, fila.sensible);
   const areasVisibles = (areas.data || []).filter((a) => ["ver_costos", "ver_gastos", "registrar_gastos", "ver_dinero", "registrar_dinero", CONFIGURAR, CONFIGURAR_REPARTOS].some((accion) => permisos.permite(accion, a.id)));

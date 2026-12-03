@@ -206,6 +206,9 @@ class CasoViewSet(AuditaDetalleClinico, CoberturaCasoMixin, BaseModelViewSet):
 
         Solo puede tomarlo quien integre alguno de los grupos responsables del
         paso actual (si el paso no declara grupos, queda abierto a todos).
+        Un caso que ya es de otra persona responde 409: reasignarlo es `asignar`,
+        exclusivo del jefe del área. Repetir la propia toma responde 200 sin
+        registrar otro evento.
         """
         caso = self.get_object()
         if not motor.usuario_puede_tomar(request.user, caso):
@@ -213,15 +216,10 @@ class CasoViewSet(AuditaDetalleClinico, CoberturaCasoMixin, BaseModelViewSet):
                 {"detail": "No integrás ningún grupo responsable de este paso."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        caso.asignado_a = request.user
-        caso.save(update_fields=["asignado_a", "actualizado"])
-        EventoCaso.objects.create(
-            caso=caso,
-            titulo="Caso tomado",
-            detalle=f"Asignado a {request.user.nombre_completo}",
-            autor=request.user,
-            nodo=caso.nodo_actual,
-        )
+        try:
+            motor.tomar_caso(caso, request.user)
+        except motor.CasoYaAsignado as e:
+            return Response({"detail": str(e)}, status=status.HTTP_409_CONFLICT)
         # Re-consulta para refrescar el prefetch de eventos/valores.
         caso = self.get_queryset().get(pk=caso.pk)
         return Response(CasoDetalleSerializer(caso).data)
@@ -1234,7 +1232,9 @@ class ItemFilaViewSet(BaseModelViewSet):
             item = motor.mover_en_fila(item, posicion, autor=request.user)
         except motor.ErrorMotor as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(self.get_serializer(item).data)
+        # `movido` dice si el orden cambió: la pantalla solo avisa «se adelantó»
+        # cuando es verdad (#272).
+        return Response({**self.get_serializer(item).data, "movido": bool(getattr(item, "movido", True))})
 
 
 class EventoCasoViewSet(AuditaDetalleClinico, BaseModelViewSet):

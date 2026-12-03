@@ -39,9 +39,10 @@ CAMPOS = ("numero_interno", "numero", "documento", "cuil", "nombre")
 # Columna OSTEL de cada campo de identidad: el archivo con comentarios marca ahí el error.
 COLUMNA = dict(zip(CAMPOS, ("NUMERO", "NROAFI", "NRODOC", "CUIL", "APENOM")))
 # `original` conserva las 40 columnas del archivo, sin homologar: es la
-# evidencia completa de cada fila. Las familias NO se arman aquí: #181 las
-# construirá a partir de CUILTIT y CODPAR. NROREF y NROAFI siguen sin
-# significado confirmado por OSTEL; CODLOCA no se homologa.
+# evidencia completa de cada fila. Las familias NO se arman aquí: se vinculan
+# aparte (familia_ostel) con CUILTIT y NROREF. TIPODOC se homologa con
+# equivalencias_ostel (decisión interna, versionada); CODPAR sólo se clasifica
+# al vincular la familia. CODLOCA no se homologa.
 ORIGINAL = COLUMNAS
 
 # Ficha que OSTEL actualiza al aplicar (nuevos y existentes). Un valor vacío
@@ -126,6 +127,14 @@ def _ficha(raw):
         ficha["sexo"] = sexo
     elif sexo not in (None, ""):
         avisar("sexo", "SEXO sin equivalencia; no se actualiza el sexo.")
+    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
+    tipo = raw.get("TIPODOC")
+    if not _admitido(tipo) or _texto(tipo):
+        homologado = equivalencias_ostel.tipo_documento(tipo)
+        if homologado:
+            ficha["tipo_documento"] = homologado
+        else:
+            avisar("tipo_documento", "TIPODOC sin equivalencia; no se actualiza el tipo de documento.")
     nacimiento = raw.get("FEC_NAC")
     if isinstance(nacimiento, datetime):
         nacimiento = nacimiento.date()
@@ -478,7 +487,7 @@ def subsanar(*, importacion, usuario, fila, revision, datos, motivo, accion="cor
         raise ValidationError("El lote no admite esta corrección.")
     actual = next((f for f in lote.filas if f["fila"] == fila), None)
     if not actual or actual["estado"] in ("aplicada", "omitida") or actual["revision"] != revision:
-        raise ValidationError("La fila cambió o ya fue aplicada. Recargá el lote.")
+        raise padron.RevisionObsoleta("La fila cambió o ya fue aplicada. Recargá el lote.")
     if accion not in ("corregir", "omitir"):
         raise ValidationError("Acción no admitida.")
     if actual["bloqueo_fuente"] and accion != "omitir":

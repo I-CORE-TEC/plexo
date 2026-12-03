@@ -4,7 +4,7 @@
 import { createPortal } from "react-dom";
 import { Button, Field, Input, Modal, Textarea } from "@/components/ui";
 
-export default function RevisionFilaSistema({ edicion, setEdicion, columnas, ocupado, error, onGuardar, onCerrar }) {
+export default function RevisionFilaSistema({ edicion, setEdicion, columnas, ocupado, error, onGuardar, onCerrar, onRecargar }) {
   const { lectura } = edicion;
   const marcadas = new Set(edicion.columnas_error || []);
   const pie = lectura ? <Button variant="secondary" onClick={onCerrar}>Cerrar</Button> : <>
@@ -15,7 +15,10 @@ export default function RevisionFilaSistema({ edicion, setEdicion, columnas, ocu
   return createPortal(<Modal title={`${lectura ? "Detalle" : "Revisar"} de Carga · fila ${edicion.fila}`} width={880}
     onClose={ocupado ? undefined : onCerrar} footer={pie}>
     <div className="space-y-5" aria-label="Subsanar fila" role="region">
-      {error && <p role="alert" className="rounded-md bg-badge-error-bg p-3 text-badge-error-fg">{error}</p>}
+      {error && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md bg-badge-error-bg p-3 text-badge-error-fg">
+        <span>{error}</span>
+        {onRecargar && <Button type="button" size="sm" variant="secondary" disabled={ocupado} onClick={onRecargar}>Recargar lote</Button>}
+      </div>}
       {edicion.errores?.length > 0 && <p className="rounded-md bg-badge-amber-bg p-3 text-sm">{edicion.errores.join(" ")}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         {columnas.map((columna, i) => <Field key={columna} label={columna} error={marcadas.has(columna) || marcadas.has(i + 1) ? "Revisá este valor." : null}>
