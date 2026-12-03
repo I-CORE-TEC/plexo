@@ -110,6 +110,7 @@ class PadronMensualGruposTests(TestCase):
         obj = self.existente(1)
         obj.calle, obj.altura, obj.codigo_postal, obj.localidad = "CALLE FICTICIA", "001", "0000", "LOCALIDAD FICTICIA"
         obj.email, obj.fecha_nacimiento = "ostel-1@example.invalid", date(1990, 1, 1)
+        obj.tipo_documento = "DNI"  # TIPODOC del archivo, homologado (DI-2)
         obj.save()
         f = self.unica(self.preview([fila(1)]))
         self.assertEqual((f["estado"], f["grupo"], f["diferencias"]), ("valida", "modificacion", []))
