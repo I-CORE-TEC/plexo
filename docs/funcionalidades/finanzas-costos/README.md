@@ -50,6 +50,14 @@ alcanzan información sensible. Son dieciocho acciones:
 > mano. Las heredadas se identifican como **Por rol** y no se revocan desde las
 > casillas.
 
+> **Corregido el 01/12/2026 (#10).** `corregir_costos` heredado por rol no se
+> aplicaba en la puerta de entrada de **Corregir costo** y **Corregir snapshot**:
+> el administrador veía «Corregir costos · Por rol» pero recibía 403. Ahora la
+> herencia vale también ahí; el alcance por institución lo sigue validando el
+> servicio (un administrador de A no corrige hechos de B). Aprobar el ajuste sigue
+> exigiendo una concesión explícita a otra persona, y una concesión explícita de
+> corrección sin información sensible sigue sin alcanzar.
+
 Cualquier otra persona las recibe de a una. Una persona de contabilidad puede
 tenerlas sin convertirse en administradora ni obtener permisos clínicos; y poder
 ver un gasto no concede acceso al registro financiero completo.
@@ -349,6 +357,44 @@ Los valores actuales se destacan, los futuros se identifican y los históricos s
 atenúan sin ocultarse. Preparar un cambio recupera el importe anterior —incluido
 cero— y propone hoy como «Vigente desde». Una vigencia futura no invalida
 anticipadamente la actual.
+
+**Prestación inactiva (01/12/2026, #10).** Una prestación desactivada conserva sus
+componentes, valores y costos históricos, pero ya no admite nuevas configuraciones:
+la API rechaza con 400 un componente o un valor nuevo («La prestación está
+inactiva: no admite nuevos componentes ni valores.») y la pantalla muestra
+«Inactiva: sólo historial» en lugar de los botones de alta y cambio de valor.
+Reactivarla vuelve a habilitarlos. Verificado con pruebas de API
+(`apps.finanzas.test_tramo1_validacion`) y de interfaz (`frontend/e2e/finanzas-ui.spec.js`).
+
+**Valor cero con motivo, pendientes y ajustes desde la pantalla (02/12/2026, #10).**
+
+- **Valor cero.** Un valor de $0 exige un «Motivo del valor cero» (texto libre, hasta
+  255 caracteres; por ejemplo, insumo donado). La pantalla muestra el campo sólo cuando
+  el importe es 0 (acepta `0`, `0,00` y `0.00`), bloquea el guardado si está vacío y la
+  API lo rechaza con 400 en `motivo_importe_cero`. El motivo se muestra en la lista de
+  valores del componente.
+- **Pendientes de configuración.** Un faltante «Sin valor vigente» muestra el nombre del
+  componente (ya no su código). Quien tiene `configurar_componentes` los ve en la
+  configuración de costos (sección «Pendientes de configuración», con «Cargar valor»,
+  que selecciona la prestación y el componente) y en Inicio, en «Requiere atención»,
+  como «Costos sin valor vigente» con el enlace «Revisar» a
+  `/finanzas?tab=costos&configurar=costos`, que abre la configuración una sola vez.
+  Fuente: `GET /api/componentes-costo/pendientes-valor/?institucion=<id>` (403 sin ese
+  permiso). «No hay pendientes de configuración.» sólo aparece si no hay pasos de
+  puesta en marcha ni costos pendientes; si la consulta de costos falla, Inicio no se rompe.
+- **Ajustes y corrección de snapshot.** En «Ver composición» (detalle de la atención),
+  quien tiene `corregir_costos` con alcance sensible sobre el área ve «Registrar
+  ajuste» por componente (importe con signo distinto de cero y motivo; no modifica el
+  importe original) y, si el hecho tiene un faltante `snapshot_incompleto`, «Corregir
+  snapshot de componentes» (motivo obligatorio). Los demás no ven esos botones. La
+  autoaprobación no cambia: si quien registra también puede aprobar costos el ajuste
+  queda aprobado; si no, pendiente de aprobación. La pantalla nunca envía `aprobado`.
+
+Verificación: pruebas de interfaz con API simulada en `frontend/e2e/finanzas-ui.spec.js`
+(valor cero, nombre del faltante, pendientes, enlace `configurar=costos`, ajuste,
+snapshot, permisos, teclado y 390 px) y `frontend/e2e/inicio-ui.spec.js` (fila de
+Inicio, sin permiso, sin pendientes y consulta fallida). Límite: los contratos de API se
+simularon; el backend se prueba por separado.
 
 ## Pagos y cobros
 

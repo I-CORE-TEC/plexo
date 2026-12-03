@@ -5,7 +5,7 @@ import { join } from "node:path";
 // Portal del paciente (#120): la API `/api/mi/*` se intercepta en cada prueba,
 // así que alcanza con el servidor de Vite.
 export default defineConfig({
-  testDir: "./e2e", testMatch: ["portal-cuenta.spec.js"], workers: 1,
+  testDir: "./e2e", testMatch: ["portal-cuenta.spec.js", "portal-cobertura.spec.js"], workers: 1,
   reporter: "list", timeout: 30000, expect: { timeout: 7000 },
   outputDir: join(tmpdir(), "salud-portal"),
   use: { baseURL: "http://127.0.0.1:5191", trace: "retain-on-failure", screenshot: "only-on-failure", locale: "es-AR", timezoneId: "America/Argentina/Buenos_Aires" },
