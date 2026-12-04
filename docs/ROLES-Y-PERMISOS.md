@@ -108,6 +108,8 @@ Limites:
 - Turnos (#172, decision del dueno): los lee solo sin datos del paciente
   (`identifica_paciente: false`), sin busqueda ni filtro por paciente. Detalle en
   [`roles/04-reportes.md`](roles/04-reportes.md).
+- Traslados, camas y estadias (tramo 4b, AUD-039 P1, decision del dueno «Ocultar
+  datos del paciente a reportes, como en turnos»): mismo criterio que turnos.
 
 ### Admin de institucion
 
@@ -913,7 +915,7 @@ Fuente frontend:
 | Seguimiento de cobros | `seguimiento-cobros` | `ver_dinero` de la institucion |
 | Cobertura en el caso | `casos/{id}/cobertura`, `cobertura-afiliacion`, `cobertura-evaluar`, `cobertura-confirmar` | `casos_operar` en el area del caso, mas la concesion que exija la accion |
 | FHIR | `/fhir/Patient`, `/fhir/Encounter`, `/fhir/Organization`, `/fhir/Coverage` | lectura protegida por permisos equivalentes; `Coverage` exige `padron_admision` |
-| Monitoreo | `/api/health/`, `/api/estado/` | tecnico/autenticado segun endpoint |
+| Monitoreo | `/api/health/`, `/api/estado/` | `health` publico; `estado` solo administradores (`config_institucional`) y operacion (superusuario o `gobierno_plataforma`), tramo 4b P4 |
 
 ## 12. Responsabilidades por rol en lenguaje operativo
 

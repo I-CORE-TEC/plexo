@@ -382,6 +382,12 @@ Se verificó leyendo `main`. No se verificó ninguna infraestructura en vivo.
   prendido, si no hay PostgreSQL o si hay algún `SEED_*` prendido
   (`backend/config/settings.py:582`). También se niega con la clave de
   desarrollo (`settings.py:56`) y con RENAPER simulado (`settings.py:495`).
+  Desde el tramo 4b (04/12/2026) los procesos de fondo del `docker-compose.yml`
+  base (`tiempos`, `monitor`, `repartos`, `integraciones`, `costos`, `respaldos`,
+  `geografia`) reciben `DJANGO_DEBUG=${DJANGO_DEBUG:-false}` como `backend`:
+  antes no la recibían, Django asumía `DEBUG=true` y con `ENTORNO=produccion`
+  todos se reiniciaban en bucle. En el override de desarrollo esos procesos
+  usan `DJANGO_DEBUG=true` y `ENTORNO=desarrollo`, igual que `backend`.
 - **Respaldo continuo (AUD-017): hecho, apagado.**
   - `docker-compose.respaldo.yml` agrega WAL-G y restic, cifrados en el cliente.
   - La base no arranca si la configuración está a medias

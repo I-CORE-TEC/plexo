@@ -1,10 +1,14 @@
+from django.db.models import Q
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.casos.models import Caso
-from apps.common import BaseModelViewSet, CapacidadPermission, OrdenEstable, capacidades_de, tiene_capacidad
+from apps.common import (
+    BaseModelViewSet, CapacidadPermission, OrdenEstable, capacidades_de, instituciones_sin_identificar,
+    tiene_capacidad,
+)
 from apps.instituciones.models import Area, Institucion
 from rest_framework.filters import SearchFilter
 
@@ -143,6 +147,13 @@ class TrasladoViewSet(
             qs = qs.filter(destino_id__in=ids)
         elif p.get("lado") == "salientes":
             qs = qs.filter(origen_id__in=ids)
+        # Buscar por paciente contesta «¿esta persona fue trasladada?»: donde
+        # quien lee sólo puede ver el traslado sin identificar, no entra (P1).
+        if p.get("search"):
+            ocultas = instituciones_sin_identificar(self.request.user)
+            if ocultas:
+                identificables = set(self._mis_instituciones()) - ocultas
+                qs = qs.filter(Q(origen_id__in=identificables) | Q(destino_id__in=identificables))
         return qs
 
     def _mis_instituciones(self):
@@ -174,6 +185,7 @@ class TrasladoViewSet(
         ctx = super().get_serializer_context()
         ctx["mis_instituciones"] = set(self._mis_instituciones())
         ctx["institucion_actual"] = self._institucion_actual()
+        ctx["instituciones_sin_identificar"] = instituciones_sin_identificar(self.request.user)
         return ctx
 
     def _responder(self, t):

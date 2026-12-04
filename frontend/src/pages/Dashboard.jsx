@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/api/client";
+import { useAuth } from "@/auth/AuthContext";
 import { useInstitucion } from "@/auth/InstitutionContext";
 import { Icon } from "@/components/icons";
 import { Badge, Card } from "@/components/ui";
@@ -10,6 +11,7 @@ import { EstadoError, EstadoVacio, Skeleton } from "@/components/ui/estados";
 import { useFiltroUrl } from "@/components/ui/filtros";
 import { antiguedad, casoId, duracionMinutos } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { puedeVerEstadoProcesos } from "@/lib/estadoProcesos";
 import { estadoCaso, estadoVersion, nombreNodo } from "@/lib/dominio";
 import { KpiDireccion, BarrasIngresos, ResumenDireccion, isoHoy, isoHace, fechaValida, isoAntes, fechaCorta, alertasOperacion } from "@/components/tablero";
 
@@ -179,9 +181,11 @@ const NOMBRE_PROCESO = {
 };
 
 function ProcesosDetenidos() {
+  const { user } = useAuth();
   const q = useQuery({
     queryKey: ["estado-procesos"],
     queryFn: () => api.get("/estado/"),
+    enabled: puedeVerEstadoProcesos(user),
     refetchInterval: REFRESCO_MS,
     refetchIntervalInBackground: false,
     // El endpoint contesta 503 cuando hay algo atrasado: es una respuesta

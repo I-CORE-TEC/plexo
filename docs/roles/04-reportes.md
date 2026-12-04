@@ -33,6 +33,16 @@ Conviene saberlo antes de mostrarlo en una demo.
   paciente (`?search=`, `?ciudadano=`): esas filas no entran. Se evalúa por
   institución: con otro rol en la misma institución (o en otra, para los turnos de
   esa otra) ve el turno completo. La pantalla «Turnos» sigue sin aparecerle.
+- Traslados, camas y estadías de cama de su institución **sin datos del paciente**
+  (tramo 4b, AUD-039 P1, decisión del dueño: «Ocultar datos del paciente a
+  reportes, como en turnos»). `GET /api/traslados/` y su detalle salen con
+  `ciudadano`, `ciudadano_destino`, `paciente`, `documento`, `caso_origen` y
+  `caso_destino` en `null`, `detalle` y `respuesta` vacíos e
+  `identifica_paciente: false`; buscar por paciente (`?search=`) no devuelve
+  esas filas. `GET /api/camas/` (y su CSV) sale con `paciente`, `caso` y `caso_id`
+  en `null`; `GET /api/estadias-cama/` con `caso` en `null`. Se ve el estado, la
+  ocupación, los lados del traslado y los tiempos. Un traslado se ve completo si
+  en alguno de sus dos lados tiene otro rol.
 - Nada más. No ve Estructura, Administración, Flujos, Casos, Padrón, Historia
   clínica, Internación, Farmacia, Red ni el Registro de accesos.
 
@@ -42,6 +52,9 @@ Conviene saberlo antes de mostrarlo en una demo.
 |---|---|
 | Consultar reportes agregados no nominales, cuando existan | ✅ |
 | Leer turnos de su institución sin datos del paciente (API) | ✅ |
+| Leer traslados, camas y estadías sin datos del paciente (API) | ✅ |
+| Leer el padrón de usuarios (`/api/usuarios/`): solo su propia ficha | ✅ |
+| Leer `/api/estado/` (procesos periódicos) | ❌ |
 | Operar casos, turnos, filas, internación, farmacia, red | ❌ |
 | Ver historia clínica o padrón | ❌ |
 | Auditar accesos clínicos | ❌ |
