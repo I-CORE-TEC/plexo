@@ -183,13 +183,18 @@ class MovimientoDinero(RegistroDineroInmutable, RegistroFinancieroAprobable):
         PAGO = "pago", "Pago"
         COBRO = "cobro", "Cobro"
         REINTEGRO = "reintegro", "Reintegro"
+        # Cancela deuda con saldo a favor de la misma contraparte; no entra ni sale caja.
+        APLICACION_SALDO = "aplicacion_saldo", "Aplicación de saldo a favor"
 
     obligacion = models.ForeignKey(ObligacionFinanciera, on_delete=models.PROTECT, related_name="movimientos")
     institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT)
-    tipo = models.CharField(max_length=10, choices=Tipo.choices)
+    tipo = models.CharField(max_length=16, choices=Tipo.choices)
     original = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="reintegros")
     ajuste = models.ForeignKey(AjusteObligacion, on_delete=models.PROTECT, null=True, blank=True, related_name="reintegros")
     importe = models.DecimalField(max_digits=14, decimal_places=2)
+    # Parte del dinero recibido que superó lo pendiente de la obligación. No
+    # forma parte de `importe`: pasa a saldo a favor recién cuando se aprueba.
+    excedente = models.DecimalField(max_digits=14, decimal_places=2, default=0, db_default=0)
     fecha = models.DateField()
     referencia = models.CharField(max_length=160, blank=True)
     motivo = models.CharField(max_length=255, blank=True)
@@ -203,7 +208,8 @@ class MovimientoDinero(RegistroDineroInmutable, RegistroFinancieroAprobable):
         constraints = [
             models.UniqueConstraint(fields=["institucion", "clave"], name="movimiento_dinero_clave_unica"),
             models.CheckConstraint(condition=Q(importe__gt=0), name="movimiento_importe_positivo"),
-            models.CheckConstraint(condition=(Q(tipo="reintegro", original__isnull=False) | Q(tipo__in=["pago", "cobro"], original__isnull=True, ajuste__isnull=True)), name="movimiento_original_valido"),
+            models.CheckConstraint(condition=(Q(tipo="reintegro", original__isnull=False) | Q(tipo__in=["pago", "cobro", "aplicacion_saldo"], original__isnull=True, ajuste__isnull=True)), name="movimiento_original_valido"),
+            models.CheckConstraint(condition=Q(excedente__gte=0) & (Q(excedente=0) | Q(tipo="cobro")), name="movimiento_excedente_valido"),
         ]
 
     def clean(self):
@@ -212,7 +218,7 @@ class MovimientoDinero(RegistroDineroInmutable, RegistroFinancieroAprobable):
             if self.institucion_id != self.obligacion.institucion_id:
                 raise ValidationError("El movimiento debe pertenecer a la institución de la obligación.")
             tipo_esperado = "pago" if self.obligacion.tipo == "pagar" else "cobro"
-            if self.tipo != "reintegro" and self.tipo != tipo_esperado:
+            if self.tipo not in ("reintegro", "aplicacion_saldo") and self.tipo != tipo_esperado:
                 raise ValidationError("El tipo de movimiento no corresponde a la obligación.")
         if self.original_id and (self.original.obligacion_id != self.obligacion_id or self.original.tipo == "reintegro"):
             raise ValidationError("El reintegro debe vincularse a un pago o cobro de la misma obligación.")
@@ -1319,3 +1325,4 @@ class AtribucionReparto(models.Model):
 
 # Mantener los modelos de políticas separados del historial de dinero.
 from .models_cobros import PendienteCobro, PoliticaCobro, SnapshotCobroAtencion  # noqa: E402,F401
+from .models_saldo import MovimientoSaldo, SaldoContraparte  # noqa: E402,F401
