@@ -168,7 +168,7 @@ class RepartoGastoSerializer(serializers.ModelSerializer):
         return obj.regla.base if obj.regla_id else ReglaRepartoActividad.Base.ACTIVIDAD
 
     @staticmethod
-    def get_horas_base(obj):
+    def get_horas_base(obj) -> str | None:
         """Horas de internación del área usadas como base; None si la regla no las usa."""
         return None if obj.minutos_base_total is None else str(a_horas(obj.minutos_base_total))
 
@@ -445,7 +445,7 @@ class AtribucionRepartoSerializer(serializers.ModelSerializer):
     horas_base = serializers.SerializerMethodField()
 
     @staticmethod
-    def get_horas_base(obj):
+    def get_horas_base(obj) -> str | None:
         return None if obj.minutos_base is None else str(a_horas(obj.minutos_base))
 
     def get_caso_navegable(self, obj):
