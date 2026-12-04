@@ -35,6 +35,8 @@ RUTA_INSTITUCION = {
     "casos.valorcampo": "caso__institucion",
     "casos.itemfila": "caso__institucion",
     "casos.eventocaso": "caso__institucion",
+    # Entregas de integración (AUD-006): sólo lectura y sin URL ni cuerpo en su Admin.
+    "casos.entregaintegracion": "caso__institucion",
     "flujos.flujo": "institucion",
     "flujos.versionflujo": "flujo__institucion",
     "flujos.nodo": "version__flujo__institucion",

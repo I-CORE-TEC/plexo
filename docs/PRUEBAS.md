@@ -164,10 +164,14 @@ cuya suite usa respuestas simuladas y no requiere credenciales ni escribe datos.
 
 ## En CI
 
-Dos workflows corren en cada push a `main` y en cada pull request:
+Dos workflows corren en cada pull request (y sobre `main`, como se indica en cada uno):
 
 - **`backend.yml`** — la suite de Django contra Postgres 16, y la consistencia de
-  migraciones. Desactiva el redirect a HTTPS por la trampa de arriba.
+  migraciones. Desactiva el redirect a HTTPS por la trampa de arriba. Sobre `main`
+  no corre en cada push (decisión del dueño, #172 AUD-031: ~40 min de Actions por
+  commit): corre todas las noches a las 03:00 de Buenos Aires (`schedule`, 06:00
+  UTC, con checkout explícito de `main` porque GitHub dispara el cron desde la
+  rama por defecto, `qa`) y a mano desde «Run workflow» (`workflow_dispatch`).
 - **`calidad.yml`** — build del frontend, auditor de clases, comprobaciones de
   Django y generación del esquema OpenAPI. Va aparte porque tarda segundos y no
   necesita una base: juntarlo haría esperar lo rápido por lo lento.
@@ -179,6 +183,31 @@ Los recorridos de Playwright que necesitan el stack completo y datos sembrados
 - **`e2e-portal.yml`** — la app del paciente (`playwright.portal-app.config.js`)
   contra el backend real, en SQLite, con un escenario mínimo: `seed_guardia` y
   `seed_portal_e2e`. Corre también si cambia el backend.
+
+### Evidencia por SHA (#172, AUD-031)
+
+Cada corrida de `backend.yml` (cada PR, la nocturna de `main` y las manuales)
+deja, aunque algo falle, un resumen en la página de la corrida y el artefacto
+`evidencia-backend-<sha>-<intento>` (90 días). Un commit de `main` queda cubierto
+por la corrida de su PR y por la primera nocturna que lo incluye. Ahí queda:
+
+- El SHA probado (en un PR, el merge con `main`) y el SHA de la rama.
+- La versión de PostgreSQL y el resultado de cada compuerta: migraciones al día,
+  `check --deploy`, esquema OpenAPI sin avisos, suite completa, padrón (#184) y
+  geografía (#136). Las compuertas cortan en orden: si una falla, las siguientes
+  figuran como `skipped`, no como aprobadas.
+- `suite.log` con `Ran N tests` y el resultado; `openapi.yaml` con su sha256,
+  para comparar el contrato entre dos commits; `evidencia.json` con todo junto.
+
+`check --deploy` corre con una configuración de producción ficticia
+(`ENTORNO=produccion`, `DEBUG=false`, TLS y HSTS prendidos, hosts no locales) y
+falla con cualquier aviso. Silencia sólo `plexo.W001` (respaldo continuo, #188)
+por `DJANGO_CHECKS_SILENCIADOS`: CI no tiene respaldo que vigilar. Un aviso nuevo
+se silencia ahí sólo con motivo escrito en el workflow.
+
+Lo que esta evidencia **no** cubre se lista en el mismo resumen: los recorridos
+de Playwright con stack completo (`playwright.config.js`, Guardia) no corren en
+CI, y `e2e-portal.yml` usa SQLite. Un verde de `backend.yml` no los acredita.
 
 ## El estado de hoy
 

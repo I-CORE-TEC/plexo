@@ -69,7 +69,10 @@ export default defineRailway((ctx) => {
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     deploy: {
       // entrypoint.sh applies migrations (EJECUTAR_MIGRACIONES=1) before gunicorn.
-      startCommand: "/entrypoint.sh gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3",
+      // No --workers/--timeout here: backend/gunicorn.conf.py reads
+      // GUNICORN_WORKERS/GUNICORN_TIMEOUT (default 3 workers, 30 s), and a CLI
+      // flag would override them (#172, AUD-020; owner decision).
+      startCommand: "/entrypoint.sh gunicorn config.wsgi:application --bind 0.0.0.0:8000",
       healthcheckPath: "/api/health/",
       healthcheckTimeout: 240,
       restartPolicyMaxRetries: 4,

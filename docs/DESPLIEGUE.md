@@ -204,7 +204,7 @@ quedar en su valor de ejemplo:
       deduplicar por `Idempotency-Key`.
       El servicio `integraciones` de `docker-compose.yml` ya lo corre (latido `integraciones`,
       visible en el healthcheck). Una entrega es visible para el operador en el Admin
-      («Entregas de integración», sólo lectura, sin URL ni cuerpo) y en la línea de tiempo del caso.
+      («Entregas de integración», sólo lectura, sin URL ni cuerpo; un staff que no es superusuario ve sólo las de las instituciones que administra) y en la línea de tiempo del caso.
 - [ ] **Egreso (AUD-005).** Todo pedido saliente (nodo de integración, padrón
       FHIR, RENAPER, catálogo geográfico) pasa por `apps.http_seguro`: sólo
       `https` en producción, sólo los puertos de `SALUD_EGRESO_PUERTOS`
@@ -317,10 +317,11 @@ conexiones = réplicas_backend × GUNICORN_WORKERS
            ≤ max_connections − superuser_reserved_connections (3 por defecto)
 ```
 
-**QA en Railway:** el comando de arranque de `.railway/app.ts` pasa `--workers 3`
-a gunicorn, y ese flag pisa a `GUNICORN_WORKERS`. Allí la cantidad de workers se
-cambia en esa configuración, no con la variable. Alinearla es una decisión de
-configuración remota pendiente (#188), no parte de este cambio.
+**QA en Railway:** el comando de arranque de `.railway/app.ts` ya no pasa
+`--workers` (decisión del dueño, #172 AUD-020): la cantidad de workers la fija
+`GUNICORN_WORKERS` a través de `backend/gunicorn.conf.py`, igual que en compose.
+Sin la variable siguen siendo 3, así que el comportamiento no cambia hasta que
+alguien la defina. Rige desde el próximo despliegue de `qa`.
 
 Con el `docker-compose.yml` actual (una réplica de cada cosa, 3 workers): 3 + 2 +
 3 + 3 + 1 + 3 = **15**. Sobra margen; el límite aparece al escalar réplicas o
