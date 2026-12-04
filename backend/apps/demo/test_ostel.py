@@ -159,6 +159,15 @@ class OstelCargaTests(TestCase):
         self.assertEqual(ocupadas.count(), 1)
         self.assertEqual(EstadiaCama.objects.filter(cama__in=ocupadas, hasta=None).count(), 1)
 
+    def test_internacion_reparte_el_gasto_por_horas_4_y_8(self):
+        from apps.finanzas.models import AtribucionReparto, ReglaRepartoActividad
+
+        regla = ReglaRepartoActividad.objects.get(base="horas_internacion")
+        atribuciones = AtribucionReparto.objects.filter(reparto__regla=regla, reparto__reemplazado_por__isnull=True)
+        self.assertEqual(
+            sorted((a.minutos_base, a.importe_centavos) for a in atribuciones), [(240, 33333), (480, 66667)],
+        )
+
     def test_el_afiliado_no_tiene_turnos_simultaneos_entre_prestadores(self):
         simultaneos = Turno.objects.filter(agenda__institucion__nombre__contains="Demo OSTEL").values(
             "ciudadano__documento", "inicio",
