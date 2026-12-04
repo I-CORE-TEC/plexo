@@ -56,6 +56,7 @@ CAMPOS_AUTORIA = {
     "finanzas.CoberturaActividadCosteable": ("registrado_por",),
     "finanzas.ConceptoGasto": ("registrado_por",),
     "finanzas.CorreccionSnapshotCosteo": ("registrado_por",),
+    "finanzas.Donacion": ("registrado_por",),
     "finanzas.ExpectativaGasto": ("registrado_por",),
     "finanzas.Gasto": ("registrado_por", "aprobado_por", "rechazado_por"),
     "finanzas.HechoAtencionCosteable": ("autor",),
