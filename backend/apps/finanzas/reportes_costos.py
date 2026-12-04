@@ -9,18 +9,20 @@ from collections import defaultdict
 from datetime import date, datetime, time
 from decimal import Decimal
 
-from django.db.models import Count, Exists, F, OuterRef, Subquery, Sum
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.accounts.models import Usuario
 from apps.flujos.models import Flujo
-from apps.instituciones.models import Area
+from apps.instituciones.models import Area, EstadiaCama
 
+from .internacion import Intervalo, a_horas, calcular_horas, limites_mes
 from .models import (
     AjusteCosto,
     AtribucionReparto,
     ComponenteEsperadoHecho,
+    ConcesionFinanciera,
     EstadoAprobacion,
     HechoAtencionCosteable,
     ImputacionCosto,
@@ -28,6 +30,7 @@ from .models import (
     Prestacion,
     TrabajoReparto,
 )
+from .permisos import alcance_financiero_q
 
 CENTAVO = Decimal("0.01")
 SIN_AREA = "Institucional — sin área asignada"
@@ -217,3 +220,46 @@ def resumir_costos(hechos, institucion, periodo, area=None):
         "alcance": ALCANCE,
     }
     return datos, dict(grupos)
+
+
+def horas_internacion(usuario, institucion, periodo, area=None, desde=None, ahora=None):
+    """
+    Base temporal del mes por área: horas de internación, sin importes ni pacientes.
+
+    Se calcula sobre todas las estadías de la institución (así un caso que pasa por
+    áreas con permisos distintos no se cuenta dos veces) y recién después se
+    recorta a las áreas que el usuario puede ver. No son costos ni asignaciones.
+    """
+    inicio, fin = limites_mes(periodo)
+    ahora = ahora or timezone.now()
+    corte = min(ahora, fin)
+    estadias = EstadiaCama.objects.filter(
+        cama__area__institucion_id=institucion, desde__lt=corte,
+    ).filter(Q(hasta__isnull=True) | Q(hasta__gt=max(inicio, desde) if desde else inicio)).values_list(
+        "cama__area_id", "caso_id", "desde", "hasta",
+    )
+    resultado = calcular_horas([Intervalo(*fila) for fila in estadias], inicio, fin, ahora, desde=desde)
+    visibles = Area.objects.filter(institucion_id=institucion).filter(
+        alcance_financiero_q(usuario, ConcesionFinanciera.Accion.VER_COSTOS, institucion_path="institucion_id",
+                             area_path="id", sensible_path=None),
+    )
+    if area is not None:
+        visibles = visibles.filter(pk=area)
+    nombres = dict(visibles.values_list("pk", "nombre"))
+    filas = [
+        {
+            "area": pk, "nombre": nombres[pk], "horas": str(a_horas(minutos)),
+            "estadias_abiertas": resultado.abiertas.get(pk, 0),
+        }
+        for pk, minutos in resultado.por_clave.items() if pk in nombres
+    ]
+    filas.sort(key=lambda fila: (fila["nombre"], fila["area"]))
+    return {
+        "periodo_economico": periodo,
+        "corte": corte,
+        "desde": desde,
+        "total_horas": str(a_horas(sum(minutos for pk, minutos in resultado.por_clave.items() if pk in nombres))),
+        "estadias_abiertas": sum(fila["estadias_abiertas"] for fila in filas),
+        "por_area": filas,
+        "alcance": "Tiempo de internación por área; es una base temporal, no un costo ni un reparto.",
+    }

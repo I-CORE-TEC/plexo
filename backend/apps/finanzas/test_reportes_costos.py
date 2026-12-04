@@ -6,7 +6,8 @@ from rest_framework.test import APITestCase
 
 from apps.accounts.models import Membresia, Usuario
 from apps.flujos.models import Flujo, Nodo, VersionFlujo
-from apps.instituciones.models import Area, Institucion
+from apps.casos.models import Caso
+from apps.instituciones.models import Area, Cama, EstadiaCama, Institucion
 
 from .models import (
     AccesoFinanciero,
@@ -286,3 +287,39 @@ class ReporteCostosTests(APITestCase):
         pendientes = r.data["datos_pendientes"]["gastos_esperados_sin_cargar"]
         self.assertIsNone(pendientes["cantidad"])
         self.assertFalse(pendientes["visible"])
+
+
+    def estadia(self, area, caso, desde, hasta):
+        cama, _ = Cama.objects.get_or_create(area=area, nombre="C1")
+        return EstadiaCama.objects.create(cama=cama, caso=caso, desde=desde, hasta=hasta)
+
+    def test_horas_de_internacion_por_area_son_base_temporal_sin_dimension_de_paciente(self):
+        flujo, nodo = self.nodo()
+        caso = Caso.objects.create(institucion=self.institucion, version=nodo.version)
+        inicio = self.momento
+        self.estadia(self.area, caso, inicio, inicio + timezone.timedelta(hours=4))
+        self.estadia(self.otra, caso, inicio + timezone.timedelta(hours=4), inicio + timezone.timedelta(hours=12))
+        datos = self.consultar().data["horas_internacion"]
+        por_area = {f["nombre"]: f["horas"] for f in datos["por_area"]}
+        self.assertEqual(por_area, {"Consultorios": "4.00", "Guardia": "8.00"})
+        self.assertEqual(datos["total_horas"], "12.00")
+        self.assertNotIn("caso", str(datos["por_area"]))
+        self.assertEqual(self.consultar(area=self.otra.pk).data["horas_internacion"]["total_horas"], "8.00")
+
+    def test_horas_de_internacion_respetan_el_alcance_por_area(self):
+        _, nodo = self.nodo()
+        caso = Caso.objects.create(institucion=self.institucion, version=nodo.version)
+        self.estadia(self.area, caso, self.momento, self.momento + timezone.timedelta(hours=3))
+        self.estadia(self.otra, caso, self.momento + timezone.timedelta(hours=3), self.momento + timezone.timedelta(hours=5))
+        limitado = Usuario.objects.create_user("limitado2@demo.local", "x")
+        membresia = Membresia.objects.create(
+            usuario=limitado, institucion=self.institucion, rol=Membresia.Rol.ADMINISTRATIVO,
+        )
+        concesion = ConcesionFinanciera.objects.create(
+            membresia=membresia, accion=ConcesionFinanciera.Accion.VER_COSTOS, todas_las_areas=False,
+        )
+        concesion.areas.add(self.otra)
+        self.client.force_authenticate(limitado)
+        datos = self.consultar().data["horas_internacion"]
+        self.assertEqual([(f["nombre"], f["horas"]) for f in datos["por_area"]], [("Guardia", "2.00")])
+        self.assertEqual(datos["total_horas"], "2.00")

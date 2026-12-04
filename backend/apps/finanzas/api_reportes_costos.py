@@ -15,7 +15,7 @@ from .permisos import (
     tiene_concesion_financiera,
 )
 from .calendario import gastos_esperados_sin_cargar
-from .reportes_costos import rango_mes_local, resumir_costos
+from .reportes_costos import horas_internacion, rango_mes_local, resumir_costos
 
 
 class ContextoCostos(serializers.Serializer):
@@ -23,6 +23,7 @@ class ContextoCostos(serializers.Serializer):
     periodo_economico = serializers.DateField()
     area = serializers.IntegerField(min_value=1, required=False)
     area_sin_asignar = serializers.BooleanField(required=False, default=False)
+    desde = serializers.DateTimeField(required=False)
 
     def validate(self, attrs):
         if attrs["periodo_economico"].day != 1:
@@ -81,4 +82,7 @@ class ReporteCostosViewSet(AuditaLecturaFinanciera, viewsets.GenericViewSet):
                 area_id=ctx.get("area"), area_sin_asignar=ctx["area_sin_asignar"],
             )},
         )
+        datos["horas_internacion"] = horas_internacion(
+            request.user, ctx["institucion"], ctx["periodo_economico"], area=ctx.get("area"), desde=ctx.get("desde"),
+        ) if not ctx["area_sin_asignar"] else None
         return self.auditar_respuesta(Response(datos), grupos=grupos)
