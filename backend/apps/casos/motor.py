@@ -1562,7 +1562,11 @@ def llamar(caso: Caso, box_id=None, autor=None) -> Caso:
             f"primero hay que devolverlo a la cola."
         )
 
-    box = Box.objects.filter(pk=box_id).first() if box_id else None
+    # El box se bloquea antes de mirar si está ocupado (#6): sin candado, dos
+    # llamados simultáneos de pacientes distintos al mismo box leían «libre» los
+    # dos y quedaban dos pacientes adentro. Orden: primero la fila del caso
+    # (arriba), después el box; ningún otro camino toma el box y luego la fila.
+    box = Box.objects.select_for_update().filter(pk=box_id).first() if box_id else None
     box_nombre = box.nombre if box else ""
 
     # Un consultorio tiene UN paciente adentro.

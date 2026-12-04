@@ -7,7 +7,7 @@ el rastro (eventos / estadías) tiene exactamente una entrada.
 """
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, BrokenBarrierError
-from unittest import expectedFailure, skipUnless
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.db import connection, connections
@@ -199,14 +199,10 @@ class LlamadoBoxContencionIssue6Tests(TransactionTestCase):
         caso.refresh_from_db()
         self.assertEqual(caso.asignado_a_id, (self.op1 if c1 == 200 else self.op2).id)
 
-    # DEFECTO REAL (#6), pendiente: `motor.llamar` valida «un consultorio, un
-    # paciente» con un SELECT sin candado sobre `ItemFila(box=...)`. Dos llamados
-    # de pacientes DISTINTOS al mismo box bloquean items distintos, ninguno ve el
-    # box del otro todavía sin confirmar y los dos devuelven 200 (dos pacientes
-    # adentro). El arreglo (bloquear la fila del Box antes del chequeo) toca
-    # `casos/motor.py` y el orden de candados, fuera del alcance de este PR. Al
-    # corregirlo, este test pasa y hay que quitar `expectedFailure`.
-    @expectedFailure
+    # Defecto real encontrado por esta prueba (#6): `motor.llamar` validaba «un
+    # consultorio, un paciente» con un SELECT sin candado y dos llamados de
+    # pacientes distintos al mismo box devolvían 200 los dos. Ahora el box se
+    # bloquea antes del chequeo.
     def test_dos_pacientes_en_el_mismo_box_dejan_uno_solo_adentro(self):
         a, item_a = self._encolar("Ana")
         b, item_b = self._encolar("Beto")
