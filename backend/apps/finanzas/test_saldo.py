@@ -370,3 +370,56 @@ class SaldoConcurrenciaTests(DatosSaldo, TransactionTestCase):
         saldo = self.saldo()
         self.assertEqual(saldo.saldo, saldo_calculado(saldo))
         self.assertEqual(saldo.saldo, Decimal("15.00"))
+
+
+class AlcanceSaldoTests(DatosSaldo, APITestCase):
+    """El saldo de una contraparte es de la institución, pero cada asiento nace o
+    se usa en una obligación de un área. Quien sólo ve un área no ve el libro ni
+    el saldo que se formó en otra, ni puede gastarlo (verificador tramo 4b)."""
+
+    def setUp(self):
+        self.preparar()
+        area_1 = self.area
+        self.area = self.area_2 = Area.objects.create(institucion=self.institucion, nombre="Guardia")
+        self.cargo_area_2 = self.cargo_financiador(self.financiador, "40.00")
+        self.area = area_1
+        self.credito("30.00")                 # nace en el área 1 (cargo_a)
+        self.aplicar(self.cargo_area_2, "10.00")  # se usa en el área 2
+        self.solo_area_2 = Usuario.objects.create_user("saldo-area2@test.local", "x")
+        membresia = Membresia.objects.create(usuario=self.solo_area_2, institucion=self.institucion, rol=Membresia.Rol.ADMINISTRATIVO)
+        for accion in ("ver_dinero", "registrar_dinero"):
+            ConcesionFinanciera.objects.create(membresia=membresia, accion=accion).areas.add(self.area_2)
+
+    def test_el_libro_solo_trae_los_asientos_del_alcance_y_oculta_el_saldo(self):
+        self.client.force_authenticate(self.solo_area_2)
+        respuesta = self.client.get("/api/obligaciones-financieras/saldos/", {"institucion": self.institucion.pk})
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        fila = respuesta.data["results"][0]
+        self.assertEqual([(a["tipo"], a["importe"]) for a in fila["asientos"]], [("aplicacion", "10.00")])
+        self.assertEqual(fila["asientos_total"], 1)
+        self.assertIsNone(fila["saldo"])
+        self.assertIs(fila["saldo_completo"], False)
+
+    def test_la_obligacion_del_area_no_muestra_un_saldo_formado_en_otra(self):
+        self.client.force_authenticate(self.solo_area_2)
+        respuesta = self.client.get(f"/api/obligaciones-financieras/{self.cargo_area_2.pk}/")
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.assertIsNone(respuesta.data["saldo_a_favor"])
+        self.assertIs(respuesta.data["saldo_completo"], False)
+
+    def test_no_puede_gastar_un_saldo_que_no_ve_completo(self):
+        self.client.force_authenticate(self.solo_area_2)
+        respuesta = self.client.post(
+            f"/api/obligaciones-financieras/{self.cargo_area_2.pk}/aplicar-saldo/",
+            {"importe": "5.00", "fecha": "2026-09-01", "clave": str(uuid4())}, format="json",
+        )
+        self.assertEqual(respuesta.status_code, 403, respuesta.data)
+        self.assertEqual(self.saldo().saldo, Decimal("20.00"))
+        self.assertNotIn("20", str(respuesta.data))
+
+    def test_quien_ve_todas_las_areas_ve_el_saldo_y_el_libro_completos(self):
+        self.client.force_authenticate(self.operador)
+        fila = self.client.get("/api/obligaciones-financieras/saldos/", {"institucion": self.institucion.pk}).data["results"][0]
+        self.assertEqual((fila["saldo"], fila["saldo_completo"], fila["asientos_total"]), ("20.00", True, 2))
+        detalle = self.client.get(f"/api/obligaciones-financieras/{self.cargo_area_2.pk}/").data
+        self.assertEqual((detalle["saldo_a_favor"], detalle["saldo_completo"]), ("20.00", True))

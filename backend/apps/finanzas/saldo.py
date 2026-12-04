@@ -16,10 +16,11 @@ from decimal import Decimal
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
-from django.db.models import F, Sum
+from django.db.models import F, Q, Sum
 from rest_framework.exceptions import ValidationError
 
 from .models_saldo import MovimientoSaldo, SaldoContraparte
+from .permisos import alcance_financiero_q
 
 CERO = Decimal("0.00")
 
@@ -148,6 +149,39 @@ def revertir_aplicacion(movimiento, autor):
         return None
     saldo = SaldoContraparte.objects.select_for_update().get(pk=aplicacion.saldo_id)
     return _asentar(saldo, "reversion", aplicacion.importe, autor, movimiento_aplicacion=movimiento, revierte=aplicacion)
+
+
+def _asiento_en_alcance_q(usuario, accion):
+    """Asientos cuya obligación (de origen o de aplicación) está en el alcance."""
+    partes = []
+    for movimiento in ("movimiento_origen", "movimiento_aplicacion"):
+        ruta = f"{movimiento}__obligacion__"
+        partes.append(Q(**{f"{movimiento}__isnull": False}) & alcance_financiero_q(
+            usuario, accion, institucion_path=ruta + "institucion_id", area_path=ruta + "area_id",
+            sensible_path=ruta + "sensible"))
+    return partes[0] | partes[1]
+
+
+def alcance_de_saldos(usuario, accion, saldo_ids):
+    """(asientos visibles, saldos completos) para `usuario` y `accion`.
+
+    El saldo de una contraparte es uno por institución, pero cada asiento nace o
+    se usa en una obligación con área y sensibilidad. Quien no alcanza alguna de
+    esas obligaciones ve sólo sus asientos y no ve el saldo: el total revelaría
+    lo cobrado o aplicado fuera de su alcance. Mismo criterio que el resto de
+    finanzas (`alcance_financiero_q`).
+    """
+    saldo_ids = list(saldo_ids)
+    if not saldo_ids:
+        return set(), set()
+    asientos = MovimientoSaldo.objects.filter(saldo_id__in=saldo_ids)
+    visibles = set(asientos.filter(_asiento_en_alcance_q(usuario, accion)).values_list("pk", flat=True))
+    parciales = {saldo for pk, saldo in asientos.values_list("pk", "saldo_id") if pk not in visibles}
+    return visibles, set(saldo_ids) - parciales
+
+
+def ve_saldo_completo(usuario, accion, saldo):
+    return saldo is None or saldo.pk in alcance_de_saldos(usuario, accion, [saldo.pk])[1]
 
 
 def saldo_calculado(saldo):

@@ -629,13 +629,25 @@ en cobros ni en pagos porque no mueven caja.
 
 **Visibilidad.** `GET /api/obligaciones-financieras/saldos/` (permiso `ver_dinero`)
 lista los saldos con sus últimos 50 asientos. Cada persona ve sólo los saldos que
-nacieron o se usaron en cuentas de su alcance (institución, área, sensibles); en los
-asientos, la cuenta y el movimiento vinculados se ocultan si están fuera de su alcance.
-El saldo que se muestra es el total de la contraparte. La lectura queda auditada.
+nacieron o se usaron en cuentas de su alcance (institución, área, sensibles), y de cada
+saldo sólo los asientos cuya cuenta está en su alcance. El saldo de una contraparte es
+uno por institución, así que su total sólo se muestra (`saldo`, `saldo_completo: true`)
+a quien alcanza **todas** las cuentas donde nació o se usó; si no, `saldo` sale en
+`null` y `saldo_completo: false`, porque el total revelaría lo cobrado en otra área o
+en cuentas sensibles. Lo mismo vale para `saldo_a_favor` en el detalle de una cuenta, y
+**Aplicar saldo a favor** responde 403 a quien no puede registrar en todas esas cuentas
+(antes de mirar el importe, para que el error no diga cuánto hay). La lectura queda
+auditada.
+
+**Inmutabilidad.** El libro (`MovimientoSaldo`) no se edita ni se borra desde la
+aplicación: el modelo rechaza `save()` sobre un asiento existente y `delete()`, como
+`RegistroDineroInmutable`. Es una protección a nivel de instancia; un `update()` o
+`delete()` masivo sobre el queryset, o SQL directo, no pasa por ella (igual que en el
+resto de los registros de dinero).
 
 **Endpoints nuevos** (sobre `obligaciones-financieras`): `POST {id}/previsualizar-movimiento/`
 (cómo se repartiría un cobro, sin escribir), `POST {id}/aplicar-saldo/`, `GET saldos/`.
-La cuenta devuelve además `admite_saldo`, `contraparte_saldo` y `saldo_a_favor`, y cada
+La cuenta devuelve además `admite_saldo`, `contraparte_saldo`, `saldo_a_favor` y `saldo_completo`, y cada
 movimiento su `excedente`.
 
 **Demostración.** El seed de demo (`seed_entorno_demo`) deja un cobro de Mutual del Valle

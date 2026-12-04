@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError as ModelValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
+from django.db.models import Prefetch, Sum, prefetch_related_objects
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
@@ -21,6 +21,7 @@ from .dinero import (aplicar_saldo, crear_obligacion_pago, datos_saldo, decidir_
                      registrar_movimiento, reintegrar_movimiento, movimiento_conjunto)
 from .models import AjusteObligacion, ConcesionFinanciera, Gasto, MovimientoDinero, MovimientoSaldo, ObligacionFinanciera, SaldoContraparte
 from .permisos import alcance_financiero_q, tiene_accion_financiera
+from .saldo import alcance_de_saldos
 from .reportes_dinero import filtrar_desglose
 
 
@@ -74,25 +75,40 @@ class AsientoSaldoSerializer(serializers.ModelSerializer):
 
 
 class SaldoContraparteSerializer(serializers.ModelSerializer):
+    """Saldo y libro recortados al alcance de quien consulta.
+
+    La vista pasa en el contexto `asientos_visibles` y `saldos_completos`
+    (`saldo.alcance_de_saldos`): los asientos de obligaciones fuera del alcance
+    no se listan, y el saldo sólo se muestra si se ven todos.
+    """
+
     saldo = serializers.SerializerMethodField()
+    saldo_completo = serializers.SerializerMethodField()
     asientos = serializers.SerializerMethodField()
     asientos_total = serializers.SerializerMethodField()
 
     class Meta:
         model = SaldoContraparte
-        fields = ["id", "institucion", "direccion", "tipo_contraparte", "contraparte_id", "contraparte_nombre", "saldo", "moneda", "asientos_total", "asientos"]
+        fields = ["id", "institucion", "direccion", "tipo_contraparte", "contraparte_id", "contraparte_nombre", "saldo", "saldo_completo", "moneda", "asientos_total", "asientos"]
         read_only_fields = fields
 
-    def get_saldo(self, obj) -> str:
-        return _dinero(obj.saldo)
+    def _visibles(self, obj):
+        # `asientos` viene precargado y ordenado (más recientes primero) por la vista.
+        permitidos = self.context.get("asientos_visibles", set())
+        return [asiento for asiento in obj.asientos.all() if asiento.pk in permitidos]
+
+    def get_saldo_completo(self, obj) -> bool:
+        return obj.pk in self.context.get("saldos_completos", set())
+
+    def get_saldo(self, obj) -> str | None:
+        return _dinero(obj.saldo) if self.get_saldo_completo(obj) else None
 
     def get_asientos_total(self, obj) -> int:
-        return obj.asientos.count()
+        return len(self._visibles(obj))
 
     def get_asientos(self, obj) -> list:
         # Los más recientes primero; el libro completo se conserva intacto.
-        ultimos = obj.asientos.select_related("movimiento_origen", "movimiento_aplicacion").order_by("-registrado", "-id")[:50]
-        return AsientoSaldoSerializer(ultimos, many=True, context=self.context).data
+        return AsientoSaldoSerializer(self._visibles(obj)[:50], many=True, context=self.context).data
 
 
 class AjusteObligacionSerializer(serializers.ModelSerializer):
@@ -129,8 +145,11 @@ class ObligacionFinancieraSerializer(serializers.ModelSerializer):
         resultado = super().to_representation(instance)
         estado = estado_obligacion(instance)
         resultado.update({campo: _dinero(valor) if isinstance(valor, Decimal) else valor for campo, valor in estado.items()})
-        saldo = datos_saldo(instance)
-        resultado.update(admite_saldo=saldo["admite_saldo"], contraparte_saldo=saldo["contraparte"], saldo_a_favor=_dinero(saldo["saldo_a_favor"]))
+        request = self.context.get("request")
+        saldo = datos_saldo(instance, getattr(request, "user", None))
+        resultado.update(admite_saldo=saldo["admite_saldo"], contraparte_saldo=saldo["contraparte"],
+                         saldo_a_favor=None if saldo["saldo_a_favor"] is None else _dinero(saldo["saldo_a_favor"]),
+                         saldo_completo=saldo["saldo_completo"])
         resultado["discrepancia_gasto"] = None
         if instance.gasto_id:
             gasto = instance.gasto
@@ -320,7 +339,12 @@ class ObligacionFinancieraViewSet(AuditaLecturaFinanciera, mixins.ListModelMixin
         filas = list(pagina if pagina is not None else queryset)
         visibles = set(ObligacionFinanciera.objects.filter(alcance_financiero_q(request.user, accion), movimientos__asientos_origen__saldo__in=filas).values_list("pk", flat=True))
         visibles |= set(ObligacionFinanciera.objects.filter(alcance_financiero_q(request.user, accion), movimientos__asientos_aplicacion__saldo__in=filas).values_list("pk", flat=True))
-        datos = SaldoContraparteSerializer(filas, many=True, context={"obligaciones_visibles": visibles}).data
+        asientos_visibles, completos = alcance_de_saldos(request.user, accion, [fila.pk for fila in filas])
+        prefetch_related_objects(filas, Prefetch("asientos", queryset=MovimientoSaldo.objects.select_related(
+            "movimiento_origen", "movimiento_aplicacion").order_by("-registrado", "-id")))
+        datos = SaldoContraparteSerializer(filas, many=True, context={
+            "obligaciones_visibles": visibles, "asientos_visibles": asientos_visibles, "saldos_completos": completos,
+        }).data
         respuesta = self.get_paginated_response(datos) if pagina is not None else Response(datos)
         grupos = Counter((fila.institucion_id, None, fila.tipo_contraparte == "ciudadano", None) for fila in filas)
         return self.auditar_respuesta(respuesta, grupos=grupos, recurso="saldocontraparte")
@@ -383,18 +407,18 @@ class MovimientoDineroViewSet(AuditaLecturaFinanciera, mixins.ListModelMixin, mi
     def reintegrar(self, request, pk=None):
         original = self.get_object()
         reintegro = _ejecutar(reintegrar_movimiento, original=original, usuario=request.user, **_validar(ReintegrarSerializer, request.data))
-        return self.auditar_respuesta(Response(ObligacionFinancieraSerializer(original.obligacion).data, status=201), contexto=original.obligacion, objeto_id=reintegro.pk)
+        return self.auditar_respuesta(Response(ObligacionFinancieraSerializer(original.obligacion, context=self.get_serializer_context()).data, status=201), contexto=original.obligacion, objeto_id=reintegro.pk)
 
     @action(detail=True, methods=["post"])
     @transaction.atomic
     def aprobar(self, request, pk=None):
         movimiento = self.get_object()
         _ejecutar(decidir_movimiento, movimiento=movimiento, usuario=request.user, aprobar=True)
-        return self.auditar_respuesta(Response(ObligacionFinancieraSerializer(movimiento.obligacion).data), contexto=movimiento.obligacion, objeto_id=movimiento.pk)
+        return self.auditar_respuesta(Response(ObligacionFinancieraSerializer(movimiento.obligacion, context=self.get_serializer_context()).data), contexto=movimiento.obligacion, objeto_id=movimiento.pk)
 
     @action(detail=True, methods=["post"])
     @transaction.atomic
     def rechazar(self, request, pk=None):
         movimiento = self.get_object()
         _ejecutar(decidir_movimiento, movimiento=movimiento, usuario=request.user, aprobar=False, **_validar(RechazarMovimientoSerializer, request.data))
-        return self.auditar_respuesta(Response(ObligacionFinancieraSerializer(movimiento.obligacion).data), contexto=movimiento.obligacion, objeto_id=movimiento.pk)
+        return self.auditar_respuesta(Response(ObligacionFinancieraSerializer(movimiento.obligacion, context=self.get_serializer_context()).data), contexto=movimiento.obligacion, objeto_id=movimiento.pk)

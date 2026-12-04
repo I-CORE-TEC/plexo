@@ -14,8 +14,9 @@ from apps.simulacion.contexto import autor_real
 
 from .models import AjusteObligacion, ConcesionFinanciera, Gasto, MovimientoDinero, ObligacionFinanciera
 from .permisos import tiene_concesion_financiera
-from .saldo import (acreditar_excedente, consultar_saldo, contraparte_de, importe_ars, reservar_aplicacion,
-                    revertir_aplicacion, saldo_bloqueado)
+from .models_saldo import SaldoContraparte
+from .saldo import (acreditar_excedente, contraparte_de, importe_ars, reservar_aplicacion,
+                    revertir_aplicacion, saldo_bloqueado, ve_saldo_completo)
 
 CERO = Decimal("0.00")
 PENDIENTE = "pendiente_aprobacion"
@@ -256,6 +257,9 @@ def aplicar_saldo(*, obligacion, importe, fecha, clave, usuario, referencia="", 
     if contraparte is None:
         raise ValidationError({"obligacion": "Esta obligación no tiene una contraparte identificada, por eso no admite saldo a favor."})
     saldo = saldo_bloqueado(institucion_id=obligacion.institucion_id, direccion=obligacion.tipo, contraparte=contraparte)
+    if not ve_saldo_completo(usuario, ConcesionFinanciera.Accion.REGISTRAR_DINERO, saldo):
+        # Antes de mirar el importe: el error de «supera el saldo» diría cuánto hay.
+        raise PermissionDenied("El saldo a favor de esta contraparte incluye cobros o aplicaciones de áreas fuera de tu alcance. Lo aplica quien puede registrar en todas ellas.")
     disponible_saldo = saldo.saldo if saldo else CERO
     if importe > disponible_saldo:
         raise ValidationError({"importe": f"El importe supera el saldo a favor disponible ({importe_ars(disponible_saldo)})."})
@@ -266,12 +270,20 @@ def aplicar_saldo(*, obligacion, importe, fecha, clave, usuario, referencia="", 
     return movimiento
 
 
-def datos_saldo(obligacion):
-    """Saldo a favor de la contraparte de la obligación, para mostrarlo junto a ella."""
+def datos_saldo(obligacion, usuario=None):
+    """Saldo a favor de la contraparte de la obligación, para mostrarlo junto a ella.
+
+    Sin `usuario`, o si el saldo incluye asientos de obligaciones fuera de su
+    alcance de lectura, `saldo_a_favor` es `None` y `saldo_completo` falso.
+    """
     contraparte = contraparte_de(obligacion)
     if contraparte is None:
-        return {"admite_saldo": False, "contraparte": None, "saldo_a_favor": CERO}
-    return {"admite_saldo": True, "contraparte": contraparte, "saldo_a_favor": consultar_saldo(obligacion.institucion_id, obligacion.tipo, contraparte)}
+        return {"admite_saldo": False, "contraparte": None, "saldo_a_favor": CERO, "saldo_completo": True}
+    fila = SaldoContraparte.objects.filter(institucion_id=obligacion.institucion_id, direccion=obligacion.tipo,
+                                           tipo_contraparte=contraparte["tipo"], contraparte_id=contraparte["id"]).first()
+    completo = usuario is not None and ve_saldo_completo(usuario, ConcesionFinanciera.Accion.VER_DINERO, fila)
+    saldo = (fila.saldo if fila else CERO) if completo else None
+    return {"admite_saldo": True, "contraparte": contraparte, "saldo_a_favor": saldo, "saldo_completo": completo}
 
 
 @transaction.atomic
