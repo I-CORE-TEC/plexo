@@ -27,6 +27,7 @@ from .models import (
     RepartoGasto,
 )
 from .permisos import concesiones_financieras_de, hechos_en_alcance_financiero, tiene_concesion_financiera, tiene_accion_financiera, alcance_financiero_q
+from .internacion import a_horas
 from .filtros import filtrar_rangos, filtrar_tabla
 from .services import registrar_cobertura_actividad, registrar_regla_reparto, resumen_actividad_reparto
 
@@ -124,12 +125,13 @@ class CoberturaActividadSerializer(serializers.ModelSerializer):
 class ReglaRepartoSerializer(serializers.ModelSerializer):
     concepto_nombre = serializers.CharField(source="concepto.nombre", read_only=True)
     area_nombre = serializers.CharField(source="area.nombre", read_only=True)
+    base_nombre = serializers.CharField(source="get_base_display", read_only=True)
 
     class Meta:
         model = ReglaRepartoActividad
         fields = [
             "id", "concepto", "concepto_nombre", "institucion", "area", "area_nombre",
-            "vigente_desde", "vigente_hasta",
+            "base", "base_nombre", "vigente_desde", "vigente_hasta",
             "sensible", "reemplaza", "motivo_correccion", "registrado_por", "registrado",
         ]
         read_only_fields = ["id", "sensible", "registrado_por", "registrado"]
@@ -157,6 +159,18 @@ class RepartoGastoSerializer(serializers.ModelSerializer):
     vigente = serializers.SerializerMethodField()
     actualizando = serializers.SerializerMethodField()
     saldo_no_atribuido_centavos = serializers.IntegerField(source="saldo_sin_distribuir", read_only=True)
+    base = serializers.SerializerMethodField()
+    horas_base = serializers.SerializerMethodField()
+    motivo_no_atribuido_nombre = serializers.CharField(source="get_motivo_no_atribuido_display", read_only=True)
+
+    @staticmethod
+    def get_base(obj) -> str:
+        return obj.regla.base if obj.regla_id else ReglaRepartoActividad.Base.ACTIVIDAD
+
+    @staticmethod
+    def get_horas_base(obj) -> str | None:
+        """Horas de internación del área usadas como base; None si la regla no las usa."""
+        return None if obj.minutos_base_total is None else str(a_horas(obj.minutos_base_total))
 
     class Meta:
         model = RepartoGasto
@@ -165,7 +179,8 @@ class RepartoGastoSerializer(serializers.ModelSerializer):
             "periodo_economico",
             "sensible", "regla", "cobertura", "version", "estado", "motivo",
             "importe_fuente_centavos", "importe_ajustes_centavos", "saldo_centavos",
-            "saldo_no_atribuido_centavos", "atribuciones", "reemplaza", "vigente", "calculado", "actualizando",
+            "saldo_no_atribuido_centavos", "base", "horas_base", "motivo_no_atribuido",
+            "motivo_no_atribuido_nombre", "atribuciones", "reemplaza", "vigente", "calculado", "actualizando",
         ]
         read_only_fields = fields
 
@@ -427,6 +442,11 @@ class AtribucionRepartoSerializer(serializers.ModelSerializer):
     area_nombre = serializers.CharField(source="hecho.area.nombre", read_only=True, default=None)
     caso_navegable = serializers.SerializerMethodField()
     caso_descripcion = serializers.SerializerMethodField()
+    horas_base = serializers.SerializerMethodField()
+
+    @staticmethod
+    def get_horas_base(obj) -> str | None:
+        return None if obj.minutos_base is None else str(a_horas(obj.minutos_base))
 
     def get_caso_navegable(self, obj):
         # El permiso financiero nunca concede navegación clínica. No usar el
@@ -453,5 +473,5 @@ class AtribucionRepartoSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AtribucionReparto
-        fields = ["id", "atencion", "referencia_atencion", "ocurrida_en", "area", "area_nombre", "importe_centavos", "caso_navegable", "caso_descripcion"]
+        fields = ["id", "atencion", "referencia_atencion", "ocurrida_en", "area", "area_nombre", "importe_centavos", "horas_base", "caso_navegable", "caso_descripcion"]
         read_only_fields = fields

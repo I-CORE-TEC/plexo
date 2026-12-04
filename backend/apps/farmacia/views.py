@@ -9,7 +9,7 @@ from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.response import Response
 
 from apps.casos.models import Caso
-from apps.common import BaseModelViewSet, capacidades_de
+from apps.common import BaseModelViewSet, capacidades_de, instituciones_sin_identificar, sin_filas_sin_identificar
 from apps.instituciones.models import Institucion
 
 from . import motor, operaciones
@@ -105,7 +105,7 @@ class InsumoViewSet(BaseModelViewSet):
     ]
 
     def get_queryset(self):
-        return super().get_queryset().annotate(total=Sum("existencias__cantidad"))
+        return super().get_queryset().select_related("costo_promedio").annotate(total=Sum("existencias__cantidad"))
 
 
 class DepositoViewSet(BaseModelViewSet):
@@ -214,6 +214,11 @@ class MovimientoViewSet(BaseModelViewSet):
             # Filtrar acá y no en el navegador: sobre la página traída, elegir un
             # depósito mostraba «Sin movimientos» habiendo veinte más atrás.
             qs = qs.filter(Q(origen_id=dep) | Q(destino_id=dep))
+        params = self.request.query_params
+        if params.get("caso") not in (None, "") or params.get("search") not in (None, ""):
+            # Ni el filtro por caso ni la búsqueda (que mira el motivo, texto
+            # libre) sirven para sondear consumos donde se lee sin identificar.
+            qs = sin_filas_sin_identificar(qs, self.request.user, "insumo__institucion")
         return qs
 
     def create(self, request, *args, **kwargs):
@@ -300,7 +305,7 @@ class MovimientoViewSet(BaseModelViewSet):
 
     @action(detail=False, methods=["post"])
     def ingreso(self, request):
-        """Entra stock: {"deposito", "insumo", "cantidad", "lote", "motivo"}."""
+        """Entra stock: {"deposito", "insumo", "cantidad", "lote", "motivo", "costo_unitario"?, "motivo_costo_cero"?}."""
         deposito = self._deposito(request)
         insumo, lote, motivo = self._comun(request)
         cantidad = self._cantidad(request)
@@ -308,10 +313,18 @@ class MovimientoViewSet(BaseModelViewSet):
             return Response({"detail": "Faltan depósito, insumo o cantidad."},
                             status=status.HTTP_400_BAD_REQUEST)
         self._autorizar(request, insumo, deposito)
+        # Precio unitario opcional (#9). Va en la solicitud sólo si se informó,
+        # para que un reintento con la clave y el mismo contenido siga siendo el mismo.
+        costo = request.data.get("costo_unitario")
+        motivo_cero = (request.data.get("motivo_costo_cero") or "").strip()
+        extra = {}
+        if costo not in (None, ""):
+            extra = {"costo_unitario": str(costo).strip(), "motivo_costo_cero": motivo_cero}
         return self._operar(
             request, "ingreso", insumo,
-            self._solicitud(deposito=deposito, insumo=insumo, lote=lote, cantidad=cantidad, motivo=motivo),
-            lambda: motor.ingresar(deposito, insumo, cantidad, lote=lote, autor=request.user, motivo=motivo),
+            self._solicitud(deposito=deposito, insumo=insumo, lote=lote, cantidad=cantidad, motivo=motivo, **extra),
+            lambda: motor.ingresar(deposito, insumo, cantidad, lote=lote, autor=request.user, motivo=motivo,
+                                   costo_unitario=costo, motivo_costo_cero=motivo_cero),
         )
 
     @action(detail=False, methods=["post"])
@@ -399,13 +412,17 @@ class MovimientoViewSet(BaseModelViewSet):
         if lote is None:
             return Response({"detail": "Falta el lote."}, status=status.HTTP_400_BAD_REQUEST)
         movs = motor.trazar_lote(lote)
+        # Con sólo `reportes` en la institución del lote, el retiro se cuenta
+        # sin nombrar a quién le tocó (AUD-039 P1).
+        identifica = lote.insumo.institucion_id not in instituciones_sin_identificar(request.user)
         return Response({
+            "identifica_paciente": identifica,
             "lote": {"id": lote.id, "numero": lote.numero, "insumo": str(lote.insumo),
                      "vencimiento": lote.vencimiento},
             "pacientes": [{
-                "caso": m.caso_id,
+                "caso": m.caso_id if identifica else None,
                 "paciente": f"{m.caso.ciudadano.nombre} {m.caso.ciudadano.apellido}".strip()
-                if m.caso.ciudadano_id else None,
+                if identifica and m.caso.ciudadano_id else None,
                 "cantidad": m.cantidad,
                 "fecha": m.fecha,
                 "deposito": m.origen.nombre if m.origen_id else None,

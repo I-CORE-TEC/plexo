@@ -15,7 +15,7 @@ from .permisos import (
     tiene_concesion_financiera,
 )
 from .calendario import gastos_esperados_sin_cargar
-from .reportes_costos import horas_internacion, rango_mes_local, resumir_costos
+from .reportes_costos import horas_internacion, operativos_en_alcance, rango_mes_local, resumir_costos
 
 
 class ContextoCostos(serializers.Serializer):
@@ -73,7 +73,13 @@ class ReporteCostosViewSet(AuditaLecturaFinanciera, viewsets.GenericViewSet):
 
     def list(self, request):
         ctx, hechos = self.fuentes(request)
-        datos, grupos = resumir_costos(hechos, ctx["institucion"], ctx["periodo_economico"], ctx.get("area"))
+        operativos = operativos_en_alcance(
+            request.user, ctx["institucion"], ctx["periodo_economico"],
+            area=ctx.get("area"), area_sin_asignar=ctx["area_sin_asignar"],
+        )
+        datos, grupos = resumir_costos(
+            hechos, ctx["institucion"], ctx["periodo_economico"], ctx.get("area"), operativos=operativos,
+        )
         datos.update(
             institucion=ctx["institucion"], area=ctx.get("area"),
             periodo_economico=ctx["periodo_economico"],

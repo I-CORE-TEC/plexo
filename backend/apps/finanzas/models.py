@@ -183,13 +183,18 @@ class MovimientoDinero(RegistroDineroInmutable, RegistroFinancieroAprobable):
         PAGO = "pago", "Pago"
         COBRO = "cobro", "Cobro"
         REINTEGRO = "reintegro", "Reintegro"
+        # Cancela deuda con saldo a favor de la misma contraparte; no entra ni sale caja.
+        APLICACION_SALDO = "aplicacion_saldo", "Aplicación de saldo a favor"
 
     obligacion = models.ForeignKey(ObligacionFinanciera, on_delete=models.PROTECT, related_name="movimientos")
     institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT)
-    tipo = models.CharField(max_length=10, choices=Tipo.choices)
+    tipo = models.CharField(max_length=16, choices=Tipo.choices)
     original = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="reintegros")
     ajuste = models.ForeignKey(AjusteObligacion, on_delete=models.PROTECT, null=True, blank=True, related_name="reintegros")
     importe = models.DecimalField(max_digits=14, decimal_places=2)
+    # Parte del dinero recibido que superó lo pendiente de la obligación. No
+    # forma parte de `importe`: pasa a saldo a favor recién cuando se aprueba.
+    excedente = models.DecimalField(max_digits=14, decimal_places=2, default=0, db_default=0)
     fecha = models.DateField()
     referencia = models.CharField(max_length=160, blank=True)
     motivo = models.CharField(max_length=255, blank=True)
@@ -203,7 +208,8 @@ class MovimientoDinero(RegistroDineroInmutable, RegistroFinancieroAprobable):
         constraints = [
             models.UniqueConstraint(fields=["institucion", "clave"], name="movimiento_dinero_clave_unica"),
             models.CheckConstraint(condition=Q(importe__gt=0), name="movimiento_importe_positivo"),
-            models.CheckConstraint(condition=(Q(tipo="reintegro", original__isnull=False) | Q(tipo__in=["pago", "cobro"], original__isnull=True, ajuste__isnull=True)), name="movimiento_original_valido"),
+            models.CheckConstraint(condition=(Q(tipo="reintegro", original__isnull=False) | Q(tipo__in=["pago", "cobro", "aplicacion_saldo"], original__isnull=True, ajuste__isnull=True)), name="movimiento_original_valido"),
+            models.CheckConstraint(condition=Q(excedente__gte=0) & (Q(excedente=0) | Q(tipo="cobro")), name="movimiento_excedente_valido"),
         ]
 
     def clean(self):
@@ -212,7 +218,7 @@ class MovimientoDinero(RegistroDineroInmutable, RegistroFinancieroAprobable):
             if self.institucion_id != self.obligacion.institucion_id:
                 raise ValidationError("El movimiento debe pertenecer a la institución de la obligación.")
             tipo_esperado = "pago" if self.obligacion.tipo == "pagar" else "cobro"
-            if self.tipo != "reintegro" and self.tipo != tipo_esperado:
+            if self.tipo not in ("reintegro", "aplicacion_saldo") and self.tipo != tipo_esperado:
                 raise ValidationError("El tipo de movimiento no corresponde a la obligación.")
         if self.original_id and (self.original.obligacion_id != self.obligacion_id or self.original.tipo == "reintegro"):
             raise ValidationError("El reintegro debe vincularse a un pago o cobro de la misma obligación.")
@@ -292,6 +298,9 @@ class Prestacion(models.Model):
 class DefinicionComponente(models.Model):
     class Fuente(models.TextChoices):
         ATENCION_DIRECTA = "atencion_directa", "Atención directa"
+        # Hechos operativos (tramo 4b, #11): se costean con el mismo catálogo.
+        ESTUDIO = "estudio", "Estudio"
+        TRASLADO = "traslado", "Traslado"
 
     class Unidad(models.TextChoices):
         ATENCION = "atencion", "Atención"
@@ -783,6 +792,53 @@ class AjusteGasto(RegistroFinancieroAprobable):
         raise ValidationError("Un ajuste de gasto no se elimina.")
 
 
+class Donacion(models.Model):
+    """Donación recibida en especie, registrada con un valor de referencia.
+
+    Es un registro aparte de Gasto, a propósito: ningún total de gasto aprobado,
+    por aprobar, control mensual, reparto o costo por atención puede incluirla, y
+    no genera obligaciones ni movimientos de dinero. El valor es una referencia
+    para dimensionar lo recibido; no es plata gastada. No requiere aprobación
+    porque no mueve dinero ni afecta ningún costo.
+    """
+
+    institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT, related_name="donaciones")
+    area = models.ForeignKey("instituciones.Area", on_delete=models.PROTECT, null=True, blank=True, related_name="donaciones")
+    periodo_economico = models.DateField()
+    valor_referencia = models.DecimalField(max_digits=14, decimal_places=2)
+    moneda = models.CharField(max_length=3, default="ARS", editable=False)
+    donante = models.CharField(max_length=160)
+    descripcion = models.CharField(max_length=255, blank=True, default="")
+    registrado_por = models.ForeignKey("accounts.Usuario", on_delete=models.SET_NULL, null=True, blank=True, related_name="donaciones_registradas")
+    registrado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["periodo_economico", "institucion_id", "area_id", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(valor_referencia__gt=0), name="donacion_valor_referencia_positivo"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.periodo_economico and self.periodo_economico.day != 1:
+            raise ValidationError("El período económico de una donación empieza el primer día del mes.")
+        if self.valor_referencia is not None and self.valor_referencia <= 0:
+            raise ValidationError({"valor_referencia": "El valor de referencia debe ser mayor que cero."})
+        if self.area_id and self.institucion_id and self.area.institucion_id != self.institucion_id:
+            raise ValidationError("El área debe pertenecer a la institución de la donación.")
+        if not (self.donante or "").strip():
+            raise ValidationError({"donante": "Indicá quién donó."})
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Una donación no se edita; registrá una nueva.")
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Una donación no se elimina.")
+
+
 class HechoAtencionCosteable(models.Model):
     """Atención completada: origen durable, sin narrativa clínica."""
     institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT, related_name="hechos_atencion_costeables")
@@ -812,6 +868,85 @@ class HechoAtencionCosteable(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Un hecho de atención costeable no se elimina.")
+
+
+class HechoCosteableOperativo(models.Model):
+    """Hecho económico que no es una atención completada (tramo 4b, #11).
+
+    Tres fuentes: consumo de farmacia, estudio realizado y traslado recibido.
+    Es un modelo hermano de `HechoAtencionCosteable` a propósito: aquel exige
+    evento, caso y nodo clínicos y lo consumen obligaciones, repartos y
+    pendientes; ampliarlo rompería a todos. Éste es inmutable y único por
+    origen (`fuente` + `origen_id`), sin narrativa clínica ni paciente.
+    """
+
+    class Fuente(models.TextChoices):
+        FARMACIA = "farmacia", "Consumo de farmacia"
+        ESTUDIO = "estudio", "Estudio"
+        TRASLADO = "traslado", "Traslado"
+
+    institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT, related_name="hechos_operativos")
+    fuente = models.CharField(max_length=20, choices=Fuente.choices)
+    origen_id = models.BigIntegerField()
+    area = models.ForeignKey("instituciones.Area", on_delete=models.SET_NULL, null=True, blank=True, related_name="hechos_operativos")
+    area_origen_id = models.BigIntegerField(null=True, blank=True)
+    caso = models.ForeignKey("casos.Caso", on_delete=models.SET_NULL, null=True, blank=True, related_name="hechos_operativos")
+    caso_origen_id = models.BigIntegerField(null=True, blank=True)
+    ocurrida_en = models.DateTimeField()
+    # Insumo (nombre y presentación), tipo de estudio o «Traslado». El tipo de
+    # estudio también elige la prestación del catálogo (ver `costear_hecho_operativo`).
+    descripcion = models.CharField(max_length=200, blank=True)
+    referencia_id = models.BigIntegerField(null=True, blank=True)
+    # Farmacia: unidades consumidas. Estudio y traslado: 1.
+    cantidad = models.DecimalField(max_digits=12, decimal_places=3, default=1)
+    # Sólo farmacia: precio promedio ponderado vigente al consumir, congelado
+    # acá para auditar. Nulo = el promedio no se conocía (queda sin valor).
+    costo_unitario = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    moneda = models.CharField(max_length=3, choices=ValorComponente.Moneda.choices, default=ValorComponente.Moneda.ARS)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["ocurrida_en", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["fuente", "origen_id"], name="hecho_operativo_origen_unico"),
+            models.CheckConstraint(condition=Q(cantidad__gt=0), name="hecho_operativo_cantidad_positiva"),
+            models.CheckConstraint(
+                condition=Q(costo_unitario__isnull=True) | Q(costo_unitario__gte=0),
+                name="hecho_operativo_costo_no_negativo",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Un hecho operativo costeable no se edita; los cambios económicos son ajustes.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Un hecho operativo costeable no se elimina.")
+
+
+class CostoOperativo(models.Model):
+    """Costo calculado de un hecho operativo. Sin fila = pendiente «sin valor»."""
+
+    hecho = models.OneToOneField(HechoCosteableOperativo, on_delete=models.PROTECT, related_name="costo")
+    importe = models.DecimalField(max_digits=14, decimal_places=2)
+    # Farmacia: costo unitario (promedio ponderado) usado. Catálogo: valor aplicado.
+    costo_unitario = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    componente = models.ForeignKey(DefinicionComponente, on_delete=models.PROTECT, null=True, blank=True, related_name="costos_operativos")
+    valor = models.ForeignKey(ValorComponente, on_delete=models.PROTECT, null=True, blank=True, related_name="costos_operativos")
+    moneda = models.CharField(max_length=3, choices=ValorComponente.Moneda.choices, default=ValorComponente.Moneda.ARS)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(importe__gte=0), name="costo_operativo_no_negativo")]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Un costo operativo no se edita.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Un costo operativo no se elimina.")
 
 
 class ImputacionCosto(models.Model):
@@ -1069,8 +1204,17 @@ class CoberturaActividadCosteable(models.Model):
 
 
 class ReglaRepartoActividad(models.Model):
-    """Regla versionada de reparto por cantidad de atenciones del mismo ámbito."""
+    """Regla versionada de reparto del gasto entre las atenciones del mismo ámbito.
 
+    La base elige la proporción: cantidad de atenciones (reparto en partes
+    iguales) u horas de internación (proporcional a los minutos de cada caso).
+    """
+
+    class Base(models.TextChoices):
+        ACTIVIDAD = "actividad", "Cantidad de atenciones"
+        HORAS_INTERNACION = "horas_internacion", "Horas de internación"
+
+    base = models.CharField(max_length=20, choices=Base.choices, default=Base.ACTIVIDAD, db_default=Base.ACTIVIDAD)
     concepto = models.ForeignKey(ConceptoGasto, on_delete=models.PROTECT)
     institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT)
     area = models.ForeignKey("instituciones.Area", on_delete=models.PROTECT, null=True, blank=True)
@@ -1098,6 +1242,8 @@ class ReglaRepartoActividad(models.Model):
 
     def clean(self):
         super().clean()
+        if self.base == self.Base.HORAS_INTERNACION and not self.area_id:
+            raise ValidationError("El reparto por horas de internación requiere un área.")
         if self.vigente_desde and self.vigente_desde.day != 1:
             raise ValidationError("La regla de reparto empieza el primer día del mes.")
         if self.vigente_hasta and self.vigente_hasta.day != 1:
@@ -1161,6 +1307,15 @@ class RepartoGasto(models.Model):
         SIN_COBERTURA = "sin_cobertura", "Sin cobertura acreditada"
         ACTIVIDAD_INCOMPLETA = "actividad_incompleta", "Actividad técnicamente incompleta"
         FUENTE_NO_ELEGIBLE = "fuente_no_elegible", "Fuente no elegible"
+        SIN_ATENCIONES_PARA_ATRIBUIR = (
+            "sin_atenciones_para_atribuir", "Hay horas de internación pero ninguna atención a la que atribuirlas",
+        )
+
+    class MotivoNoAtribuido(models.TextChoices):
+        SIN_HORAS = "sin_horas", "Sin horas de internación en el período"
+        CASO_SIN_ATENCION = (
+            "caso_sin_atencion", "Casos con horas de internación sin atención a la que atribuir su parte",
+        )
 
     gasto = models.ForeignKey(Gasto, on_delete=models.PROTECT, related_name="repartos")
     regla = models.ForeignKey(ReglaRepartoActividad, on_delete=models.PROTECT, null=True, blank=True)
@@ -1173,6 +1328,10 @@ class RepartoGasto(models.Model):
     saldo_no_atribuido_centavos = models.BigIntegerField(default=0)
     estado = models.CharField(max_length=20, choices=Estado.choices)
     motivo = models.CharField(max_length=30, choices=Motivo.choices, blank=True)
+    # Sólo en reglas por horas: por qué parte del saldo queda sin atribuir y los
+    # minutos de internación del área en el mes usados como base (auditoría).
+    motivo_no_atribuido = models.CharField(max_length=20, choices=MotivoNoAtribuido.choices, blank=True, db_default="")
+    minutos_base_total = models.PositiveBigIntegerField(null=True, blank=True)
     reemplaza = models.OneToOneField(
         "self", on_delete=models.PROTECT, null=True, blank=True, related_name="reemplazado_por"
     )
@@ -1219,6 +1378,8 @@ class AtribucionReparto(models.Model):
     reparto = models.ForeignKey(RepartoGasto, on_delete=models.PROTECT, related_name="atribuciones")
     hecho = models.ForeignKey(HechoAtencionCosteable, on_delete=models.PROTECT, related_name="atribuciones_reparto")
     importe_centavos = models.BigIntegerField()
+    # Minutos de internación del caso en el área y mes (sólo reglas por horas).
+    minutos_base = models.PositiveBigIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["reparto_id", "hecho_id"]
@@ -1246,3 +1407,4 @@ class AtribucionReparto(models.Model):
 
 # Mantener los modelos de políticas separados del historial de dinero.
 from .models_cobros import PendienteCobro, PoliticaCobro, SnapshotCobroAtencion  # noqa: E402,F401
+from .models_saldo import MovimientoSaldo, SaldoContraparte  # noqa: E402,F401

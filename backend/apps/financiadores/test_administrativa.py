@@ -23,8 +23,6 @@ class CoberturaAdministrativaTests(CoberturaSetup, TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.usuario)
         self.url = f"/api/ciudadanos/{self.paciente.pk}/"
-        self.paciente.obra_social = "Declaración antigua"
-        self.paciente.save(update_fields=["obra_social"])
 
     def resumen(self):
         response = self.client.get(self.url, {"institucion": self.institucion.pk})
@@ -35,7 +33,7 @@ class CoberturaAdministrativaTests(CoberturaSetup, TestCase):
         AfiliacionCaso.objects.all().delete()
         dato = self.resumen()
         self.assertEqual(dato["estado"], "vigente")
-        self.assertEqual(dato["declaracion_legada"], "Declaración antigua")
+        self.assertNotIn("declaracion_legada", dato)
         self.assertEqual(dato["afiliaciones"][0]["numero"], "00001")
         response = self.client.get(self.url)
         self.assertEqual(response.data["condiciones"], "")
@@ -84,25 +82,10 @@ class CoberturaAdministrativaTests(CoberturaSetup, TestCase):
         self.assertEqual(response.data["cobertura_administrativa"]["estado"], "sin_documento")
         self.assertEqual(response.data["cobertura_administrativa"]["afiliaciones"], [])
 
-    def test_hospital_habilitado_rechaza_cambio_legado_pero_acepta_reenvio_identico(self):
-        for texto in ["Otra cobertura", ""]:
-            response = self.client.patch(self.url, {"obra_social": texto}, format="json")
-            self.assertEqual(response.status_code, 400)
-        response = self.client.patch(self.url, {"obra_social": "Declaración antigua", "domicilio": "Nueva dirección"}, format="json")
-        self.assertEqual(response.status_code, 200, response.data)
-        self.paciente.refresh_from_db()
-        self.assertEqual(self.paciente.obra_social, "Declaración antigua")
-
-    def test_hospital_habilitado_rechaza_alta_legada_incluso_sin_documento(self):
-        datos = {"institucion": self.institucion.pk, "nombre": "NN", "obra_social": "inventada"}
-        self.assertEqual(self.client.post("/api/ciudadanos/", datos, format="json").status_code, 400)
-        datos.pop("obra_social")
-        self.assertEqual(self.client.post("/api/ciudadanos/", datos, format="json").status_code, 201)
-
-    def test_hospital_no_habilitado_conserva_edicion_declarada(self):
+    def test_hospital_no_habilitado_no_muestra_afiliaciones(self):
+        # #13 (tramo 4b): ya no hay texto declarado que editar; sin habilitación
+        # la cobertura administrativa sale vacía.
         ConfiguracionHospital.objects.filter(institucion=self.institucion).update(activo=False)
-        response = self.client.patch(self.url, {"obra_social": "Declarada nueva"}, format="json")
-        self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(self.resumen()["estado"], "no_habilitada")
         self.assertEqual(self.resumen()["afiliaciones"], [])
 

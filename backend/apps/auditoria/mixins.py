@@ -302,7 +302,7 @@ class AuditaLecturaClinica:
         #
         # Sin esto, un administrativo con cargo en dos hospitales pedía
         # `/api/ciudadanos/?formato=csv`, se llevaba los dos padrones en un
-        # archivo —documento, fecha de nacimiento, obra social, condiciones y
+        # archivo —documento, fecha de nacimiento, condiciones y
         # alergias— y el acceso quedaba sin institución, o sea invisible para
         # los dos admins que responden por esa base ante la Ley 25.326. Igual
         # con el superusuario del proveedor, que no tiene ninguna membresía: el

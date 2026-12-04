@@ -704,7 +704,6 @@ class Command(BaseCommand):
                     "nombre": nombre,
                     "apellido": apellido,
                     "fecha_nacimiento": hoy - timedelta(days=edad * 365 + random.randint(0, 364)),
-                    "obra_social": random.choice(OBRAS_SOCIALES),
                     "codigo": f"CIU-{base_codigo + i + 1:04d}",
                     "domicilio": f"{random.choice(['Av. San Martín', 'Belgrano', 'Rivadavia', 'Sarmiento', 'Mitre', 'Alberdi'])} {random.randint(100, 4800)}",
                 },
@@ -944,7 +943,7 @@ class Command(BaseCommand):
         motor.avanzar(caso, {"valores": {
             self.campo("Admisión administrativa", "Motivo de consulta"): random.choice(MOTIVOS),
             self.campo("Admisión administrativa", "Forma de llegada"): elegir([(LLEGADAS[0], 20), (LLEGADAS[1], 70), (LLEGADAS[2], 10)]),
-            self.campo("Admisión administrativa", "Obra social / cobertura"): paciente.obra_social or "Sin cobertura",
+            self.campo("Admisión administrativa", "Obra social / cobertura"): random.choice(OBRAS_SOCIALES),
             self.campo("Admisión administrativa", "Acompañante"): random.choice(["", "", "Familiar directo", "Cónyuge", "Hijo/a"]),
         }}, autor=self._autor(caso))
         self._sellar(reloj.t)

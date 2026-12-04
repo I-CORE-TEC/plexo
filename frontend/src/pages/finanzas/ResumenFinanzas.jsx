@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/api/client";
+import { api, mensajeError } from "@/api/client";
 import { query } from "@/api/queries";
 import { importeARS } from "@/api/finanzas";
 import { Badge, Button, Card, Input, Select, Spinner } from "@/components/ui";
@@ -171,6 +171,34 @@ function BloqueDinero({ institucion, usuarioId, mes, area, onTab }) {
   </section>;
 }
 
+const unidades = (valor) => Number(valor).toLocaleString("es-AR", { maximumFractionDigits: 0 });
+
+// Costo conocido por fuente (#11): atenciones, farmacia, estudios y traslados.
+// Farmacia muestra el costo unitario efectivamente aplicado (precio promedio
+// ponderado). «Sin valor» no es $0: falta precio o catálogo.
+function DetalleFuentes({ d }) {
+  const fuentes = d.por_fuente || [];
+  const insumos = d.farmacia_por_insumo || [];
+  if (!fuentes.length) return null;
+  const ayuda = <AyudaFinanzas titulo="Cómo se valúa cada fuente"><p>Atenciones, estudios y traslados se valúan con el catálogo de componentes vigente al momento del hecho. El consumo de farmacia se valúa al precio promedio ponderado del insumo vigente al consumir; ese costo unitario queda congelado en cada consumo.</p><p>«Sin valor» indica un hecho que todavía no tiene precio o catálogo: no equivale a costo cero. Estos costos operativos se muestran aparte y no se suman al directo conocido de las atenciones.</p></AyudaFinanzas>;
+  return <Panel titulo="Costo conocido por fuente · ARS" ayuda={ayuda}
+    contexto={`Costo operativo conocido (farmacia, estudios y traslados): ${importeARS(d.costo_operativo_conocido)}`}>
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm" aria-label="Costo conocido por fuente">
+        <thead><tr className="text-texto-debil"><th scope="col" className="py-1 pr-3 font-medium">Fuente</th><th scope="col" className="py-1 pr-3 text-right font-medium">Hechos</th><th scope="col" className="py-1 pr-3 text-right font-medium">Sin valor</th><th scope="col" className="py-1 text-right font-medium">Costo conocido</th></tr></thead>
+        <tbody>{fuentes.map((f) => <tr key={f.fuente} className="border-t border-division"><th scope="row" className="py-1 pr-3 font-normal">{f.nombre}</th><td className="py-1 pr-3 text-right tabular-nums">{f.hechos}</td><td className="py-1 pr-3 text-right tabular-nums">{f.sin_valor}</td><td className="py-1 text-right tabular-nums">{importeARS(f.costo_conocido)}</td></tr>)}</tbody>
+      </table>
+    </div>
+    {insumos.length > 0 && <div className="mt-4 overflow-x-auto">
+      <h4 className="mb-1 text-sm font-semibold">Farmacia por insumo · precio promedio ponderado</h4>
+      <table className="w-full text-left text-sm" aria-label="Consumo de farmacia por insumo">
+        <thead><tr className="text-texto-debil"><th scope="col" className="py-1 pr-3 font-medium">Insumo</th><th scope="col" className="py-1 pr-3 text-right font-medium">Unidades</th><th scope="col" className="py-1 pr-3 text-right font-medium">Sin valor</th><th scope="col" className="py-1 pr-3 text-right font-medium">Costo unitario aplicado</th><th scope="col" className="py-1 text-right font-medium">Costo conocido</th></tr></thead>
+        <tbody>{insumos.map((i) => <tr key={`${i.insumo}:${i.nombre}`} className="border-t border-division"><th scope="row" className="py-1 pr-3 font-normal">{i.nombre}</th><td className="py-1 pr-3 text-right tabular-nums">{unidades(i.unidades)}</td><td className="py-1 pr-3 text-right tabular-nums">{unidades(i.unidades_sin_valor)}</td><td className="py-1 pr-3 text-right tabular-nums">{i.costo_unitario_aplicado == null ? "Sin valor" : importeARS(i.costo_unitario_aplicado)}</td><td className="py-1 text-right tabular-nums">{importeARS(i.costo_conocido)}</td></tr>)}</tbody>
+      </table>
+    </div>}
+  </Panel>;
+}
+
 function BloqueCostos({ institucion, usuarioId, mes, area, onTab }) {
   const [dimension, setDimension] = useState("area");
   const filtros = parametros(institucion, mes, area);
@@ -203,10 +231,39 @@ function BloqueCostos({ institucion, usuarioId, mes, area, onTab }) {
       {!grupos.length ? <EstadoVacio titulo="Sin atenciones costeables en este mes" detalle="Las atenciones aparecen al completarse en el flujo clínico. Revisá el mes, el área y tus permisos." />
         : <Grafico><BarrasPanorama filas={grupos} medidas={MEDIDAS_COSTOS} etiqueta={`Gráfico de costo conocido por ${NOMBRES_DIMENSION[dimension]}`} onAbrir={(fila) => onTab("costos", dimension === "area" ? fila.area : undefined)} /></Grafico>}
     </Panel>
+    <DetalleFuentes d={d} />
   </section>;
 }
 
-function BloqueGastos({ institucion, usuarioId, mes, area, onGastos, onRepartos, onMensuales }) {
+function FormularioDonacion({ institucion, mes, area, onListo }) {
+  const vacio = { valor_referencia: "", donante: "", descripcion: "" };
+  const [datos, setDatos] = useState(vacio);
+  const [error, setError] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const cambiar = (campo) => (e) => setDatos((previo) => ({ ...previo, [campo]: e.target.value }));
+  const enviar = async (e) => {
+    e.preventDefault();
+    setGuardando(true); setError("");
+    try {
+      await api.post("/reportes-finanzas/donaciones/", { ...datos, institucion: institucion.id, periodo_economico: `${mes}-01`, area: area && area !== "null" ? Number(area) : null });
+      setDatos(vacio); onListo();
+    } catch (fallo) {
+      setError(mensajeError(fallo, "No se pudo registrar la donación. Revisá los datos e intentá de nuevo."));
+    } finally { setGuardando(false); }
+  };
+  return <form onSubmit={enviar} aria-label="Registrar donación" className="mt-3 grid gap-2 sm:grid-cols-4">
+    <label className="flex flex-col gap-1 text-sm">Valor de referencia (ARS)<Input type="number" inputMode="decimal" min="0.01" step="0.01" required value={datos.valor_referencia} onChange={cambiar("valor_referencia")} /></label>
+    <label className="flex flex-col gap-1 text-sm">Donante<Input required maxLength={160} value={datos.donante} onChange={cambiar("donante")} /></label>
+    <label className="flex flex-col gap-1 text-sm">Descripción<Input maxLength={255} value={datos.descripcion} onChange={cambiar("descripcion")} /></label>
+    <div className="flex items-end"><Button type="submit" size="sm" disabled={guardando}>Registrar donación</Button></div>
+    {error && <p role="alert" className="text-sm text-danger sm:col-span-4">{error}</p>}
+    <p className="text-sm text-texto-debil sm:col-span-4">Se registra en el mes {mes}{area && area !== "null" ? " y el área elegida" : " sin área"}. Es un valor de referencia: no se aprueba, no es gasto y no se reparte.</p>
+  </form>;
+}
+
+function BloqueGastos({ institucion, usuarioId, mes, area, permisos, onGastos, onRepartos, onMensuales }) {
+  const clienteConsultas = useQueryClient();
+  const [registrando, setRegistrando] = useState(false);
   const [representacion, setRepresentacion] = useState("listado");
   const [vista, setVista] = useState("gastos");
   const filtros = parametros(institucion, mes, area);
@@ -229,6 +286,13 @@ function BloqueGastos({ institucion, usuarioId, mes, area, onGastos, onRepartos,
         ["Sin distribuir", d.sin_distribuir, () => onRepartos("sin_distribuir"), "Revisar repartos"],
       ].map(([label, valor, accion, enlace]) => <Card key={label} className="min-w-0 p-4"><h3 className="text-sm text-texto-debil">{label}</h3><div className="mt-2 flex flex-wrap items-center justify-between gap-2"><p className="break-all text-lg font-semibold tabular-nums">{importe(valor)}</p><Button size="sm" variant="ghost" aria-label={enlace} title={enlace} onClick={accion}>Ver →</Button></div></Card>)}
     </div>
+    {d.donaciones && <Card className="min-w-0 p-4" data-testid="donaciones-resumen">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm text-texto-debil">Donaciones (valor de referencia)</h3>
+        {permisos?.permite?.("registrar_gastos", area && area !== "null" ? area : null) && <Button size="sm" variant="ghost" aria-expanded={registrando} onClick={() => setRegistrando((v) => !v)}>{registrando ? "Cerrar" : "Registrar donación"}</Button>}</div>
+      <p className="mt-2 break-all text-lg font-semibold tabular-nums">{importeARS(d.donaciones.total)} <span className="text-sm font-normal text-texto-debil">· {d.donaciones.cantidad} {d.donaciones.cantidad === 1 ? "donación" : "donaciones"}</span></p>
+      <p className="text-sm text-texto-debil">No es gasto: no integra Gastos aprobados, Por aprobar, repartos ni costos.</p>
+      {registrando && <FormularioDonacion institucion={institucion} mes={mes} area={area} onListo={() => { setRegistrando(false); clienteConsultas.invalidateQueries({ queryKey: ["finanzas", usuarioId, institucion.id] }); }} />}
+    </Card>}
     <p className="text-sm text-texto-debil">Aprobado = distribuido + disponibilidad + sin distribuir. Disponibilidad es gasto aprobado cuya área no tuvo atenciones en el mes: no es un dato faltante ni un reparto pendiente.</p>
     {(mensuales.data?.count ?? 0) > 0 && <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-texto-debil"><span>{mensuales.data.count} gastos mensuales pendientes de carga.</span><Button size="sm" variant="ghost" onClick={onMensuales}>Revisar gastos mensuales →</Button></div>}
     {d.ajustes_pendientes > 0 && <div role="status" className="flex flex-wrap items-center gap-2 text-sm"><p>{d.ajustes_pendientes} {d.ajustes_pendientes === 1 ? "ajuste por aprobar" : "ajustes por aprobar"}. <span className="text-texto-debil">No modifican los importes aprobados. Revisalos en el historial de cada gasto.</span></p><Button size="sm" variant="ghost" aria-label="Revisar gastos con ajustes" onClick={() => onGastos(null, "aprobado")}>Revisar gastos →</Button></div>}
@@ -264,7 +328,7 @@ export default function ResumenFinanzas({ institucion, permisos, mes, area, onGa
   const usuarioId = permisos.usuarioId;
   const bloques = [
     [permisos.tiene("ver_gastos"), "Los gastos no están incluidos en tu acceso. No se representan como cero.",
-      <BloqueGastos key="gastos" institucion={institucion} usuarioId={usuarioId} mes={mes} area={area} onGastos={onGastos} onRepartos={onRepartos} onMensuales={onMensuales} />],
+      <BloqueGastos key="gastos" institucion={institucion} usuarioId={usuarioId} mes={mes} area={area} permisos={permisos} onGastos={onGastos} onRepartos={onRepartos} onMensuales={onMensuales} />],
     [permisos.tiene("ver_dinero"), "Los pagos y cobros no están incluidos en tu acceso. No se representan como cero.",
       <BloqueDinero key="dinero" institucion={institucion} usuarioId={usuarioId} mes={mes} area={area} onTab={onTab} />],
     [permisos.tiene("ver_costos"), "Los costos por atención no están incluidos en tu acceso. No se representan como cero.",
