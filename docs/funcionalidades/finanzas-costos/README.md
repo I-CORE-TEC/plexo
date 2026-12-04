@@ -425,6 +425,35 @@ controles de gasto esperado del mes aún sin cargar (cantidad y hasta 20 concept
 con el mismo calendario y alcance de gastos; quien no tiene permiso de gastos recibe
 `visible: false` y `cantidad: null`, nunca un cero.
 
+## Internación por intervalos (base temporal)
+
+Mide cuántas horas estuvo internado cada caso en cada área a partir de las
+estadías en cama (`EstadiaCama`), como base temporal para repartos futuros. Es
+**sólo tiempo**: no genera costos, imputaciones ni asignaciones.
+
+- **Cálculo:** `backend/apps/finanzas/internacion.py`, función pura de los intervalos.
+  4 h en un sector + 8 h en otro producen 12 h de base temporal, sin mínimos por sector.
+- **Exposición:** el reporte `GET /api/reportes-costos/` agrega `horas_internacion`
+  (`por_area` con `horas` y `estadias_abiertas`, `total_horas`, `corte`). Usa los mismos
+  permisos de "ver costos" y el mismo alcance por institución y área; no tiene dimensión
+  de paciente ni de caso. Parámetro opcional `desde` (ver abajo).
+
+### Decisiones del corte (resueltas por el equipo, #12)
+
+- **Zona horaria:** `TIME_ZONE` (America/Argentina/Buenos_Aires). Los meses se cortan en la
+  medianoche local del día 1. Precisión de minutos; se informan horas con 2 decimales, sin
+  redondear por sector ni aplicar mínimos.
+- **Estadías abiertas:** cuentan hasta el corte `min(ahora, fin del mes pedido)` y se marcan
+  como abiertas. Cerrar la estadía después no recuenta meses ya informados: cada mes siempre
+  da las mismas horas porque depende sólo de los intervalos.
+- **Sin doble cómputo:** por caso, los intervalos solapados se unen antes de sumar; un instante
+  cubierto por varias estadías se atribuye a la que empezó antes. Un pase A→B suma 4 h a A,
+  8 h a B y 12 h al caso.
+- **Inicio del módulo:** parámetro opcional `desde`; los intervalos anteriores se recortan.
+  No se guarda una fecha institucional de inicio (decisión pendiente del titular).
+- **Fuera de este corte:** convertir horas en costos o asignaciones (bases de reparto, #37).
+- Las camas pertenecen a un área: la base se agrupa por el área de la cama.
+
 ## Pagos y cobros
 
 Separa lo que corresponde pagar o cobrar del dinero efectivamente registrado. **No

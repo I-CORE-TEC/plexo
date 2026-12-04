@@ -144,6 +144,7 @@ function Grafico({ children }) {
 
 const MEDIDAS_DINERO = [["cobros_netos", "Cobros netos"], ["pagos_netos", "Pagos netos"]];
 const NOMBRES_DIMENSION = { area: "área", prestacion: "prestación", flujo: "flujo", profesional: "profesional" };
+const horas = (valor) => `${Number(valor).toLocaleString("es-AR", { maximumFractionDigits: 2 })} h`;
 const MEDIDAS_COSTOS = [["directo_conocido", "Costo directo conocido"], ["compartido_conocido", "Gasto compartido atribuido"]];
 
 function BloqueDinero({ institucion, usuarioId, mes, area, onTab }) {
@@ -190,6 +191,8 @@ function BloqueCostos({ institucion, usuarioId, mes, area, onTab }) {
       <Medida titulo="Costo directo conocido" valor={importeARS(d.directo_conocido)} accion={abrir} enlace="Ver costo directo" />
       <Medida titulo="Gasto compartido atribuido" valor={d.reparto_actualizando ? "Actualizando reparto" : importeARS(d.compartido_conocido)} ayuda="Explica gasto aprobado; no es costo adicional." accion={abrir} enlace="Ver gasto compartido atribuido" />
       <Medida titulo="Atenciones con directos pendientes" valor={`${d.atenciones_incompletas}`} ayuda="Falta configuración o imputación." accion={abrir} enlace="Revisar atenciones con directos pendientes" />
+      {d.horas_internacion && <Medida titulo="Horas de internación" valor={horas(d.horas_internacion.total_horas)}
+        ayuda={`Base temporal, no es un costo.${d.horas_internacion.por_area.length ? ` ${d.horas_internacion.por_area.map((f) => `${f.nombre}: ${horas(f.horas)}`).join(" · ")}.` : ""}${d.horas_internacion.estadias_abiertas ? ` ${d.horas_internacion.estadias_abiertas} ${d.horas_internacion.estadias_abiertas === 1 ? "estadía abierta" : "estadías abiertas"}, contadas hasta hoy.` : ""}`} />}
     </div>
     {d.ajustes_pendientes > 0 && <p role="status" className="text-sm text-texto-debil">{d.ajustes_pendientes} {d.ajustes_pendientes === 1 ? "ajuste de costo por aprobar" : "ajustes de costo por aprobar"}. No modifican el directo conocido; se revisan en la composición de cada atención.</p>}
     {pendientesCarga && <p role="status" className="text-sm text-texto-debil" data-testid="datos-pendientes-costos">{pendientesCarga.visible
