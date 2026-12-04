@@ -15,12 +15,12 @@ class IdentidadTrasladoTests(TestCase):
         self.origen = Institucion.objects.create(nombre="Origen")
         self.destino = Institucion.objects.create(nombre="Destino")
 
-    def test_documento_normalizado_preserva_ceros_y_reusa_destino_sin_pisar_declaracion(self):
-        origen = Ciudadano.objects.create(institucion=self.origen, documento="00.111.222", obra_social="Anterior")
-        destino = Ciudadano.objects.create(institucion=self.destino, documento="00111222", obra_social="Declaración propia")
+    def test_documento_normalizado_preserva_ceros_y_reusa_destino(self):
+        origen = Ciudadano.objects.create(institucion=self.origen, documento="00.111.222", nombre="Origen")
+        destino = Ciudadano.objects.create(institucion=self.destino, documento="00111222", nombre="Destino")
         self.assertEqual(motor._paciente_en(self.destino, origen).pk, destino.pk)
         destino.refresh_from_db()
-        self.assertEqual(destino.obra_social, "Declaración propia")
+        self.assertEqual(destino.nombre, "Destino")
 
     def test_nn_no_fusiona_personas_en_destino(self):
         origen = Ciudadano.objects.create(institucion=self.origen, documento="NN", nombre="Sin identificar")
@@ -75,7 +75,6 @@ class CoberturaTrasladoTests(RedTestCase):
     def test_caso_destino_reconsulta_convenio_y_no_hereda_seleccion_ni_reservas(self):
         self.paciente = self.caso.ciudadano
         self.paciente.documento = "00111222"
-        self.paciente.obra_social = "Declarada antes del traslado"
         self.paciente.save()
         financiador = Financiador.objects.create(nombre="Mutual", tipo="mutual")
         afiliado = Afiliado.objects.create(financiador=financiador, documento="00111222", numero="0007", nombre="Paciente", desde=timezone.localdate())
@@ -85,7 +84,7 @@ class CoberturaTrasladoTests(RedTestCase):
         destino = traslado.ciudadano_destino
         resumen = resumenes_administrativos([destino])[destino.pk]
         self.assertEqual(resumen["estado"], "sin_padron")
-        self.assertEqual(resumen["declaracion_legada"], self.paciente.obra_social)
+        self.assertNotIn("declaracion_legada", resumen)
         self.assertFalse(AfiliacionCaso.objects.filter(caso=traslado.caso_destino).exists())
         self.assertFalse(ReservaCobertura.objects.filter(caso=traslado.caso_destino).exists())
         Convenio.objects.create(financiador=financiador, institucion=self.centro, estado="activo", creado_por=self.med)

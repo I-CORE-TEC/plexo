@@ -35,7 +35,7 @@ Mantener el registro longitudinal del ciudadano dentro de la institucion. La pan
 - La cadena no depende de la hora: cada firma se encadena con la cabeza real (la entrada sellada sin sucesora) y `verificar_historia` la recorre por sus eslabones. Un reloj del servidor que retrocede o dos firmas con la misma `firmada_at` no rompen la cadena ni la firma siguiente (#70, #172; tests en `backend/apps/registros/test_sellado_reloj_70.py`).
 - Estudios y recetas pueden originarse desde el caso.
 - La lectura clinica debe auditarse cuando aplica.
-- La afiliacion verificada de un financiador no reemplaza la obra social declarada como texto: conviven y se muestran separadas.
+- La cobertura del paciente sale solo de la afiliacion verificada en el padron del financiador. El texto libre de obra social se elimino (#13, tramo 4b): el alta y la edicion del padron ya no lo piden ni lo guardan.
 
 ## Pantallas y rutas
 

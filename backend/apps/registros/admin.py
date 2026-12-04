@@ -121,8 +121,8 @@ class EstudioInline(AlcanceInstitucionalInline, admin.TabularInline):
 @admin.register(Ciudadano)
 class CiudadanoAdmin(LecturaAuditadaAdmin, ConservaEntradasFirmadasAdmin):
     ciudadano_path = "self"
-    list_display = ("nombre", "apellido", "documento", "obra_social", "institucion")
-    list_filter = ("institucion", "obra_social")
+    list_display = ("nombre", "apellido", "documento", "institucion")
+    list_filter = ("institucion",)
     search_fields = ("nombre", "apellido", "documento", "codigo")
 
 

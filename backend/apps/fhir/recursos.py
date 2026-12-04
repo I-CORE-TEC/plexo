@@ -9,9 +9,8 @@ hablarlo convierte semanas de integración en configurar una URL.
 
 **Qué NO hace esto, dicho antes de que alguien lo suponga.**
 
-  · No inventa códigos. Donde Salud guarda texto libre —«obra social: OSDE»,
-    «condiciones: hipertensión»— se emite texto libre. Poner eso bajo un
-    `system` de SNOMED o de la nomenclatura nacional daría un dato que parece
+  · No inventa códigos. Donde Salud guarda texto libre —«condiciones:
+    hipertensión»— se emite texto libre. Poner eso bajo un `system` de SNOMED o de la nomenclatura nacional daría un dato que parece
     codificado y no lo está, y del otro lado alguien lo va a procesar como si
     lo estuviera. Un campo vacío se nota; uno mal codificado, no.
 
@@ -91,14 +90,6 @@ def patient(c) -> dict:
     domicilio = domicilio_completo(c)
     if domicilio:
         recurso["address"] = [{"use": "home", "text": domicilio}]
-
-    # Compatibilidad del dato declarado. Coverage se ofrece por separado sólo
-    # con afiliación estructurada vigente; este texto nunca la acredita.
-    if c.obra_social:
-        recurso["extension"] = [{
-            "url": f"{SISTEMA_LOCAL}:obra-social",
-            "valueString": c.obra_social,
-        }]
 
     # `gender` no se emite: Salud no lo guarda. Mandar "unknown" sería afirmar
     # que se preguntó y no se sabe, cuando en realidad nunca se preguntó.

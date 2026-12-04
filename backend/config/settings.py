@@ -453,7 +453,7 @@ CACHES = {
 # --- Correo ----------------------------------------------------------------- #
 # Lo usa el portal del paciente (verificación y recupero). El proveedor se
 # configura por SMTP, que sirve para cualquiera sin sumar dependencias.
-# Provisorio: el proveedor de producción se elige y configura en el #123. Fuera de
+# El proveedor elegido en el #123 es Postmark (ver abajo). Fuera de
 # producción el correo sale por la consola del backend.
 #
 # La consola se elige sólo con DEBUG y fuera de producción, no por ENTORNO solo:
@@ -475,6 +475,14 @@ EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
 EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
 EMAIL_TIMEOUT = int(env("EMAIL_TIMEOUT", "10"))
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL") or f"{NOMBRE_SISTEMA} <no-responder@localhost>"
+# Proveedor Postmark (#123), por su SMTP: con EMAIL_PROVEEDOR=postmark y
+# POSTMARK_SERVER_TOKEN pisa host, puerto, TLS y credenciales de arriba. Sin
+# EMAIL_PROVEEDOR no cambia nada. Ver docs/DESPLIEGUE.md. DEFAULT_FROM_EMAIL debe
+# ser un remitente del subdominio verificado en Postmark.
+POSTMARK_MESSAGE_STREAM = "outbound"
+from config.correo import derivar_postmark as _derivar_postmark  # noqa: E402
+
+globals().update(_derivar_postmark(os.environ, ENTORNO, DEBUG) or {})
 # Los correos del portal salen después de responder, en un hilo aparte: si
 # salieran dentro del pedido, la demora del SMTP diría qué emails tienen cuenta
 # (sólo a esas se les manda). Las pruebas lo apagan para leer el buzón.

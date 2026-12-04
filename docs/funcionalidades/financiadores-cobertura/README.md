@@ -208,11 +208,20 @@ Si no hay ninguna, la prestación no está cubierta por esa cobertura.
   historial de afiliación y en la línea de tiempo del caso (#14; hasta el
   02/12/2026 se guardaba «vigente» en su lugar, y esos registros previos no se
   pueden reconstruir).
-- El texto libre `obra_social` del padrón es legado de sólo lectura: se muestra
-  como «Declarada: …» mientras no haya afiliación verificada, y el comando
-  `diagnosticar_coberturas_legacy` sólo lo clasifica (por ejemplo
-  `candidato_unico` o `sin_padron_verificado`) sin crear afiliados, vínculos ni
-  afiliaciones de caso.
+- El texto libre `obra_social` del padrón **se eliminó** (#13, tramo 4b, decisión
+  del dueño: «Borrarlos directamente, ya que no hay datos reales aun cargados»).
+  La migración `registros.0014_eliminar_obra_social_texto_libre` borra la columna
+  y sus datos, sin conversión ni histórico. Se quitaron también la clave
+  `declaracion_legada` de `cobertura_administrativa`, la columna «Cobertura
+  declarada (sin verificar)» del CSV del padrón, la extensión FHIR
+  `obra-social` del Patient, la copia al crear el paciente en el destino de un
+  traslado, el filtro del Admin y el comando `diagnosticar_coberturas_legacy`
+  (con `financiadores/legado.py`). La cobertura de una persona sale sólo del
+  padrón del financiador y se elige en cada caso (declaración de caso
+  pendiente incluida: `AfiliacionCaso.declaracion` no cambia). En un hospital
+  sin cobertura estructurada habilitada ya no hay campo para escribir una obra
+  social. La migración no se puede deshacer con datos: revertirla vuelve a
+  crear la columna vacía.
 - Finalizar una afiliación impide elegirla para casos nuevos y conserva la
   identidad, los casos anteriores y los consumos del período. Reactivarla conserva
   el acumulado previo; incluir a la persona en una importación **no la reactiva**.

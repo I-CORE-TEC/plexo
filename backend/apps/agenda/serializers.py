@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from apps.accounts.models import Membresia
-from apps.common import ROL_CAPACIDADES
+from apps.common import instituciones_sin_identificar  # noqa: F401 (reexportado)
 
 from .models import Agenda, Bloqueo, Disponibilidad, Turno
 
@@ -162,24 +162,6 @@ class AgendaSerializer(serializers.ModelSerializer):
         if modalidad == Agenda.Modalidad.PRESENCIAL:
             attrs["enlace_virtual"] = ""
         return attrs
-
-
-def instituciones_sin_identificar(user):
-    """Instituciones donde el usuario lee turnos SIN datos del paciente (#172).
-
-    Decisión del dueño: el rol `reportes` ve los turnos de su institución sólo
-    sin identificar al paciente. Se mira institución por institución y con todos
-    los roles que el usuario tiene en cada una: quien además es médico ahí, o es
-    reportes en A y médico en B, ve completo donde tiene el otro rol. Ningún otro
-    rol cambia.
-    """
-    if not getattr(user, "is_authenticated", False) or user.is_superuser:
-        return frozenset()
-    por_inst = {}
-    for inst_id, rol in user.membresias.filter(activo=True, institucion__isnull=False).values_list(
-            "institucion_id", "rol"):
-        por_inst.setdefault(inst_id, set()).update(ROL_CAPACIDADES.get(rol, set()))
-    return frozenset(inst for inst, caps in por_inst.items() if caps and caps <= {"reportes"})
 
 
 # Lo que identifica al paciente en un turno, con el valor que lo reemplaza para
