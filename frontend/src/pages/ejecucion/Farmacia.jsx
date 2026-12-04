@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { api, errorDeRespuesta, tokens } from "@/api/client";
+import { api, errorDeRespuesta, mensajeError, tokens } from "@/api/client";
 import { query, useAccion, useLista } from "@/api/queries";
 import { useInstitucion } from "@/auth/InstitutionContext";
 import { Icon } from "@/components/icons";
@@ -1070,6 +1070,11 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
   const [numero, setNumero] = useState("");
   const [vence, setVence] = useState("");
   const [motivo, setMotivo] = useState("");
+  // Costo unitario opcional (#9). Vacío = ingreso sin precio (no mueve el
+  // promedio ponderado). Exactamente 0 exige un motivo.
+  const [costo, setCosto] = useState("");
+  const [motivoCero, setMotivoCero] = useState("");
+  const [errorCosto, setErrorCosto] = useState("");
 
   const insumos = useLista(
     "insumos",
@@ -1081,6 +1086,15 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
     { insumo: insumo?.id, pageSize: 50 },
     { enabled: insumo != null },
   );
+
+  const costoTexto = costo.trim().replace(",", ".");
+  const costoNumero = costoTexto === "" ? null : Number(costoTexto);
+  const costoEsCero = costoNumero !== null && Number.isFinite(costoNumero) && costoNumero === 0;
+  const costoInvalido = costoTexto !== "" && (
+    !/^\d+(\.\d{1,4})?$/.test(costoTexto) || !Number.isFinite(costoNumero));
+  const errorLocalCosto = costoInvalido
+    ? "Ingresá un número mayor o igual a 0, con hasta 4 decimales."
+    : (costoEsCero && !motivoCero.trim() ? "Un costo de $0 requiere un motivo." : "");
 
   const registrar = useAccion(
     async () => {
@@ -1094,17 +1108,26 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
       return api.post("/movimientos-stock/ingreso/", {
         deposito: Number(deposito), insumo: insumo.id, cantidad: Number(cantidad),
         lote: loteId || undefined, motivo,
+        // Se manda el texto tal cual (sin pasar por Number) para no perder decimales.
+        ...(costoTexto !== "" ? { costo_unitario: costoTexto } : {}),
+        ...(costoEsCero ? { motivo_costo_cero: motivoCero.trim() } : {}),
       });
     },
     {
       onSuccess: () => { toast.ok("Ingreso registrado."); onListo(); },
-      onError: (e) => toast.deError(e, "No se pudo registrar el ingreso."),
+      onError: (e) => {
+        const texto = mensajeError(e, "No se pudo registrar el ingreso.");
+        // Un rechazo por el costo se muestra junto al campo; el resto, como aviso.
+        if (/costo/i.test(texto)) setErrorCosto(texto);
+        else toast.deError(e, "No se pudo registrar el ingreso.");
+      },
     },
   );
 
   const faltaLote = insumo?.requiere_lote
     && (!lote || (lote === "nuevo" && !numero.trim()));
-  const listo = deposito && insumo && Number(cantidad) > 0 && !faltaLote;
+  const listo = deposito && insumo && Number(cantidad) > 0 && !faltaLote
+    && !costoInvalido && !(costoEsCero && !motivoCero.trim());
 
   return (
     <Modal
@@ -1218,6 +1241,22 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
           <Input type="number" min="1" value={cantidad}
                  onChange={(e) => setCantidad(e.target.value)} />
         </Field>
+        <Field
+          label="Costo unitario (ARS, opcional)"
+          hint="Lo que costó cada unidad. Actualiza el precio promedio ponderado del insumo; sin costo, el ingreso queda sin valor."
+          error={(errorCosto && !errorCosto.includes("$0") ? errorCosto : "") || (costoInvalido ? errorLocalCosto : "")}
+        >
+          <Input type="text" inputMode="decimal" value={costo}
+                 onChange={(e) => { setCosto(e.target.value); setErrorCosto(""); }}
+                 placeholder="Ej.: 17,5" />
+        </Field>
+        {costoEsCero && (
+          <Field label="Motivo del costo cero" hint="Por ejemplo: insumo donado o provisto por un programa."
+                 error={errorCosto.includes("$0") ? errorCosto : ""}>
+            <Input value={motivoCero} required
+                   onChange={(e) => { setMotivoCero(e.target.value); setErrorCosto(""); }} />
+          </Field>
+        )}
         <Field label="Motivo">
           <Input value={motivo} onChange={(e) => setMotivo(e.target.value)}
                  placeholder="Compra, donación, remito…" />
