@@ -61,6 +61,7 @@ CAMPOS_AUTORIA = {
     "finanzas.HechoAtencionCosteable": ("autor",),
     "finanzas.IndicacionCargaGasto": ("registrado_por",),
     "finanzas.MovimientoDinero": ("autor", "aprobado_por", "rechazado_por"),
+    "finanzas.MovimientoSaldo": ("autor",),
     "finanzas.ObligacionFinanciera": ("creado_por",),
     "finanzas.PendienteCobro": ("resuelto_por",),
     "finanzas.PoliticaCobro": ("registrado_por",),
