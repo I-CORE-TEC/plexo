@@ -59,7 +59,7 @@ async function preparar(page, opciones = {}) {
   return { estado, escrituras, lecturas };
 }
 
-test("Admisión ve afiliaciones actuales múltiples y legado separado sin acceder a historia clínica", async ({ page }, testInfo) => {
+test("Admisión ve afiliaciones actuales múltiples sin acceder a historia clínica", async ({ page }, testInfo) => {
   const segunda = { ...afiliacion, id: 11, financiador_id: 6, financiador_nombre: "Obra Social Vigente", plan_nombre: "Plan Integral", numero: "000090" };
   const { lecturas, escrituras } = await preparar(page, { pacientes: [paciente({ cobertura_administrativa: cobertura([afiliacion, segunda]) })] });
   await page.goto("/pacientes/7");
@@ -69,7 +69,7 @@ test("Admisión ve afiliaciones actuales múltiples y legado separado sin accede
   await expect(resumen.getByText("Obra Social Vigente · Plan Integral", { exact: true })).toBeVisible();
   await expect(resumen.getByText("000071", { exact: true })).toBeVisible();
   await expect(resumen.getByText(/Vigente desde 01\/09\/2026/)).toHaveCount(2);
-  await expect(resumen.getByText("Cobertura declarada (dato anterior, sin verificar)")).toBeVisible();
+  await expect(resumen.getByText("Cobertura declarada (dato anterior, sin verificar)")).toHaveCount(0);
   await expect(resumen.getByText(/La afiliación de cada caso se elige al ingresar; no autoriza cargos/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Abrir historia" })).toHaveCount(0);
   expect(lecturas.some((p) => /historias-clinicas|\/cobertura\//.test(p))).toBe(false);

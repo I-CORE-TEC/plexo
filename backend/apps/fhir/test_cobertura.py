@@ -47,7 +47,7 @@ class CoverageTests(CoberturaSetup, TestCase):
         self.assertEqual(self.datos()["total"], 0)
         self.assertEqual(self.client.get(f"/fhir/Coverage/{self.paciente.pk}-{self.afiliado.pk}").status_code, 404)
         paciente = self.datos(f"/fhir/Patient/{self.paciente.pk}")
-        self.assertEqual(paciente["extension"][0]["valueString"], "Nombre sin verificar")
+        self.assertNotIn("extension", paciente)
 
     def test_convenio_cerrado_plan_inactivo_y_hospital_no_habilitado_no_exportan(self):
         self.convenio.cerrado_en, self.convenio.estado = timezone.now(), "finalizado"

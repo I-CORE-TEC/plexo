@@ -47,10 +47,17 @@ class ObraSocialEliminadaTests(CoberturaSetup, TestCase):
         self.assertNotIn("obra_social", edicion.data)
 
     def test_el_csv_del_padron_no_tiene_la_columna(self):
-        respuesta = self.client.get("/api/ciudadanos/", {"formato": "csv", "institucion": self.institucion.pk})
-        self.assertEqual(respuesta.status_code, 200)
-        encabezado = b"".join(respuesta.streaming_content).decode("utf-8").splitlines()[0]
-        self.assertNotIn("Cobertura declarada", encabezado)
+        from apps.registros.views import CiudadanoViewSet
+
+        for columnas in (CiudadanoViewSet.columnas_csv, CiudadanoViewSet.columnas_csv_padron):
+            self.assertNotIn("obra_social", {clave for clave, _ in columnas})
+            self.assertNotIn("Cobertura declarada (sin verificar)", {titulo for _, titulo in columnas})
+        respuesta = self.client.post("/api/ciudadanos/exportar/", {
+            "institucion": self.institucion.pk, "motivo": "Revisión del padrón de pacientes",
+        }, format="json")
+        self.assertEqual(respuesta.status_code, 200, getattr(respuesta, "data", ""))
+        contenido = b"".join(respuesta.streaming_content) if respuesta.streaming else respuesta.content
+        self.assertNotIn("Cobertura declarada", contenido.decode("utf-8").splitlines()[0])
 
     def test_fhir_no_emite_la_extension_de_obra_social(self):
         recurso = patient_fhir(self.paciente)
