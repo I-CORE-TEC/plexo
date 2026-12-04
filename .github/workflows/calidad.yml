@@ -46,6 +46,9 @@ jobs:
       - name: Contrato geográfico (#136)
         run: node --test src/lib/issue136_geografia.test.mjs src/lib/estadoProcesos.test.mjs
 
+      - name: Claves de operación de farmacia (#172)
+        run: node --test src/lib/claveOperacion.test.mjs src/lib/clavesFarmacia.test.mjs
+
       - name: Auditor de clases
         # Tailwind escanea el código como texto: una clase mal escrita no rompe el
         # build, simplemente no pinta. Sin esto se descubre mirando la pantalla.

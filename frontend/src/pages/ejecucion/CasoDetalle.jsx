@@ -12,6 +12,7 @@ import { EstadoError, Skeleton } from "@/components/ui/estados";
 import { useToast } from "@/components/ui/toast";
 import { antiguedad, casoId, fechaHora } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { claveDeOperacion } from "@/lib/claveOperacion";
 import { estadoCaso, nombreNodo } from "@/lib/dominio";
 import { CancelarModal, ReasignarModal } from "../Supervision";
 import CoberturaCaso, { AvisoCoberturaPendiente, EstadoCoberturaCaso } from "../financiadores/CoberturaCaso";
@@ -1106,13 +1107,20 @@ function Insumos({ caso, ocupado, toast }) {
     return [...m.values()].filter((o) => o.total > 0);
   }, [stock.data]);
 
+  // Clave de operación (#172): se reusa al reintentar el mismo consumo. El
+  // componente sigue montado tras el éxito, por eso se limpia en onSuccess: si
+  // no, registrar el mismo insumo y cantidad otra vez se tomaría por repetición.
+  const claves = useRef(new Map());
   const registrar = useAccion(
-    ({ insumo, cantidad }) => api.post("/movimientos-stock/consumo/", {
-      deposito: deposito.id, insumo, cantidad, caso: caso.id,
-    }),
+    ({ insumo, cantidad }) => {
+      const ruta = "/movimientos-stock/consumo/";
+      const datos = { deposito: deposito.id, insumo, cantidad, caso: caso.id };
+      return api.post(ruta, { ...datos, clave: claveDeOperacion(claves.current, ruta, datos) });
+    },
     {
       invalida: [],
       onSuccess: (_, { nombre }) => {
+        claves.current.clear();
         toast.ok(`${nombre} registrado`);
         setCantidades({});
         usados.refetch();

@@ -10,6 +10,7 @@ import { EstadoError, EstadoVacio, Skeleton } from "@/components/ui/estados";
 import { useToast } from "@/components/ui/toast";
 import { fechaHora } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { claveDeOperacion } from "@/lib/claveOperacion";
 
 const UNIDADES_INVARIABLES = new Set(["ml", "mg", "g", "kg", "l", "u."]);
 function cantidadConUnidad(cantidad, unidad = "unidad") {
@@ -868,23 +869,29 @@ function MovimientoModal({ grupo, depositos, onClose, onListo, toast }) {
   const elegido = conLote.find((l) => String(l.lote) === lote);
   const tope = modo === "baja" && conLote.length ? (elegido?.cantidad ?? 0) : grupo.usable;
 
+  // Clave de operación (#172): se reusa al reintentar el mismo movimiento.
+  const claves = useRef(new Map());
   const registrar = useAccion(
     () => {
       if (modo === "transferencia") {
-        return api.post("/movimientos-stock/transferencia/", {
+        const ruta = "/movimientos-stock/transferencia/";
+        const datos = {
           origen: grupo.deposito, destino: Number(destino), insumo: grupo.insumo,
           cantidad: Number(cantidad), motivo,
-        });
+        };
+        return api.post(ruta, { ...datos, clave: claveDeOperacion(claves.current, ruta, datos) });
       }
       // La baja va con lote: es de una partida concreta —normalmente la
       // vencida— y elegirla es justamente lo que se quiere registrar.
-      return api.post("/movimientos-stock/baja/", {
+      const ruta = "/movimientos-stock/baja/";
+      const datos = {
         deposito: grupo.deposito, insumo: grupo.insumo, cantidad: Number(cantidad),
         lote: elegido ? Number(lote) : undefined, motivo,
-      });
+      };
+      return api.post(ruta, { ...datos, clave: claveDeOperacion(claves.current, ruta, datos) });
     },
     {
-      onSuccess: () => { toast.ok("Movimiento registrado."); onListo(); },
+      onSuccess: () => { claves.current.clear(); toast.ok("Movimiento registrado."); onListo(); },
       onError: (e) => toast.deError(e, "No se pudo registrar el movimiento."),
     },
   );
@@ -985,19 +992,26 @@ function RecuentoModal({ grupo, onClose, onListo, toast }) {
   );
   const [motivo, setMotivo] = useState("");
 
+  // Clave de operación (#172): una por fila ajustada. Si el recuento falla a
+  // mitad, al reintentar las filas ya aplicadas reusan su clave y el servidor
+  // las responde como repetición, sin ajustar dos veces.
+  const claves = useRef(new Map());
   const guardar = useAccion(
     async () => {
       const cambios = filas.filter((f) => Number(contados[f.id]) !== f.cantidad);
       for (const f of cambios) {
-        await api.post("/movimientos-stock/ajuste/", {
+        const ruta = "/movimientos-stock/ajuste/";
+        const datos = {
           deposito: grupo.deposito, insumo: grupo.insumo, lote: f.lote || undefined,
           contado: Number(contados[f.id]), motivo,
-        });
+        };
+        await api.post(ruta, { ...datos, clave: claveDeOperacion(claves.current, ruta, datos) });
       }
       return cambios.length;
     },
     {
       onSuccess: (n) => {
+        claves.current.clear();
         toast.ok(n ? "Recuento registrado." : "El recuento coincide con el sistema: no hubo ajuste.");
         onListo();
       },
@@ -1078,7 +1092,7 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
   // El servidor exige una clave de operación (#172, AUD-053): la misma clave
   // con el mismo contenido no vuelve a mover stock. Se reusa sólo si se
   // reintenta exactamente el mismo ingreso; si cambió algo, va una clave nueva.
-  const operacion = useRef({ datos: null, clave: null });
+  const claves = useRef(new Map());
 
   const insumos = useLista(
     "insumos",
@@ -1116,12 +1130,11 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
         ...(costoTexto !== "" ? { costo_unitario: costoTexto } : {}),
         ...(costoEsCero ? { motivo_costo_cero: motivoCero.trim() } : {}),
       };
-      const firma = JSON.stringify(datos);
-      if (operacion.current.datos !== firma) operacion.current = { datos: firma, clave: crypto.randomUUID() };
-      return api.post("/movimientos-stock/ingreso/", { ...datos, clave: operacion.current.clave });
+      const ruta = "/movimientos-stock/ingreso/";
+      return api.post(ruta, { ...datos, clave: claveDeOperacion(claves.current, ruta, datos) });
     },
     {
-      onSuccess: () => { toast.ok("Ingreso registrado."); onListo(); },
+      onSuccess: () => { claves.current.clear(); toast.ok("Ingreso registrado."); onListo(); },
       onError: (e) => {
         const texto = mensajeError(e, "No se pudo registrar el ingreso.");
         // Un rechazo por el costo se muestra junto al campo; el resto, como aviso.
