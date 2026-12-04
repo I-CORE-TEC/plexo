@@ -10,6 +10,7 @@
     "auditar": "node scripts/auditar-clases.mjs",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
+    "e2e:guardia": "playwright test -c playwright.guardia.config.js",
     "escalas": "node scripts/generar-escalas.mjs"
   },
   "dependencies": {
