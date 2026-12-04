@@ -88,6 +88,9 @@ services:
       # Misma imagen que backend: sin esto, `exec <servicio> manage.py seed_*`
       # corría con el valor por defecto (`desarrollo`) y podía vaciar la base.
       ENTORNO: ${ENTORNO:-produccion}
+      # Igual que `backend`: sin esto Django asume DEBUG=true y, con
+      # ENTORNO=produccion, el chequeo de arranque corta el proceso (tramo 4b).
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       # No siembra: de eso se ocupa `backend`.
       SEED_DEMO: "0"
@@ -111,6 +114,7 @@ services:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-change-me}
       NOMBRE_SISTEMA: ${NOMBRE_SISTEMA:-PLEXO}
       ENTORNO: ${ENTORNO:-produccion}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       SEED_DEMO: "0"
       EJECUTAR_MIGRACIONES: "0"
@@ -149,6 +153,7 @@ services:
       # Misma imagen que backend: sin esto, `exec <servicio> manage.py seed_*`
       # corría con el valor por defecto (`desarrollo`) y podía vaciar la base.
       ENTORNO: ${ENTORNO:-produccion}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       SEED_DEMO: "0"
       SEED_GUARDIA: "0"
@@ -176,6 +181,7 @@ services:
       DATABASE_SSL: "false"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-change-me}
       ENTORNO: ${ENTORNO:-produccion}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       SEED_DEMO: "0"
       SEED_GUARDIA: "0"
@@ -212,6 +218,7 @@ services:
       # Misma imagen que backend: sin esto, `exec <servicio> manage.py seed_*`
       # corría con el valor por defecto (`desarrollo`) y podía vaciar la base.
       ENTORNO: ${ENTORNO:-produccion}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       SEED_DEMO: "0"
       SEED_GUARDIA: "0"
@@ -243,6 +250,7 @@ services:
       # Misma imagen que backend: sin esto, `exec <servicio> manage.py seed_*`
       # corría con el valor por defecto (`desarrollo`) y podía vaciar la base.
       ENTORNO: ${ENTORNO:-produccion}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       SEED_DEMO: "0"
       EJECUTAR_MIGRACIONES: "0"
@@ -262,6 +270,7 @@ services:
       DATABASE_SSL: "false"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-django-insecure-dev-key-change-me}
       ENTORNO: ${ENTORNO:-produccion}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       SEED_DEMO: "0"
       EJECUTAR_MIGRACIONES: "0"

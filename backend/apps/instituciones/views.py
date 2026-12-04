@@ -13,7 +13,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.casos import motor
-from apps.common import BaseModelViewSet, CapacidadPermission, _coerce, tiene_capacidad
+from apps.common import (
+    BaseModelViewSet, CapacidadPermission, _coerce, instituciones_sin_identificar, tiene_capacidad,
+)
 
 from apps.agenda.models import Turno
 
@@ -401,12 +403,18 @@ class InstitucionViewSet(BaseModelViewSet):
         }
 
         # Top de demoras: quién está esperando más en cola AHORA (en vivo, no por rango).
+        # Con sólo `reportes` en la institución la demora se cuenta sin decir de
+        # quién es (AUD-039 P1, tramo 4b), como los turnos (#294).
+        identifica = inst.id not in instituciones_sin_identificar(request.user)
+
         def _paciente(c):
+            if not identifica:
+                return None
             return f"{c.ciudadano.nombre} {c.ciudadano.apellido}".strip() if c.ciudadano_id else None
 
         top_demoras = [
             {
-                "caso_id": it.caso_id,
+                "caso_id": it.caso_id if identifica else None,
                 "paciente": _paciente(it.caso),
                 "area": it.caso.area_actual.nombre if it.caso.area_actual_id else None,
                 "nodo": it.nodo.titulo if it.nodo_id else None,
@@ -427,6 +435,7 @@ class InstitucionViewSet(BaseModelViewSet):
             "por_estado": por_estado,
             "serie_ingresos": serie_ingresos,
             "top_demoras": top_demoras,
+            "identifica_paciente": identifica,
         })
 
     @action(detail=True, methods=["post"], url_path="reset-escuela")
@@ -666,12 +675,18 @@ class AreaViewSet(BaseModelViewSet):
             for e in en_rango.exclude(estado=Caso.Estado.CANCELADO).values("estado").annotate(n=Count("id"))
         }
 
+        # Sin paciente ni caso para quien sólo tiene `reportes` en la institución
+        # (AUD-039 P1, tramo 4b), igual que el tablero de la institución.
+        identifica = area.institucion_id not in instituciones_sin_identificar(request.user)
+
         def _paciente(c):
+            if not identifica:
+                return None
             return f"{c.ciudadano.nombre} {c.ciudadano.apellido}".strip() if c.ciudadano_id else None
 
         top_demoras = [
             {
-                "caso_id": it.caso_id, "paciente": _paciente(it.caso),
+                "caso_id": it.caso_id if identifica else None, "paciente": _paciente(it.caso),
                 "nodo": it.nodo.titulo if it.nodo_id else None, "urgente": it.urgente,
                 "espera_min": round((now - it.ingreso).total_seconds() / 60, 1),
             }
@@ -689,7 +704,7 @@ class AreaViewSet(BaseModelViewSet):
         )
         casos_activos = [
             {
-                "id": c.id,
+                "id": c.id if identifica else None,
                 "paciente": _paciente(c),
                 "estado": c.estado,
                 "prioridad": c.prioridad,
@@ -755,6 +770,7 @@ class AreaViewSet(BaseModelViewSet):
             "serie_ingresos": serie_ingresos,
             "top_demoras": top_demoras,
             "casos": casos_activos,
+            "identifica_paciente": identifica,
             "flujos": flujos,
         })
 

@@ -28,6 +28,9 @@ No quedó ninguna fuga entre instituciones: cada celda asierta el comportamiento
 seguro y pasa. Donde el
 comportamiento depende de una política de roles que decide el dueño, la prueba
 documenta el comportamiento ACTUAL y lo dice con «Decisión del dueño pendiente».
+Las decisiones del tramo 4b (P1 traslados y estadías sin paciente para
+`reportes`, P2 padrón de personas solo para administradores, P3 legajo
+compartido, P4 `/api/estado/`) ya están aplicadas y se asiertan como tales.
 
 No se asierta nada sobre si el rol `reportes` ve turnos de pacientes: es otro
 cambio, en curso.
@@ -120,16 +123,15 @@ class EstadiasCamaTests(_Mundos):
             ("admin_b", self.admin_b, 200, {b}),
             ("admin_c", self.admin_c, 200, {self.est_c.pk}),
             ("admin A + médico B", self.cruz_a_med_b, 200, {a, b}),
-            # Decisión del dueño pendiente: `EstadiaCamaViewSet` declara
-            # `capacidad_requerida = "internacion"` pero no `protege_lectura`, así
-            # que la lectura no pide ninguna capacidad: cualquier miembro lista las
-            # estadías (caso, cama, motivo de egreso) de TODAS sus instituciones.
-            # Un reportes solo en A las lee, y quien es admin en B + reportes en A
-            # (o admin en A + configurador en B) lee las dos. Documenta el
-            # comportamiento ACTUAL; el límite entre instituciones se cumple.
+            # Decisión del dueño (tramo 4b, P1): "Ocultar datos del paciente a
+            # reportes, como en turnos". La lectura sigue abierta a cualquier
+            # miembro de la institución, pero donde el rol es sólo `reportes` la
+            # estadía sale sin caso (`identifica_paciente: false`; ver
+            # test_reportes_sin_paciente_tramo4b). El límite entre instituciones
+            # se cumple.
             ("admin B + reportes A (actual: ve A y B)", self.cruz_b_rep_a, 200, {a, b}),
             ("admin A + configurador B (actual: ve A y B)", self.cruz_a_conf_b, 200, {a, b}),
-            ("reportes solo A (actual: ve A)", self.reportes_a, 200, {a}),
+            ("reportes solo A (ve A sin paciente)", self.reportes_a, 200, {a}),
             ("sin membresía", self.sin_membresia, 200, set()),
             ("sin sesión", None, 401, None),
         ]
@@ -149,12 +151,11 @@ class EstadiasCamaTests(_Mundos):
             ("reportes A abre la de B", self.reportes_a, self.est_b, (404,)),
             ("sin membresía abre la de A", self.sin_membresia, self.est_a, (404,)),
             ("sin sesión abre la de A", None, self.est_a, (401,)),
-            # Decisión del dueño pendiente (ver e1): la lectura de una institución
-            # propia no pide capacidad, así que el detalle abre aunque el rol no
-            # tenga `internacion` en esa institución.
+            # Decisión del dueño (tramo 4b, P1, ver e1): el detalle de una
+            # institución propia abre, sin identificar al paciente para `reportes`.
             ("admin B + reportes A abre la de A (actual: 200)", self.cruz_b_rep_a, self.est_a, (200,)),
             ("admin A + configurador B abre la de B (actual: 200)", self.cruz_a_conf_b, self.est_b, (200,)),
-            ("reportes A abre la de A (actual: 200)", self.reportes_a, self.est_a, (200,)),
+            ("reportes A abre la de A (200 sin caso)", self.reportes_a, self.est_a, (200,)),
         ]
         for nombre, actor, estadia, estados in celdas:
             with self.subTest(celda=nombre):
@@ -238,15 +239,14 @@ class TrasladosCruzadosTests(_Mundos):
             ("admin_c", self.admin_c, 200, {bc}),
             ("admin B + reportes A (opera en B: ve los dos)", self.cruz_b_rep_a, 200, {ab, bc}),
             ("admin A + médico B (opera en las dos)", self.cruz_a_med_b, 200, {ab, bc}),
-            # Decisión del dueño pendiente: `TrasladoViewSet` no protege la lectura
-            # (`protege_lectura`), y `visibles_para` toma la unión de membresías.
-            # Cualquier miembro, sea cual sea su rol, lista los traslados donde una
-            # de sus instituciones es origen o destino: un reportes solo en A lee
-            # A -> B, y el configurador de B (sin `traslados_red` en B) también
-            # B -> C. Documenta el comportamiento ACTUAL; los traslados de pares de
-            # instituciones ajenos no aparecen. Ver el 200 de t2 con paciente y DNI.
+            # Decisión del dueño (tramo 4b, P1): "Ocultar datos del paciente a
+            # reportes, como en turnos". Cualquier miembro lista los traslados
+            # donde una de sus instituciones es origen o destino; un reportes solo
+            # en A ve A -> B sin paciente, documento, casos ni resumen
+            # (test_reportes_sin_paciente_tramo4b). Los traslados de pares de
+            # instituciones ajenos no aparecen.
             ("admin A + configurador B (actual: ve los dos)", self.cruz_a_conf_b, 200, {ab, bc}),
-            ("reportes solo A (actual: ve A -> B)", self.reportes_a, 200, {ab}),
+            ("reportes solo A (ve A -> B sin paciente)", self.reportes_a, 200, {ab}),
             ("sin membresía", self.sin_membresia, 200, set()),
             ("sin sesión", None, 401, None),
         ]
@@ -264,9 +264,9 @@ class TrasladosCruzadosTests(_Mundos):
             ("reportes A abre B -> C", self.reportes_a, self.t_bc, (404,)),
             ("sin membresía abre A -> B", self.sin_membresia, self.t_ab, (404,)),
             ("sin sesión abre A -> B", None, self.t_ab, (401,)),
-            # Decisión del dueño pendiente (ver t1): el detalle trae paciente,
-            # documento y resumen clínico y abre para cualquier miembro de un lado.
-            ("reportes A abre A -> B (actual: 200)", self.reportes_a, self.t_ab, (200,)),
+            # Decisión del dueño (tramo 4b, P1, ver t1): el detalle abre para
+            # cualquier miembro de un lado; para `reportes`, sin identificar.
+            ("reportes A abre A -> B (200 sin paciente)", self.reportes_a, self.t_ab, (200,)),
             ("admin A + configurador B abre B -> C (actual: 200)", self.cruz_a_conf_b, self.t_bc, (200,)),
         ]
         for nombre, actor, traslado, estados in celdas:
@@ -389,24 +389,34 @@ class UsuariosCompartidosTests(_Mundos):
         propios = _ids(api.get("/api/usuarios/"))
         self.assertTrue({self.solo_a.pk, self.compartido.pk} <= propios)
 
-    def test_u2_la_lista_de_un_actor_cruzado_no_suma_mas_que_cada_membresia(self):
-        # La lectura del padrón de personas está abierta a cualquier miembro (no
-        # hay `protege_lectura`): un médico solo de B ya lista al personal de B.
-        # Un actor cruzado ve la unión de lo que vería con cada membresía por
-        # separado, nunca más, y nada de una institución donde no está.
-        # Decisión del dueño pendiente: si el padrón de personas debe leerse sólo
-        # con `config_institucional` en esa institución.
-        medico_solo_b = _ids(self.cliente(self.solo_b).get("/api/usuarios/"))
-        reportes_solo_a = _ids(self.cliente(self.reportes_a).get("/api/usuarios/"))
+    def test_u2_solo_los_administradores_ven_la_lista_completa(self):
+        # Decisión del dueño (tramo 4b, P2): "Solo administradores ven la lista
+        # completa". Quien no administra ninguna institución lista solo su propia
+        # ficha; quien administra A y además es médico/reportes en B ve el padrón
+        # de A (donde administra) y no el de B.
+        for nombre, actor in (("médico solo B", self.solo_b), ("reportes solo A", self.reportes_a),
+                              ("persona compartida (médico A y B)", self.compartido),
+                              ("sin membresía", self.sin_membresia)):
+            with self.subTest(actor=nombre):
+                respuesta = self.cliente(actor).get("/api/usuarios/")
+                self.assertEqual(respuesta.status_code, 200, respuesta.content[:300])
+                self.assertEqual(_ids(respuesta), {actor.pk})
+                filtrada = self.cliente(actor).get("/api/usuarios/", {"institucion": self.inst_a.pk})
+                self.assertLessEqual(_ids(filtrada), {actor.pk})
         celdas = [
-            ("admin A + médico B", self.cruz_a_med_b, self.admin_a, medico_solo_b),
-            ("admin B + reportes A", self.cruz_b_rep_a, self.admin_b, reportes_solo_a),
+            ("admin A + médico B", self.cruz_a_med_b, self.admin_a),
+            ("admin B + reportes A", self.cruz_b_rep_a, self.admin_b),
         ]
-        for nombre, actor, admin_simple, otra_membresia in celdas:
+        for nombre, actor, admin_simple in celdas:
             with self.subTest(actor=nombre):
                 ids = _ids(self.cliente(actor).get("/api/usuarios/"))
-                esperado = _ids(self.cliente(admin_simple).get("/api/usuarios/")) | otra_membresia
-                self.assertLessEqual(ids - {actor.pk}, esperado)
+                esperado = _ids(self.cliente(admin_simple).get("/api/usuarios/"))
+                self.assertEqual(ids - {actor.pk, admin_simple.pk}, esperado - {actor.pk, admin_simple.pk})
+        # El que no administra tampoco abre la ficha de otro, pero sí la suya.
+        api = self.cliente(self.solo_b)
+        self.assertEqual(api.get(f"/api/usuarios/{self.compartido.pk}/").status_code, 404)
+        self.assertEqual(api.get(f"/api/usuarios/{self.solo_b.pk}/").status_code, 200)
+        self.assertEqual(api.get("/api/usuarios/me/").status_code, 200)
 
     def test_u3_editar_nombre_o_apellido_de_una_persona_compartida_responde_403(self):
         api = self.cliente(self.admin_a)
@@ -498,17 +508,50 @@ class UsuariosCompartidosTests(_Mundos):
                 self.assertEqual(respuesta.status_code, 404, respuesta.content[:300])
         self.assertEqual(_snap(self.legajo_solo_b), antes)
 
-    def test_u10_legajo_de_la_persona_compartida_hoy_lo_edita_el_admin_de_a(self):
-        # Decisión del dueño pendiente: nombre y apellido de una cuenta compartida
-        # son de su titular (test_u3), pero el legajo (matrícula, especialidad) es
-        # también global a la persona y hoy lo edita el admin de cualquiera de sus
-        # instituciones. Documenta el comportamiento ACTUAL: PATCH 200 y cambia.
-        respuesta = self.cliente(self.admin_a).patch(
-            f"/api/legajos/{self.legajo_compartido.pk}/", {"matricula": "MP-CAMBIADA"}, format="json",
-        )
+    def test_u10_legajo_de_la_persona_compartida_no_lo_edita_el_admin_de_una_sola(self):
+        # Decisión del dueño (tramo 4b, P3): "Solo puede editarlo un superusuario o
+        # ambas instituciones". El legajo (matrícula, especialidad) es global a la
+        # persona: el admin de A solo no lo cambia si la persona también está en B.
+        antes = _snap(self.legajo_compartido)
+        url = f"/api/legajos/{self.legajo_compartido.pk}/"
+        api = self.cliente(self.admin_a)
+        for campo, valor in (("matricula", "MP-CAMBIADA"), ("especialidad", "Cardiología")):
+            with self.subTest(campo=campo):
+                respuesta = api.patch(url, {campo: valor}, format="json")
+                self.assertEqual(respuesta.status_code, 403, respuesta.content[:300])
+                self.assertIn("otra institución", respuesta.json()["detail"])
+        self.assertEqual(api.delete(url).status_code, 403)
+        self.assertEqual(_snap(self.legajo_compartido), antes)
+        # Sigue pudiendo leerlo: es su personal.
+        self.assertEqual(api.get(url).status_code, 200)
+
+    def test_u10b_el_legajo_compartido_lo_editan_el_superusuario_o_quien_administra_ambas(self):
+        superusuario = Usuario.objects.create_superuser("super-cob@example.test", "x")
+        admin_ab = self._usuario("admin-ab-cob", (self.inst_a, "admin"), (self.inst_b, "admin"))
+        url = f"/api/legajos/{self.legajo_compartido.pk}/"
+        for nombre, actor, valor in (("superusuario", superusuario, "MP-SUPER"),
+                                     ("admin de A y de B", admin_ab, "MP-AMBAS")):
+            with self.subTest(actor=nombre):
+                respuesta = self.cliente(actor).patch(url, {"matricula": valor}, format="json")
+                self.assertEqual(respuesta.status_code, 200, respuesta.content[:300])
+                self.legajo_compartido.refresh_from_db()
+                self.assertEqual(self.legajo_compartido.matricula, valor)
+
+    def test_u10c_el_legajo_de_una_persona_solo_de_a_lo_sigue_editando_el_admin_de_a(self):
+        legajo = LegajoProfesional.objects.create(usuario=self.solo_a, especialidad="Clínica", matricula="MP-A")
+        respuesta = self.cliente(self.admin_a).patch(f"/api/legajos/{legajo.pk}/", {"matricula": "MP-A2"},
+                                                     format="json")
         self.assertEqual(respuesta.status_code, 200, respuesta.content[:300])
-        self.legajo_compartido.refresh_from_db()
-        self.assertEqual(self.legajo_compartido.matricula, "MP-CAMBIADA")
+        legajo.refresh_from_db()
+        self.assertEqual(legajo.matricula, "MP-A2")
+
+    def test_u10d_el_admin_de_una_sola_no_crea_el_legajo_de_una_persona_compartida(self):
+        compartida = self._usuario("compartida-sin-legajo-cob", (self.inst_a, "medico"), (self.inst_b, "medico"))
+        respuesta = self.cliente(self.admin_a).post(
+            "/api/legajos/", {"usuario": compartida.pk, "especialidad": "Clínica", "matricula": "MP-9"}, format="json",
+        )
+        self.assertEqual(respuesta.status_code, 403, respuesta.content[:300])
+        self.assertFalse(LegajoProfesional.objects.filter(usuario=compartida).exists())
 
     def test_u11_sin_sesion_o_sin_administracion_no_se_edita_a_nadie(self):
         antes = _snap(self.solo_a)
@@ -661,14 +704,16 @@ class EstadoTests(_Mundos):
     def test_s1_sin_sesion_responde_401(self):
         self.assertEqual(APIClient().get("/api/estado/").status_code, 401)
 
-    def test_s2_con_sesion_todo_rol_ve_lo_mismo_y_sin_datos_de_instituciones_ni_pacientes(self):
-        # Decisión del dueño pendiente: hoy cualquier persona con sesión (incluso
-        # sin membresía o con rol `reportes`) lee el estado operativo del sistema.
-        # No es un dato de institución ni de paciente: solo nombres de procesos,
-        # estados y tiempos. Documenta el comportamiento ACTUAL.
+    def test_s2_solo_administradores_y_operacion_leen_el_estado(self):
+        # Decisión del dueño (tramo 4b, P4): "Limitarlo a administradores y
+        # operación". Administradores: rol admin (`config_institucional`) en alguna
+        # institución. Operación: superusuario o gobierno de plataforma. El resto
+        # recibe 403 sin cuerpo de estado.
+        superusuario = Usuario.objects.create_superuser("super-estado-cob@example.test", "x")
+        plataforma = self._usuario("plataforma-estado-cob", (None, "plataforma"))
         claves = None
-        for nombre, actor in (("admin A", self.admin_a), ("reportes A", self.reportes_a),
-                              ("sin membresía", self.sin_membresia), ("cruzado", self.cruz_b_rep_a)):
+        for nombre, actor in (("admin A", self.admin_a), ("cruzado admin B + reportes A", self.cruz_b_rep_a),
+                              ("superusuario", superusuario), ("plataforma", plataforma)):
             with self.subTest(actor=nombre):
                 respuesta = self.cliente(actor).get("/api/estado/")
                 self.assertIn(respuesta.status_code, (200, 503), respuesta.content[:300])
@@ -684,6 +729,14 @@ class EstadoTests(_Mundos):
                 self.assertNotIn("example.test", texto)
                 claves = claves or set(datos["servicios"])
                 self.assertEqual(set(datos["servicios"]), claves)
+        medico = self._usuario("medico-estado-cob", (self.inst_a, "medico"))
+        configurador = self._usuario("conf-estado-cob", (self.inst_a, "configurador"))
+        for nombre, actor in (("reportes A", self.reportes_a), ("sin membresía", self.sin_membresia),
+                              ("médico A", medico), ("configurador A", configurador)):
+            with self.subTest(actor=nombre):
+                respuesta = self.cliente(actor).get("/api/estado/")
+                self.assertEqual(respuesta.status_code, 403, respuesta.content[:300])
+                self.assertNotIn("servicios", respuesta.json())
 
     def test_s3_no_acepta_escrituras(self):
         api = self.cliente(self.admin_a)

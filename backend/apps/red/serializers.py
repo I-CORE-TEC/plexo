@@ -1,6 +1,16 @@
 from rest_framework import serializers
 
+from apps.common import instituciones_sin_identificar
+
 from .models import Red, Traslado
+
+# Lo que identifica al paciente en un traslado, con el valor que lo reemplaza
+# para quien sólo lo puede leer sin identificar (AUD-039 P1, como turnos #294).
+# El resumen y la respuesta son texto libre: suelen nombrar a la persona.
+TRASLADO_SIN_IDENTIFICAR = {
+    "ciudadano": None, "ciudadano_destino": None, "paciente": None, "documento": None,
+    "caso_origen": None, "caso_destino": None, "detalle": "", "respuesta": "",
+}
 
 
 class RedSerializer(serializers.ModelSerializer):
@@ -33,6 +43,9 @@ class TrasladoSerializer(serializers.ModelSerializer):
     # De qué lado está quien mira. La misma pantalla sirve para los dos, pero
     # las acciones son distintas: uno pide y el otro responde.
     soy_origen = serializers.SerializerMethodField()
+    # Falso cuando, en los lados del traslado donde quien lee tiene membresía,
+    # sólo tiene el rol `reportes` (decisión del dueño, tramo 4b).
+    identifica_paciente = serializers.SerializerMethodField()
 
     class Meta:
         model = Traslado
@@ -44,7 +57,7 @@ class TrasladoSerializer(serializers.ModelSerializer):
             "motivo", "motivo_display", "detalle", "urgente", "respuesta",
             "solicitado_por_nombre", "solicitado_at", "resuelto_at",
             "salida_at", "llegada_at", "movil",
-            "demora_min", "traslado_min", "abierto", "soy_origen",
+            "demora_min", "traslado_min", "abierto", "soy_origen", "identifica_paciente",
         ]
         # Todo el ciclo pasa por el motor: cada paso cambia el estado Y toca el
         # caso de alguno de los dos lados. Por PATCH se podría marcar «recibido»
@@ -54,6 +67,23 @@ class TrasladoSerializer(serializers.ModelSerializer):
             "ciudadano_destino", "estado", "respuesta", "solicitado_at", "resuelto_at",
             "salida_at", "llegada_at", "movil",
         ]
+
+    def get_identifica_paciente(self, obj) -> bool:
+        ocultas = self.context.get("instituciones_sin_identificar")
+        if ocultas is None:
+            request = self.context.get("request")
+            ocultas = instituciones_sin_identificar(request.user) if request is not None else frozenset()
+            self.context["instituciones_sin_identificar"] = ocultas
+        if not ocultas:
+            return True
+        mias = self.context.get("mis_instituciones") or set()
+        return bool(({obj.origen_id, obj.destino_id} & set(mias)) - ocultas)
+
+    def to_representation(self, obj):
+        datos = super().to_representation(obj)
+        if not datos["identifica_paciente"]:
+            datos.update(TRASLADO_SIN_IDENTIFICAR)
+        return datos
 
     def get_paciente(self, obj) -> str:
         c = obj.ciudadano
