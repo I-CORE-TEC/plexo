@@ -318,8 +318,48 @@ def _concesiones_para_gasto(usuario, accion, institucion_id, area_id, sensible):
     )
 
 
-def registrar_gasto(concepto, institucion, area, importe, periodo_economico, registrado_por, reemplaza=None, aprobado=None):
-    """El permiso de aprobación, no el origen o rol, determina el estado inicial."""
+class ConflictoClaveReintento(ValidationError):
+    """La clave de reintento ya identifica un gasto con otra carga (HTTP 409)."""
+
+
+def _misma_carga(gasto, concepto, institucion, area, importe, periodo, referencia, reemplaza):
+    return (
+        gasto.concepto_id == concepto.pk and gasto.institucion_id == institucion.pk
+        and gasto.area_id == getattr(area, "pk", None) and gasto.importe == Decimal(str(importe))
+        and gasto.periodo_economico == periodo and gasto.referencia_documento == referencia
+        and gasto.reemplaza_id == getattr(reemplaza, "pk", None)
+    )
+
+
+def _reutilizar_o_conflicto(existente, *carga):
+    if not _misma_carga(existente, *carga):
+        raise ConflictoClaveReintento("Esta clave ya fue utilizada para otro gasto con datos distintos. No se registró ningún cambio.")
+    existente.reutilizado = True
+    existente.advertencias = []
+    return existente
+
+
+def _advertencias_comprobante(gasto):
+    if not gasto.referencia_documento:
+        return []
+    previo = (
+        Gasto.objects.filter(institucion_id=gasto.institucion_id, referencia_documento__iexact=gasto.referencia_documento)
+        .exclude(pk=gasto.pk).exclude(pk=gasto.reemplaza_id or 0).order_by("id").first()
+    )
+    if previo is None:
+        return []
+    return [f"Ya existe un gasto con el comprobante {gasto.referencia_documento} (#{previo.pk})."]
+
+
+def registrar_gasto(concepto, institucion, area, importe, periodo_economico, registrado_por, reemplaza=None, aprobado=None, clave_reintento=None, referencia_documento=""):
+    """El permiso de aprobación, no el origen o rol, determina el estado inicial.
+
+    Con `clave_reintento` el alta es idempotente por institución: la misma clave y la
+    misma carga devuelven el gasto existente (`gasto.reutilizado`); otra carga con esa
+    clave levanta `ConflictoClaveReintento`. `referencia_documento` no se valida
+    fiscalmente: un comprobante repetido sólo agrega `gasto.advertencias`.
+    """
+    referencia_documento = (referencia_documento or "").strip()
     es_superusuario = getattr(registrado_por, "is_superuser", False)
     with transaction.atomic():
         concepto = ConceptoGasto.objects.select_for_update().get(pk=concepto.pk)
@@ -344,8 +384,12 @@ def registrar_gasto(concepto, institucion, area, importe, periodo_economico, reg
                 raise PermissionDenied("No tenés autorización sobre el gasto que querés reemplazar.")
             if reemplaza.estado == Gasto.Estado.APROBADO:
                 raise ValidationError("Un gasto aprobado se corrige mediante un ajuste, no se reemplaza.")
-            if Gasto.objects.filter(reemplaza=reemplaza).exists():
-                raise ValidationError("El gasto ya tiene un reemplazo registrado.")
+        if clave_reintento is not None:
+            existente = Gasto.objects.filter(institucion=institucion, clave_reintento=clave_reintento).first()
+            if existente is not None:
+                return _reutilizar_o_conflicto(existente, concepto, institucion, area, importe, periodo_economico, referencia_documento, reemplaza)
+        if reemplaza is not None and Gasto.objects.filter(reemplaza=reemplaza).exists():
+            raise ValidationError("El gasto ya tiene un reemplazo registrado.")
 
         es_central = es_superusuario or concesiones.filter(
             membresia__rol=Membresia.Rol.ADMIN_INSTITUCION,
@@ -359,12 +403,28 @@ def registrar_gasto(concepto, institucion, area, importe, periodo_economico, reg
             "origen": Gasto.Origen.CENTRAL if es_central else Gasto.Origen.AREA,
             "registrado_por": registrado_por,
             "reemplaza": reemplaza,
+            "clave_reintento": clave_reintento,
+            "referencia_documento": referencia_documento,
         }
         datos.update(_datos_aprobacion(
             registrado_por, ConcesionFinanciera.Accion.APROBAR_GASTOS,
             institucion.id, getattr(area, "id", None), concepto.sensible, aprobado,
         ))
-        gasto = Gasto.objects.create(**datos)
+        try:
+            with transaction.atomic():
+                gasto = Gasto.objects.create(**datos)
+        except IntegrityError:
+            # Carrera por la misma clave con otro concepto (el lock del concepto no la serializa):
+            # gana la primera fila y esta llamada aplica la misma regla que un reintento.
+            ganador = (
+                Gasto.objects.filter(institucion=institucion, clave_reintento=clave_reintento).first()
+                if clave_reintento is not None else None
+            )
+            if ganador is None:
+                raise
+            return _reutilizar_o_conflicto(ganador, concepto, institucion, area, importe, periodo_economico, referencia_documento, reemplaza)
+        gasto.reutilizado = False
+        gasto.advertencias = _advertencias_comprobante(gasto)
         solicitar_reparto(gasto.pk)
         if reemplaza is not None:
             solicitar_reparto(reemplaza.pk)

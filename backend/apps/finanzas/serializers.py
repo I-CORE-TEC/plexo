@@ -251,6 +251,9 @@ class AjusteGastoSerializer(serializers.ModelSerializer):
 
 class GastoSerializer(serializers.ModelSerializer):
     aprobado = serializers.BooleanField(required=False)
+    clave_reintento = serializers.UUIDField(required=False, allow_null=True)
+    referencia_documento = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    advertencias = serializers.SerializerMethodField()
     cuenta_por_pagar = serializers.IntegerField(read_only=True, default=None)
     area_nombre = serializers.CharField(source="area.nombre", read_only=True, default=None)
     reemplazado_por = serializers.SerializerMethodField()
@@ -267,13 +270,20 @@ class GastoSerializer(serializers.ModelSerializer):
             "sensible", "registrado_por", "registrado", "aprobado_por", "aprobado_en",
             "rechazado_por", "rechazado_en", "motivo_rechazo", "reemplaza", "reemplazado_por",
             "ajustes", "total_ajustes", "importe_resultante", "aprobado", "cuenta_por_pagar",
+            "clave_reintento", "referencia_documento", "advertencias",
         ]
+        # La unicidad de clave_reintento se resuelve en el servicio (replay o 409).
+        validators = []
         read_only_fields = [
             "id", "concepto_codigo", "concepto_nombre", "moneda", "origen", "estado",
             "estado_operativo", "sensible", "registrado_por", "registrado", "aprobado_por",
             "aprobado_en", "rechazado_por", "rechazado_en", "motivo_rechazo", "reemplazado_por",
             "ajustes", "total_ajustes", "importe_resultante",
         ]
+
+    @staticmethod
+    def get_advertencias(obj) -> list[str]:
+        return list(getattr(obj, "advertencias", []))
 
     @staticmethod
     def get_reemplazado_por(obj) -> int | None:

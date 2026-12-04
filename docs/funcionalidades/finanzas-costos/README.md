@@ -639,6 +639,21 @@ si ya está cargado. La clave de los usuarios nuevos sale de `DEMO_PASSWORD`.
 
 ## Antecedentes
 
+## Identidad de la carga de un gasto
+
+- **Reintento seguro.** `POST /api/gastos/` acepta `clave_reintento` (UUID, opcional,
+  única por institución). La misma clave con la misma carga devuelve el gasto ya
+  creado (HTTP 200, sin segunda fila); con otra carga responde 409 y no registra
+  nada. Sin clave, el comportamiento no cambia. El formulario web genera una clave
+  por apertura.
+- **Comprobante de origen.** `referencia_documento` (texto libre, hasta 120
+  caracteres, opcional). No hay validación fiscal. Si otro gasto de la institución
+  tiene el mismo comprobante (sin distinguir mayúsculas ni espacios en los
+  extremos), el gasto igual se crea y la respuesta trae `advertencias` con el
+  número del gasto previo. El aviso no bloquea.
+- **Límite.** La detección de comprobantes repetidos es sólo informativa: no
+  garantiza unicidad ni sustituye una validación contra el sistema fiscal.
+
 El diseño lote por lote —reparto por actividad, unidad monetaria, aprobaciones,
 dinero, reportería y usabilidad— y el cierre de la demo del 15/09/2026 están
 archivados en [`docs/historico/plans/`](../../historico/plans/) y
