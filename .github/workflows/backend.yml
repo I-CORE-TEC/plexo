@@ -9,10 +9,13 @@ name: backend
 on:
   pull_request:
     paths: ["backend/**", ".github/workflows/backend.yml"]
-  # Sin filtro de rutas en main: cada commit de main deja su evidencia (#172,
-  # AUD-031), también los que sólo tocan el frontend o la documentación.
-  push:
-    branches: [main]
+  # Evidencia de main (#172, AUD-031), por decisión del dueño de noche o a pedido
+  # y no en cada push: la suite completa son ~40 min de Actions. GitHub dispara el
+  # `schedule` desde la rama por defecto (`qa`), así que la corrida nocturna hace
+  # checkout de `main` explícito. 06:00 UTC = 03:00 en Buenos Aires.
+  schedule:
+    - cron: "0 6 * * *"
+  # A mano: elegir `main` (o la rama que se quiera probar) en «Run workflow».
   workflow_dispatch:
 
 jobs:
@@ -52,6 +55,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Vacío = la ref del evento (PR o la elegida a mano); la nocturna, main.
+          ref: ${{ github.event_name == 'schedule' && 'main' || '' }}
+
+      # El commit realmente probado: en la nocturna `github.sha` es la cabeza de
+      # la rama por defecto, no la de main.
+      - name: SHA probado
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         with:
@@ -136,10 +148,10 @@ jobs:
         if: always()
         shell: bash
         env:
-          SHA_PROBADO: ${{ github.sha }}
-          SHA_CABEZA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SHA_PROBADO: ${{ steps.sha.outputs.sha }}
+          SHA_CABEZA: ${{ github.event.pull_request.head.sha || steps.sha.outputs.sha }}
           EVENTO: ${{ github.event_name }}
-          REF: ${{ github.ref }}
+          REF: ${{ github.event_name == 'schedule' && 'refs/heads/main' || github.ref }}
           CORRIDA: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
           R_MIGRACIONES: ${{ steps.migraciones.outcome }}
           R_DEPLOY: ${{ steps.deploy.outcome }}
@@ -213,7 +225,7 @@ jobs:
         with:
           # Con el intento en el nombre: re-correr un job no choca con el
           # artefacto del intento anterior ni lo pisa (un rojo también es evidencia).
-          name: evidencia-backend-${{ github.sha }}-${{ github.run_attempt }}
+          name: evidencia-backend-${{ steps.sha.outputs.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/evidencia/
           if-no-files-found: warn
           retention-days: 90

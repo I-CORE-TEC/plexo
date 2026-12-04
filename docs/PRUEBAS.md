@@ -164,11 +164,14 @@ cuya suite usa respuestas simuladas y no requiere credenciales ni escribe datos.
 
 ## En CI
 
-Dos workflows corren en cada push a `main` y en cada pull request:
+Dos workflows corren en cada pull request (y sobre `main`, como se indica en cada uno):
 
 - **`backend.yml`** — la suite de Django contra Postgres 16, y la consistencia de
-  migraciones. Desactiva el redirect a HTTPS por la trampa de arriba. En `main`
-  corre en cada push, sin filtro de rutas, y también a mano (`workflow_dispatch`).
+  migraciones. Desactiva el redirect a HTTPS por la trampa de arriba. Sobre `main`
+  no corre en cada push (decisión del dueño, #172 AUD-031: ~40 min de Actions por
+  commit): corre todas las noches a las 03:00 de Buenos Aires (`schedule`, 06:00
+  UTC, con checkout explícito de `main` porque GitHub dispara el cron desde la
+  rama por defecto, `qa`) y a mano desde «Run workflow» (`workflow_dispatch`).
 - **`calidad.yml`** — build del frontend, auditor de clases, comprobaciones de
   Django y generación del esquema OpenAPI. Va aparte porque tarda segundos y no
   necesita una base: juntarlo haría esperar lo rápido por lo lento.
@@ -183,8 +186,10 @@ Los recorridos de Playwright que necesitan el stack completo y datos sembrados
 
 ### Evidencia por SHA (#172, AUD-031)
 
-Cada corrida de `backend.yml` deja, aunque algo falle, un resumen en la página
-de la corrida y el artefacto `evidencia-backend-<sha>-<intento>` (90 días). Ahí queda:
+Cada corrida de `backend.yml` (cada PR, la nocturna de `main` y las manuales)
+deja, aunque algo falle, un resumen en la página de la corrida y el artefacto
+`evidencia-backend-<sha>-<intento>` (90 días). Un commit de `main` queda cubierto
+por la corrida de su PR y por la primera nocturna que lo incluye. Ahí queda:
 
 - El SHA probado (en un PR, el merge con `main`) y el SHA de la rama.
 - La versión de PostgreSQL y el resultado de cada compuerta: migraciones al día,
