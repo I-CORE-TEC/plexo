@@ -315,6 +315,25 @@ class CargaCompletaTests(TransactionTestCase):
         estados = set(SolicitudAutorizacion.objects.filter(institucion=central)
                       .values_list("estado", flat=True))
         self.assertTrue({"pendiente", "observada", "aprobada", "rechazada"} <= estados)
+        self._verificar_programado_con_autorizacion(central)
+
+    def _verificar_programado_con_autorizacion(self, central):
+        """#18: un turno programado con práctica que exige autorización queda esperando."""
+        from apps.casos import motor
+        from apps.flujos.models import Nodo
+        nodo = Nodo.objects.get(version__flujo__institucion=central, prestaciones_costo__codigo="RXP")
+        self.assertEqual(nodo.version.tipo_circuito, "programado")
+        self.assertIs(nodo.config.get("esperar_autorizacion"), True)
+        self.assertEqual([p for p in motor.validar_version(nodo.version) if p["sev"] == "error"], [])
+        caso = Caso.objects.get(institucion=central, version=nodo.version)
+        self.assertEqual(caso.nodo_actual_id, nodo.pk)
+        self.assertEqual(caso.espera_autorizacion["estado"], "esperando")
+        solicitud = SolicitudAutorizacion.objects.get(caso=caso)
+        self.assertEqual(solicitud.estado, "pendiente")
+        self.assertTrue(solicitud.comun.reglacobertura_set.filter(requiere_autorizacion=True).exists())
+        with self.assertRaises(motor.ErrorMotor):
+            motor.avanzar(caso, {"titulo": "x", "contenido": "x", "firmada": True}, autor=caso.asignado_a)
+        self.assertFalse(HechoAtencionCosteable.objects.filter(caso=caso).exists())
 
     def _verificar_comprador(self):
         """Quien recibe la demo entra a todo y tiene su propia institución por configurar."""
