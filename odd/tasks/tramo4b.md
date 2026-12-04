@@ -24,14 +24,16 @@ Branches: one feature branch per unit from origin/main (dd143e9), worktrees unde
 
 | ID | Spec | Unit | Route | Status | Commit/PR |
 |---|---|---|---|---|---|
-| T1 | S9-S14 | Permissions P1-P4 + compose | inline strong tier (high-risk item 2) + verifier | pending | |
-| T2 | S2 | Remove free-text obra social | inline strong tier (high-risk item 1) + verifier | pending | |
-| T3 | S3-S5 | Weighted average, costable facts, internación by hours | delegated writer | pending | |
-| T4 | S6 | Credit balance | writer + planner review + verifier (item 1) | pending | |
-| T5 | S7 | Donations category | delegated writer | pending | |
-| T6 | S8 | Postmark email config + docs | delegated writer | pending | |
+| T1 | S9-S14 | Permissions P1-P4 + compose | inline strong tier (high-risk item 2) + verifier | PR open, CI | PR #308 (806e3ee, 6ef8d6c) |
+| T2 | S2 | Remove free-text obra social | inline strong tier (high-risk item 1) + verifier | PR open, CI | PR #309 (d39976c, b43017c) |
+| T3 | S3-S5 | Weighted average + facts (costos); internación by hours | delegated writers (parallel units) | costos in progress (ea79e93); internacion PR #311 | |
+| T4 | S6 | Credit balance | writer + planner review + verifier (item 1) | in progress (b71aafb) | |
+| T5 | S7 | Donations category | delegated writer | in progress (9d038e7) | |
+| T6 | S8 | Postmark email config + docs | delegated writer | PR open, CI | PR #310 (0b7ff2b, 1fa5d77) |
 | T7 | S1 | Validation, promotion, comments, statuses | inline | pending | |
 
 ## Log
 
 - L1 (2026-12-04, user): "listo ya respondi" + decisions table (see Specs, verbatim option texts).
+- L2 (2026-12-04) Permissions: RED 18F+9E -> GREEN 66 OK; accounts legajo test 403->404 (P2 consequence). #13: RED 4F; CI found fhir test leftover, e2e assertion and AUD-035 rolling baseline (RemoveField accepted with justification, b43017c). Correo writer done (0b7ff2b) + env example.
+- L3 (2026-12-04) Two Orca restarts killed writers/suites; uncommitted writer work checkpointed and pushed (costos ea79e93, donaciones 9d038e7, internacion d62827e, saldo b71aafb). Relaunched writers with resume rules (foreground tests, push every step); CI used as full-suite runner. Finanzas migrations 0030 collide across units: renumber at merge.
