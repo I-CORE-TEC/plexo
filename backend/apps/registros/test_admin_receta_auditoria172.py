@@ -13,11 +13,12 @@ from django.test import TestCase
 from apps.accounts.models import Membresia, Usuario
 from apps.admin_alcance import AlcanceInstitucionalAdmin
 from apps.instituciones.models import Institucion
+from apps.admin_lecturas_pruebas import MotivoDeclaradoAlEntrar
 
 from .models import Ciudadano, HistoriaClinica, Receta
 
 
-class AdminRecetaSoloLecturaAuditoria172Tests(TestCase):
+class AdminRecetaSoloLecturaAuditoria172Tests(MotivoDeclaradoAlEntrar, TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.institucion = Institucion.objects.create(nombre="Clínica de recetas sintética")

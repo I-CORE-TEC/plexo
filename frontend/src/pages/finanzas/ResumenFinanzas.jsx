@@ -143,6 +143,7 @@ function Grafico({ children }) {
 }
 
 const MEDIDAS_DINERO = [["cobros_netos", "Cobros netos"], ["pagos_netos", "Pagos netos"]];
+const NOMBRES_DIMENSION = { area: "área", prestacion: "prestación", flujo: "flujo", profesional: "profesional" };
 const MEDIDAS_COSTOS = [["directo_conocido", "Costo directo conocido"], ["compartido_conocido", "Gasto compartido atribuido"]];
 
 function BloqueDinero({ institucion, usuarioId, mes, area, onTab }) {
@@ -180,6 +181,7 @@ function BloqueCostos({ institucion, usuarioId, mes, area, onTab }) {
   const d = consulta.data;
   const grupos = (d.agrupaciones?.[dimension] || []).map((g) => ({ ...g,
     detalle: `${g.atenciones} ${g.atenciones === 1 ? "atención" : "atenciones"}${g.incompletas ? ` · ${g.incompletas} con directos pendientes` : ""}` }));
+  const pendientesCarga = d.datos_pendientes?.gastos_esperados_sin_cargar;
   const abrir = () => onTab("costos");
   return <section aria-label="Resumen de costos por atención" className="flex min-w-0 flex-col gap-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Costos por atención</h2><p className="text-sm text-texto-debil">Atenciones completadas · Mes económico {mes}</p></div>
@@ -190,10 +192,13 @@ function BloqueCostos({ institucion, usuarioId, mes, area, onTab }) {
       <Medida titulo="Atenciones con directos pendientes" valor={`${d.atenciones_incompletas}`} ayuda="Falta configuración o imputación." accion={abrir} enlace="Revisar atenciones con directos pendientes" />
     </div>
     {d.ajustes_pendientes > 0 && <p role="status" className="text-sm text-texto-debil">{d.ajustes_pendientes} {d.ajustes_pendientes === 1 ? "ajuste de costo por aprobar" : "ajustes de costo por aprobar"}. No modifican el directo conocido; se revisan en la composición de cada atención.</p>}
+    {pendientesCarga && <p role="status" className="text-sm text-texto-debil" data-testid="datos-pendientes-costos">{pendientesCarga.visible
+      ? (pendientesCarga.cantidad > 0 ? <>Datos pendientes: {pendientesCarga.cantidad} {pendientesCarga.cantidad === 1 ? "gasto esperado sin cargar" : "gastos esperados sin cargar"} este mes ({pendientesCarga.detalle.map((f) => f.concepto_nombre).join(", ")}{pendientesCarga.cantidad > pendientesCarga.detalle.length ? "…" : ""}). El resultado puede estar incompleto.</> : "Sin gastos esperados pendientes de carga este mes.")
+      : "Los gastos esperados sin cargar no se muestran: tu acceso no incluye la lectura de gastos."}</p>}
     <Panel titulo="Costo conocido por atención · ARS" ayuda={ayuda}
-      controles={<div className="w-[210px] max-w-full"><Select aria-label="Agrupar costos" value={dimension} onChange={(e) => setDimension(e.target.value)}><option value="area">Por área</option><option value="prestacion">Por prestación</option></Select></div>}>
+      controles={<div className="w-[210px] max-w-full"><Select aria-label="Agrupar costos" value={dimension} onChange={(e) => setDimension(e.target.value)}><option value="area">Por área</option><option value="prestacion">Por prestación</option><option value="flujo">Por flujo</option><option value="profesional">Por profesional</option></Select></div>}>
       {!grupos.length ? <EstadoVacio titulo="Sin atenciones costeables en este mes" detalle="Las atenciones aparecen al completarse en el flujo clínico. Revisá el mes, el área y tus permisos." />
-        : <Grafico><BarrasPanorama filas={grupos} medidas={MEDIDAS_COSTOS} etiqueta={`Gráfico de costo conocido por ${dimension === "area" ? "área" : "prestación"}`} onAbrir={(fila) => onTab("costos", dimension === "area" ? fila.area : undefined)} /></Grafico>}
+        : <Grafico><BarrasPanorama filas={grupos} medidas={MEDIDAS_COSTOS} etiqueta={`Gráfico de costo conocido por ${NOMBRES_DIMENSION[dimension]}`} onAbrir={(fila) => onTab("costos", dimension === "area" ? fila.area : undefined)} /></Grafico>}
     </Panel>
   </section>;
 }
@@ -212,14 +217,16 @@ function BloqueGastos({ institucion, usuarioId, mes, area, onGastos, onRepartos,
   const importe = (valor) => valor == null ? "Actualización pendiente" : importeARS(valor);
   return <section aria-label="Resumen de gastos" className="flex min-w-0 flex-col gap-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Gastos</h2><p className="text-sm text-texto-debil">Gastos vigentes · Mes económico {mes}</p></div>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
       {[
         ["Gastos aprobados", d.aprobados, () => onGastos(null, "aprobado"), "Ver gastos aprobados"],
         ["Por aprobar", d.pendientes_aprobacion, () => onGastos(null, "pendiente_aprobacion"), "Revisar pendientes"],
         ["Distribuido entre atenciones", d.distribuido, () => onRepartos("distribuido"), "Ver distribución"],
+        ["Disponibilidad (sin actividad)", d.disponibilidad, () => onRepartos("sin_actividad"), "Ver gastos sin actividad en el mes"],
         ["Sin distribuir", d.sin_distribuir, () => onRepartos("sin_distribuir"), "Revisar repartos"],
       ].map(([label, valor, accion, enlace]) => <Card key={label} className="min-w-0 p-4"><h3 className="text-sm text-texto-debil">{label}</h3><div className="mt-2 flex flex-wrap items-center justify-between gap-2"><p className="break-all text-lg font-semibold tabular-nums">{importe(valor)}</p><Button size="sm" variant="ghost" aria-label={enlace} title={enlace} onClick={accion}>Ver →</Button></div></Card>)}
     </div>
+    <p className="text-sm text-texto-debil">Aprobado = distribuido + disponibilidad + sin distribuir. Disponibilidad es gasto aprobado cuya área no tuvo atenciones en el mes: no es un dato faltante ni un reparto pendiente.</p>
     {(mensuales.data?.count ?? 0) > 0 && <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-texto-debil"><span>{mensuales.data.count} gastos mensuales pendientes de carga.</span><Button size="sm" variant="ghost" onClick={onMensuales}>Revisar gastos mensuales →</Button></div>}
     {d.ajustes_pendientes > 0 && <div role="status" className="flex flex-wrap items-center gap-2 text-sm"><p>{d.ajustes_pendientes} {d.ajustes_pendientes === 1 ? "ajuste por aprobar" : "ajustes por aprobar"}. <span className="text-texto-debil">No modifican los importes aprobados. Revisalos en el historial de cada gasto.</span></p><Button size="sm" variant="ghost" aria-label="Revisar gastos con ajustes" onClick={() => onGastos(null, "aprobado")}>Revisar gastos →</Button></div>}
     {d.actualizando && <p role="status" className="text-md text-texto-debil">Hay cambios en procesamiento. Los gastos guardados ya figuran; su distribución se mostrará al terminar.</p>}
@@ -242,8 +249,8 @@ function BloqueGastos({ institucion, usuarioId, mes, area, onGastos, onRepartos,
           columnas={[
             { key: "area_concepto", label: "Área / concepto", valor: (g) => `${g.area_nombre || "Institucional"} ${g.concepto_nombre}`,
               render: (g) => <><strong>{g.area_nombre || "Institucional — sin área asignada"}</strong><p className="text-texto-debil">{g.concepto_nombre}</p>{g.ajustes_pendientes > 0 && <button className="mt-1 text-sm text-accent underline underline-offset-2" onClick={() => onGastos(g, "aprobado")}>{g.ajustes_pendientes} {g.ajustes_pendientes === 1 ? "ajuste por aprobar" : "ajustes por aprobar"}</button>}</> },
-            ...[["aprobados", "Aprobado", "aprobado"], ["pendientes_aprobacion", "Por aprobar", "pendiente_aprobacion"], ["distribuido", "Distribuido"], ["sin_distribuir", "Sin distribuir"]].map(([campo, label, estado]) => ({ key: campo, label, numerica: true,
-              render: (g) => g[campo] == null ? importe(g[campo]) : <button className="tabular-nums text-accent underline underline-offset-2" onClick={() => estado ? onGastos(g, estado) : onRepartos(campo, g)}>{importe(g[campo])}</button> })),
+            ...[["aprobados", "Aprobado", "aprobado"], ["pendientes_aprobacion", "Por aprobar", "pendiente_aprobacion"], ["distribuido", "Distribuido"], ["disponibilidad", "Disponibilidad (sin actividad)"], ["sin_distribuir", "Sin distribuir"]].map(([campo, label, estado]) => ({ key: campo, label, numerica: true,
+              render: (g) => g[campo] == null ? importe(g[campo]) : <button className="tabular-nums text-accent underline underline-offset-2" onClick={() => estado ? onGastos(g, estado) : onRepartos(campo === "disponibilidad" ? "sin_actividad" : campo, g)}>{importe(g[campo])}</button> })),
           ]} />}</Card>
   </section>;
 }

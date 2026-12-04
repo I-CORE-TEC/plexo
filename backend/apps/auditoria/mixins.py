@@ -85,7 +85,9 @@ def _institucion_del_pedido(request):
     if not (u and u.is_authenticated):
         return None
     ids = set(u.membresias.filter(activo=True).values_list("institucion_id", flat=True))
-    pedida = (request.query_params.get("institucion") or "").strip()
+    # El Admin entrega un HttpRequest de Django, sin `query_params` de DRF.
+    parametros = getattr(request, "query_params", None) or getattr(request, "GET", {})
+    pedida = (parametros.get("institucion") or "").strip()
     if pedida.isdigit():
         pedida = int(pedida)
         # Sin este chequeo, cualquiera podría ensuciar el registro de otra

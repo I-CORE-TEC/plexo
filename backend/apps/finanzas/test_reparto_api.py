@@ -786,3 +786,44 @@ class RepartoActividadApiTests(APITestCase):
         self.client.force_authenticate(restringido)
 
         self.assertEqual(self.client.get(f"/api/hechos-costo/{hecho.id}/").status_code, 404)
+
+
+class AdvertenciaDobleConteoReglaTests(APITestCase):
+    """Heurística: mismo código o nombre (sin tildes ni mayúsculas) que un componente directo activo."""
+
+    setUp = RepartoActividadApiTests.setUp
+
+    def publicar_regla(self, area=None):
+        return self.client.post("/api/reglas-reparto/", {
+            "concepto": self.concepto.id, "institucion": self.institucion.id,
+            "area": (area or self.area).id, "vigente_desde": self.mes.isoformat(),
+        }, format="json")
+
+    def componente(self, codigo, nombre, activo=True, institucion=None):
+        prestacion = Prestacion.objects.create(institucion=institucion or self.institucion, codigo=f"P-{codigo}", nombre="Consulta")
+        return DefinicionComponente.objects.create(prestacion=prestacion, codigo=codigo, nombre=nombre, activo=activo)
+
+    def test_regla_sin_coincidencia_no_advierte(self):
+        self.componente("MAT", "Materiales")
+        respuesta = self.publicar_regla()
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        self.assertEqual(respuesta.data["advertencias"], [])
+
+    def test_mismo_nombre_normalizado_advierte_sin_bloquear(self):
+        componente = self.componente("ENERGIA", "  ELECTRICIDAD ")
+        respuesta = self.publicar_regla()
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        advertencia = respuesta.data["advertencias"][0]
+        self.assertEqual(advertencia["tipo"], "posible_doble_conteo")
+        self.assertEqual(advertencia["componente"], componente.pk)
+        self.assertIn("Electricidad", advertencia["mensaje"])
+
+    def test_mismo_codigo_advierte_pero_inactivo_o_de_otra_institucion_no(self):
+        self.componente("luz", "Otro nombre", activo=False)
+        otra = Institucion.objects.create(nombre="Otra")
+        self.componente("LUZ", "Electricidad", institucion=otra)
+        self.assertEqual(self.publicar_regla().data["advertencias"], [])
+        self.componente("LUZ", "Costo de energia")
+        respuesta = self.publicar_regla(self.otra_area)
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        self.assertEqual(len(respuesta.data["advertencias"]), 1)

@@ -1,0 +1,15 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div id="content-main">
+  <p>Estás por ver datos de pacientes desde el Admin. Es un acceso excepcional: queda registrado con tu usuario y el motivo, y el paciente puede consultarlo.</p>
+  <p>El motivo vale {{ minutos }} minutos para esta sesión del Admin.</p>
+  <form method="post">{% csrf_token %}
+    {% if error %}<p class="errornote">{{ error }}</p>{% endif %}
+    <div class="form-row">
+      <label for="id_{{ campo }}" class="required">Motivo del acceso ({{ minimo }} a {{ maximo }} caracteres)</label>
+      <textarea id="id_{{ campo }}" name="{{ campo }}" rows="3" cols="60" minlength="{{ minimo }}" maxlength="{{ maximo }}" required>{{ motivo }}</textarea>
+    </div>
+    <div class="submit-row"><input type="submit" class="default" value="Continuar"></div>
+  </form>
+</div>
+{% endblock %}

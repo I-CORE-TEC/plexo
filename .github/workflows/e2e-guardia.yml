@@ -1,0 +1,114 @@
+# Aceptación E2E del recorrido clínico de Guardia (#5).
+#
+# Un paciente camina por la interfaz real (navegador + Django + PostgreSQL 16, sin
+# interceptar nada): admisión → triage → fila/box → conducta → estudio → retorno →
+# internación. Ver docs/PRUEBAS.md, «Guardia E2E en CI (#5)».
+#
+# Aislamiento: la base es un servicio PostgreSQL propio de este job, vacío, que
+# se descarta al terminar. Cada corrida arranca con `seed_guardia` (lo corre
+# e2e/guardia/setup.js) y crea su propio paciente; por eso la suite se ejecuta DOS
+# veces seguidas contra la MISMA base: la segunda no puede depender de lo que
+# dejó la primera.
+#
+# Sin filtro de rutas a propósito: un cambio de backend, de frontend o de seeds
+# puede romper el recorrido, y un check que a veces no corre no sirve de señal.
+name: e2e-guardia
+
+on:
+  pull_request:
+  push:
+    branches: [main, qa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guardia:
+    name: Guardia E2E (navegador, Django y PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: guardia
+          POSTGRES_DB: salud_guardia_e2e
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["55444:5432"]
+        options: >-
+          --health-cmd "pg_isready -U guardia -d salud_guardia_e2e"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgres://guardia@127.0.0.1:55444/salud_guardia_e2e
+      DATABASE_SSL: "false"
+      DJANGO_SECRET_KEY: clave-solo-para-ci-no-usar-en-ningun-entorno
+      DJANGO_DEBUG: "true"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      ENTORNO: desarrollo
+      SEED_DEMO: "0"
+      SEED_GUARDIA: "0"
+      PYTHON_DOTENV_DISABLED: "1"
+      PYTHONIOENCODING: utf-8
+      # La base de este job es un servicio vacío y propio: seed_guardia puede
+      # borrar los casos sin consecuencias (lo exige e2e/guardia/setup.js).
+      GUARDIA_E2E_BASE_DESCARTABLE: "1"
+    steps:
+      - name: Fijar el directorio temporal
+        # Playwright escribe trazas y capturas en os.tmpdir(): así quedan en un
+        # lugar conocido para subirlas si algo falla.
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Registrar SHA probado
+        run: git rev-parse HEAD
+
+      - run: pip install -r requirements.txt
+        working-directory: backend
+
+      - name: Migrar la base descartable
+        run: python manage.py migrate --noinput
+        working-directory: backend
+
+      - run: npm ci
+        working-directory: frontend
+
+      - name: Instalar Chromium de Playwright
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Recorrido de Guardia, primera corrida
+        run: npx playwright test -c playwright.guardia.config.js --reporter=list
+        working-directory: frontend
+
+      - name: Recorrido de Guardia, segunda corrida sobre la misma base
+        # Prueba que dos corridas consecutivas no dependen del estado que dejó
+        # la anterior: misma base, mismo comando, paciente nuevo.
+        run: npx playwright test -c playwright.guardia.config.js --reporter=list
+        working-directory: frontend
+
+      - name: Subir trazas y capturas
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-guardia-${{ github.sha }}
+          path: ${{ runner.temp }}/salud-guardia-e2e
+          retention-days: 7
+          if-no-files-found: ignore

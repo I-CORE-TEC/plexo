@@ -54,7 +54,7 @@ from .serializers import (
     ValorComponenteSerializer,
 )
 from .reportes_costos import rango_mes_local
-from .services import aprobar_gasto, corregir_snapshot_componentes, decidir_ajuste, rechazar_gasto, registrar_ajuste_costo, registrar_ajuste_gasto, registrar_gasto
+from .services import ConflictoClaveReintento, aprobar_gasto, corregir_snapshot_componentes, decidir_ajuste, rechazar_gasto, registrar_ajuste_costo, registrar_ajuste_gasto, registrar_gasto
 
 
 class PuedeVerCostosPaciente(BasePermission):
@@ -766,10 +766,15 @@ class GastoViewSet(AuditaLecturaFinanciera, BaseModelViewSet):
                 request.user,
                 serializer.validated_data.get("reemplaza"),
                 aprobado=serializer.validated_data.get("aprobado"),
+                clave_reintento=serializer.validated_data.get("clave_reintento"),
+                referencia_documento=serializer.validated_data.get("referencia_documento", ""),
             )
+        except ConflictoClaveReintento as error:
+            return Response({"clave_reintento": error.messages}, status=status.HTTP_409_CONFLICT)
         except DjangoValidationError as error:
             raise ValidationError(self._error_validacion(error)) from error
-        return Response(self.get_serializer(gasto).data, status=status.HTTP_201_CREATED)
+        codigo = status.HTTP_200_OK if getattr(gasto, "reutilizado", False) else status.HTTP_201_CREATED
+        return Response(self.get_serializer(gasto).data, status=codigo)
 
     @action(detail=True, methods=["post"], url_path="aprobar")
     def aprobar(self, request, pk=None):

@@ -120,9 +120,16 @@ error o una restricción de permisos en uno no oculta ni convierte en cero a los
 demás. Son magnitudes distintas del mismo período y **no se suman**: el Resumen no
 publica un total común.
 
-**Gastos** muestra cinco cifras: aprobados, por aprobar, distribuido, sin distribuir
-y gastos mensuales pendientes. El aprobado ya contiene lo distribuido:
-**aprobado = distribuido + sin distribuir**. Las cifras corresponden al mes, área y
+**Gastos** muestra seis cifras: aprobados, por aprobar, distribuido, disponibilidad
+(sin actividad), sin distribuir y gastos mensuales pendientes. El aprobado ya contiene
+lo distribuido: **aprobado = distribuido + disponibilidad + sin distribuir**
+(#37, 03/12/2026). La *disponibilidad* es el saldo de gastos cuyo último reparto
+quedó «Sin actividad acreditada» (el área no tuvo atenciones en el mes): es un
+resultado conocido, distinto de «sin distribuir» (reparto pendiente o sin calcular) y
+de un dato faltante. La invariante se cumple en el total y en cada fila por área y
+concepto (prueba `DisponibilidadReportesTests`); mientras el reparto se actualiza,
+`distribuido`, `disponibilidad` y `sin_distribuir` se muestran como «Actualización
+pendiente». Abrir «Disponibilidad» lleva a los repartos con resultado «Sin actividad». Las cifras corresponden al mes, área y
 permisos elegidos, no necesariamente a todo el hospital.
 
 **Pagos y cobros** muestra cobros netos, pagos netos, su diferencia y la cantidad de
@@ -266,6 +273,16 @@ exista una **regla vigente** para ese concepto y ámbito, y que haya **atencione
 elegibles** en el período. Si falta alguna, se muestra el motivo y se conserva el
 saldo sin distribuir.
 
+**Aviso de posible doble conteo (#37).** Al registrar una regla, la API responde
+`advertencias` y la pantalla las muestra tras guardar (la regla se registra igual;
+no bloquea). Hay un aviso cuando el código o el nombre del concepto de gasto es
+igual —sin distinguir mayúsculas ni tildes— al código o nombre de un componente
+directo activo, de una prestación activa de la misma institución: allí el mismo
+recurso podría contarse como costo directo y como gasto compartido. La heurística
+usa sólo campos existentes. **Límites:** no detecta sinónimos («Luz» vs «Energía
+eléctrica») ni recursos con nombres distintos, y puede marcar homónimos que en
+realidad no se solapan; no revisa conceptos ya configurados, sólo la regla recién creada.
+
 ### Ámbito: por área o institucional
 
 Desde el 18/09/2026 el ámbito puede ser un **área** o la **institución completa**. Un
@@ -395,6 +412,18 @@ Verificación: pruebas de interfaz con API simulada en `frontend/e2e/finanzas-ui
 snapshot, permisos, teclado y 390 px) y `frontend/e2e/inicio-ui.spec.js` (fila de
 Inicio, sin permiso, sin pendientes y consulta fallida). Límite: los contratos de API se
 simularon; el backend se prueba por separado.
+
+**Dimensiones y datos pendientes (#39).** El resumen de costos agrupa también
+**por flujo** (el del nodo de la atención; «Sin flujo registrado» si no hay) y **por
+profesional** (quien confirmó la atención, `autor` del hecho; «Sin profesional
+registrado» cuando la atención la cerró el sistema o no tiene autor). Se calculan con
+el mismo alcance de costos y sensibilidad que el resto: un hecho fuera de alcance no
+aparece en ninguna dimensión. No existe dimensión por paciente. El profesional es
+quien registra la atención en el sistema, no necesariamente quien la brindó.
+Junto al resultado, `datos_pendientes.gastos_esperados_sin_cargar` informa los
+controles de gasto esperado del mes aún sin cargar (cantidad y hasta 20 conceptos),
+con el mismo calendario y alcance de gastos; quien no tiene permiso de gastos recibe
+`visible: false` y `cantidad: null`, nunca un cero.
 
 ## Pagos y cobros
 
@@ -610,7 +639,24 @@ si ya está cargado. La clave de los usuarios nuevos sale de `DEMO_PASSWORD`.
 
 ## Antecedentes
 
+## Identidad de la carga de un gasto
+
+- **Reintento seguro.** `POST /api/gastos/` acepta `clave_reintento` (UUID, opcional,
+  única por institución). La misma clave con la misma carga devuelve el gasto ya
+  creado (HTTP 200, sin segunda fila); con otra carga responde 409 y no registra
+  nada. Sin clave, el comportamiento no cambia. El formulario web genera una clave
+  por apertura.
+- **Comprobante de origen.** `referencia_documento` (texto libre, hasta 120
+  caracteres, opcional). No hay validación fiscal. Si otro gasto de la institución
+  tiene el mismo comprobante (sin distinguir mayúsculas ni espacios en los
+  extremos), el gasto igual se crea y la respuesta trae `advertencias` con el
+  número del gasto previo. El aviso no bloquea.
+- **Límite.** La detección de comprobantes repetidos es sólo informativa: no
+  garantiza unicidad ni sustituye una validación contra el sistema fiscal.
+
 El diseño lote por lote —reparto por actividad, unidad monetaria, aprobaciones,
 dinero, reportería y usabilidad— y el cierre de la demo del 15/09/2026 están
 archivados en [`docs/historico/plans/`](../../historico/plans/) y
 [`docs/historico/estado-post-demo-2026-09-15.md`](../../historico/estado-post-demo-2026-09-15.md).
+
+Vocabulario y un ejemplo trazado con la demo: [`vocabulario-y-ejemplos.md`](vocabulario-y-ejemplos.md).

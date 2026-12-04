@@ -14,6 +14,7 @@ from .permisos import (
     instituciones_admin_financiero,
     tiene_concesion_financiera,
 )
+from .calendario import gastos_esperados_sin_cargar
 from .reportes_costos import rango_mes_local, resumir_costos
 
 
@@ -75,5 +76,9 @@ class ReporteCostosViewSet(AuditaLecturaFinanciera, viewsets.GenericViewSet):
         datos.update(
             institucion=ctx["institucion"], area=ctx.get("area"),
             periodo_economico=ctx["periodo_economico"],
+            datos_pendientes={"gastos_esperados_sin_cargar": gastos_esperados_sin_cargar(
+                request.user, ctx["institucion"], ctx["periodo_economico"],
+                area_id=ctx.get("area"), area_sin_asignar=ctx["area_sin_asignar"],
+            )},
         )
         return self.auditar_respuesta(Response(datos), grupos=grupos)

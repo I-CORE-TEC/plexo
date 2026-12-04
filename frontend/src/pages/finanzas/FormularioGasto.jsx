@@ -19,6 +19,8 @@ export default function FormularioGasto({ tipo, fila, mes, institucion, permisos
   const qc = useQueryClient();
   const toast = useToast();
   const guardandoRef = useRef(false);
+  // Una clave por apertura del formulario: un reintento del mismo alta no duplica el gasto.
+  const claveReintento = useRef(crypto.randomUUID());
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [incierto, setIncierto] = useState(false);
@@ -30,7 +32,7 @@ export default function FormularioGasto({ tipo, fila, mes, institucion, permisos
     monto_referencia: fila?.monto_referencia ?? "",
     mes: tipo === "version" ? "" : mes,
     hasta: tipo === "version" ? (fila.vigente_hasta?.slice(0, 7) || "") : "",
-    codigo: "", nombre: "", sensible: false, motivo: "",
+    codigo: "", nombre: "", sensible: false, motivo: "", comprobante: "",
     estado: fila?.estado_carga || "falta_cargar",
   });
   const set = (campo, valor) => setDatos((d) => ({ ...d, [campo]: valor }));
@@ -73,6 +75,7 @@ export default function FormularioGasto({ tipo, fila, mes, institucion, permisos
       if (esCarga) resultado = await api.post("/gastos/", {
         institucion: institucion.id, concepto: concepto.id, area,
         importe: datos.importe.replace(",", "."), periodo_economico: `${datos.mes}-01`, aprobado,
+        clave_reintento: claveReintento.current, referencia_documento: datos.comprobante.trim(),
         ...(tipo === "reemplazo" ? { reemplaza: fila.id } : {}),
       });
       if (tipo === "concepto") await api.post("/conceptos-gasto/", {
@@ -96,6 +99,7 @@ export default function FormularioGasto({ tipo, fila, mes, institucion, permisos
       });
       await qc.invalidateQueries({ queryKey: ["finanzas"] });
       toast.ok(esCarga ? `Gasto #${resultado.id} registrado: ${resultado.estado === "aprobado" ? "aprobado" : "pendiente de aprobación"}.` : "Operación registrada.");
+      if (esCarga) for (const aviso of resultado.advertencias || []) toast.info(aviso);
       onClose();
     } catch (err) {
       const mensajes = typeof err.data === "object" ? Object.values(err.data || {}).flat().join(" · ") : err.message;
@@ -143,6 +147,7 @@ export default function FormularioGasto({ tipo, fila, mes, institucion, permisos
         {(esCarga || tipo === "ajuste") && <Field label={tipo === "ajuste" ? "Ajuste en ARS (positivo o negativo)" : "Importe en ARS"} ayuda="Hasta dos decimales, sin separador de miles.">
           <Input required inputMode="decimal" pattern={tipo === "ajuste" ? "-?[0-9]+([.,][0-9]{1,2})?" : "[0-9]+([.,][0-9]{1,2})?"} value={datos.importe} onChange={(e) => set("importe", e.target.value)} />
         </Field>}
+        {esCarga && <Field label="Comprobante (opcional)" ayuda="Número o referencia del comprobante de origen. No se valida fiscalmente; si ya existe en otro gasto, te avisamos sin bloquear."><Input maxLength={120} value={datos.comprobante} onChange={(e) => set("comprobante", e.target.value)} /></Field>}
         {["rechazar", "ajuste", "version"].includes(tipo) && <Field label="Motivo"><Textarea required maxLength={255} value={datos.motivo} onChange={(e) => set("motivo", e.target.value)} /></Field>}
         {tipo === "indicar" && <Field label="Estado de carga"><Select value={datos.estado} onChange={(e) => set("estado", e.target.value)}>
           {Object.entries(ESTADOS_CARGA).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}

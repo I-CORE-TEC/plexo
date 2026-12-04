@@ -187,7 +187,7 @@ jobs:
                   "esquema_openapi_sha256": esquema or None,
                   "check_deploy_silenciados": [c.strip() for c in e["SILENCIADOS"].split(",") if c.strip()],
                   "no_corre_aca": [
-                      "Playwright con stack completo y datos sembrados (playwright.config.js, Guardia)",
+                      "Playwright con stack completo y datos sembrados (playwright.config.js); el recorrido de Guardia corre en e2e-guardia.yml",
                       "e2e-portal.yml corre en SQLite, no en PostgreSQL",
                   ],
               }, f, ensure_ascii=False, indent=2)
@@ -215,7 +215,7 @@ jobs:
             echo
             echo "\`skipped\`: no corrió porque falló una compuerta anterior."
             echo
-            echo "No corre acá: Playwright con stack completo (\`playwright.config.js\`, Guardia); \`e2e-portal.yml\` usa SQLite."
+            echo "No corre acá: Playwright con stack completo (\`playwright.config.js\`); Guardia corre en \`e2e-guardia.yml\`; \`e2e-portal.yml\` usa SQLite."
             echo "Detalle y logs: artefacto \`evidencia-backend-$SHA_PROBADO-$GITHUB_RUN_ATTEMPT\`."
           } >> "$GITHUB_STEP_SUMMARY"
 

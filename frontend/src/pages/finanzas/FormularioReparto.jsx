@@ -21,6 +21,7 @@ export default function FormularioReparto({ tipo, fila, mes, institucion, permis
   const [motivo, setMotivo] = useState("");
   const [confirmacionOperativa, setConfirmacionOperativa] = useState(false);
   const [error, setError] = useState("");
+  const [advertencias, setAdvertencias] = useState([]);
   const [guardando, setGuardando] = useState(false);
   const areasPermitidas = areas.filter((item) => permisos.permite(ACCION, item.id));
   const areaElegida = areas.find((item) => String(item.id) === area);
@@ -66,7 +67,7 @@ export default function FormularioReparto({ tipo, fila, mes, institucion, permis
             : {}),
         } : {}),
       };
-      await api.post(esCobertura ? "/coberturas-actividad/" : "/reglas-reparto/", {
+      const creado = await api.post(esCobertura ? "/coberturas-actividad/" : "/reglas-reparto/", {
         ...base,
         ...(esCobertura
           ? { confirmacion_operativa: confirmacionOperativa }
@@ -74,6 +75,9 @@ export default function FormularioReparto({ tipo, fila, mes, institucion, permis
       });
       await qc.invalidateQueries({ queryKey: ["finanzas"] });
       toast.ok(esCobertura ? "Actividad verificada para repartir." : "Regla de reparto registrada.");
+      // La regla ya está guardada: si hay un posible doble conteo, se muestra
+      // antes de cerrar para que quien configura lo revise (no bloquea).
+      if (creado?.advertencias?.length) { setAdvertencias(creado.advertencias); return; }
       onClose();
     } catch (err) {
       setError(typeof err.data === "object"
@@ -91,6 +95,15 @@ export default function FormularioReparto({ tipo, fila, mes, institucion, permis
     : resumen?.cobertura_operativa_confirmada
       ? "Actividad verificada"
       : "Integridad técnica verificada";
+
+  if (advertencias.length) return <Modal title="Regla registrada: revisá un posible doble conteo" onClose={onClose} width={640}
+    footer={<Button onClick={onClose}>Entendido</Button>}>
+    <div role="status" className="space-y-3 text-md">
+      <p>La regla se guardó. Detectamos que el concepto podría representar el mismo recurso que un costo directo ya configurado:</p>
+      <ul className="list-disc space-y-2 pl-5">{advertencias.map((item) => <li key={item.componente}>{item.mensaje}</li>)}</ul>
+      <p className="text-sm text-texto-debil">Es un aviso por coincidencia de código o nombre; no bloquea ni cambia el reparto.</p>
+    </div>
+  </Modal>;
 
   return <Modal title={esCorreccion
     ? `Corregir ${esCobertura ? "cobertura" : "regla"}`

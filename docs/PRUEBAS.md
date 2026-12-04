@@ -150,6 +150,28 @@ dos corridas independientes.
 Las pruebas de concurrencia **exigen PostgreSQL**; contra SQLite no valen y se
 saltean. Por eso CI levanta un Postgres 16, la misma mayor que producción.
 
+## Contención real (#6)
+
+Carreras por la API pública, con PostgreSQL real: un `APIClient` por hilo, los
+dos hilos entran juntos a la transacción con `Barrier` (sin `sleep`) y se
+comprueba que queda **un único efecto**, que el segundo actor recibe un 4xx
+manejable (nunca 500 ni estado parcial) y que el rastro tiene **una** entrada.
+No son pruebas de carga ni cambian la estrategia de candados.
+
+| Carrera | Prueba | Resultado esperado |
+|---|---|---|
+| Dos operadores, una cama | `casos.test_contencion_issue6.CamasContencionIssue6Tests.test_dos_operadores_por_una_cama_dejan_una_estadia_y_un_evento` | 200 + 400; una estadía abierta y un evento |
+| Un caso, dos camas | `...CamasContencionIssue6Tests.test_dos_camas_para_el_mismo_caso_dejan_una_sola_internacion` | 200 + 400; una internación |
+| Dos boxes, el mismo paciente | `...LlamadoBoxContencionIssue6Tests.test_dos_boxes_por_el_mismo_paciente_dejan_un_box_y_un_llamado` | 200 + 400; un box y un evento «Llamado» |
+| Doble entrega de un pedido | `farmacia.test_contencion_issue6.EntregaDobleContencionIssue6Tests.test_doble_entrega_del_mismo_pedido_mueve_stock_una_sola_vez` | 200 + 400; una transferencia, stock 70/30 |
+| Dos consumos, última unidad | `...UltimoStockContencionIssue6Tests.test_dos_consumos_sobre_la_ultima_unidad_dejan_stock_cero_y_un_movimiento` | 201 + 400; stock 0 y un movimiento |
+| Dos pacientes, el mismo box | `...LlamadoBoxContencionIssue6Tests.test_dos_pacientes_en_el_mismo_box_dejan_uno_solo_adentro` | 200 + 400 («está ocupado»); un paciente adentro y un llamado |
+
+**Defecto encontrado y corregido:** `motor.llamar` comprobaba «un consultorio,
+un paciente» con una lectura sin candado; dos llamados de pacientes distintos
+al mismo box devolvían 200 los dos. Ahora bloquea la fila del `Box` antes del
+chequeo (orden de candados: fila del caso, después box).
+
 ## Dos specs que conviene borrar
 
 `e2e/_tmp_caso7.spec.js` y `e2e/_tmp_turnos.spec.js` quedaron de una prueba manual,
@@ -177,12 +199,56 @@ Dos workflows corren en cada pull request (y sobre `main`, como se indica en cad
   necesita una base: juntarlo haría esperar lo rápido por lo lento.
 
 Los recorridos de Playwright que necesitan el stack completo y datos sembrados
-(unos 15 minutos) **no** corren ahí todavía. Sí corren dos workflows de Playwright:
+(unos 15 minutos) **no** corren ahí todavía, salvo el recorrido de Guardia (abajo).
+Sí corren tres workflows de Playwright:
 
 - **`e2e-ui.yml`** — los recorridos con la API interceptada: alcanza con Vite.
 - **`e2e-portal.yml`** — la app del paciente (`playwright.portal-app.config.js`)
   contra el backend real, en SQLite, con un escenario mínimo: `seed_guardia` y
   `seed_portal_e2e`. Corre también si cambia el backend.
+- **`e2e-guardia.yml`** — el recorrido clínico de Guardia, con navegador, Django y
+  PostgreSQL 16 (ver «Guardia E2E en CI (#5)»).
+
+### Guardia E2E en CI (#5)
+
+**`e2e-guardia.yml`** protege el recorrido clínico de referencia con un paciente que
+camina por la interfaz real (navegador, Django y PostgreSQL 16, nada interceptado):
+admisión → triage (prioridad) → fila y box (llamada y vuelta a la cola) → conducta
+(derivar a Cardiología) → estudio a Laboratorio → retorno del resultado →
+internación con cama asignada. Corre en cada pull request, en `main` y `qa`, y a
+mano; sin filtro de rutas, porque lo puede romper el backend, el frontend o un seed.
+
+| Pieza | Qué hace |
+|---|---|
+| `frontend/playwright.guardia.config.js` | Config propia: levanta su Django y su Vite, un solo worker. Es independiente de `playwright.config.js` (la demo compartida). |
+| `frontend/e2e/guardia/setup.js` | Siembra con `seed_guardia` (borra los casos y recrea flujos, boxes, camas y usuarios) y **falla con el motivo** si falta algo: base no descartable, usuario que no ingresa, flujo sin publicar, cola con gente. No hay `test.skip` en este recorrido. |
+| `frontend/e2e/guardia-aceptacion.spec.js` | El recorrido: ocho pasos con nombre, cinco personas con sesión propia. Cada paso afirma el efecto (prioridad Urgente, «llamado a Consultorio 1», box ocupado, paciente de vuelta en la fila, caso esperando, resultado «Alterado», derivaciones, cama asignada). |
+
+**Aislamiento.** La base tiene que ser descartable: sin `GUARDIA_E2E_BASE_DESCARTABLE=1`
+el setup se niega a correr, porque `seed_guardia` borra los casos de la institución.
+En CI es un servicio PostgreSQL vacío del job. Cada corrida deja la base en estado
+conocido y crea su propio paciente (sufijo del reloj): no usa a nadie de la demo.
+
+**Dos corridas consecutivas.** El workflow ejecuta la suite **dos veces seguidas contra
+la misma base** (pasos «primera corrida» y «segunda corrida»). Si la segunda
+dependiera de lo que dejó la primera, se vería ahí.
+
+**Diagnóstico.** Todo error empieza con `[Guardia E2E · paso N · nombre]` y cada
+expectativa lleva un mensaje que dice qué debía pasar («el triage Rojo debía dejar el
+caso en prioridad Urgente»). Si falla, el workflow sube trazas y capturas
+(`playwright-guardia-<sha>`, 7 días).
+
+Para correrla en local, sobre una base **propia y vacía** (`DATABASE_URL`):
+
+```bash
+cd backend && python manage.py migrate --noinput
+cd ../frontend && GUARDIA_E2E_BASE_DESCARTABLE=1 npm run e2e:guardia
+```
+
+**Límites.** Cubre la rama «derivar → estudio → internación»; las ramas de alta,
+observación y las otras especialidades siguen sin E2E propio. El `test.skip` de
+`fila.spec.js` («adelantar un lugar») no está en este recorrido y se conserva: es de
+la suite de la demo compartida. La suite de backend sigue en `backend.yml`.
 
 ### Evidencia por SHA (#172, AUD-031)
 
@@ -206,8 +272,9 @@ por `DJANGO_CHECKS_SILENCIADOS`: CI no tiene respaldo que vigilar. Un aviso nuev
 se silencia ahí sólo con motivo escrito en el workflow.
 
 Lo que esta evidencia **no** cubre se lista en el mismo resumen: los recorridos
-de Playwright con stack completo (`playwright.config.js`, Guardia) no corren en
-CI, y `e2e-portal.yml` usa SQLite. Un verde de `backend.yml` no los acredita.
+de Playwright con stack completo de la demo compartida (`playwright.config.js`) no
+corren en CI, y `e2e-portal.yml` usa SQLite. El recorrido de Guardia tiene su
+propio check (`e2e-guardia.yml`). Un verde de `backend.yml` no los acredita.
 
 ## El estado de hoy
 

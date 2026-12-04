@@ -25,13 +25,14 @@ from apps.formularios.models import Campo, Formulario
 from apps.instituciones.models import Area, Institucion
 from apps.registros.models import Ciudadano, HistoriaClinica
 from apps.simulacion.perfiles import DOMINIO
+from apps.admin_lecturas_pruebas import MotivoDeclaradoAlEntrar
 
 # Admins registrados sin institución propia ni derivable. Quedan fuera del
 # alcance a propósito y figuran como hueco en la matriz de permisos.
 SIN_INSTITUCION = {
     "auth.group": "Grupos de permisos de Django: son globales, no institucionales.",
-    "portal.cuentapaciente": "La cuenta del portal es del paciente, no de una institución (decisión pendiente).",
-    "portal.eventoportal": "Eventos de la cuenta del portal: misma situación que la cuenta.",
+    "portal.cuentapaciente": "La cuenta del portal es del paciente: solo superusuario, con motivo y lectura registrada (AUD-042).",
+    "portal.eventoportal": "Eventos de la cuenta del portal: misma regla que la cuenta.",
     "financiadores.codigofinanciador": "Diccionario de un financiador, no de una institución: sólo superusuario.",
 }
 
@@ -41,7 +42,7 @@ def url(modelo, accion="changelist", pk=None):
                    args=[pk] if pk is not None else [])
 
 
-class AdminAlcanceInstitucionalAuditoria172Tests(TestCase):
+class AdminAlcanceInstitucionalAuditoria172Tests(MotivoDeclaradoAlEntrar, TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.a = Institucion.objects.create(nombre="Hospital Alfa sintetico")

@@ -101,3 +101,36 @@ def gastos_de_control_mensual(gastos, usuario):
         When(area_id__isnull=True, then=Exists(controles.filter(area_id__isnull=True))),
         default=Exists(controles.filter(area_id=OuterRef("area_id"))),
     )).filter(en_control_mensual=True)
+
+
+def gastos_esperados_sin_cargar(usuario, institucion_id, periodo, area_id=None, area_sin_asignar=False, limite=20):
+    """Controles de gasto esperado del mes aún sin cargar, para mostrar junto a otros reportes.
+
+    Se resuelve con el mismo calendario y alcance de `ver_gastos`. Quien no tiene
+    ese permiso recibe `cantidad: None` y `visible: False`: no se le presenta un
+    cero que parezca "nada pendiente".
+    """
+    from .permisos import concesiones_financieras_de, instituciones_admin_financiero
+
+    accion = ConcesionFinanciera.Accion.VER_GASTOS
+    autorizado = usuario.is_superuser or instituciones_admin_financiero(usuario, accion).filter(
+        institucion_id=institucion_id,
+    ).exists() or concesiones_financieras_de(usuario, accion).filter(membresia__institucion_id=institucion_id).exists()
+    if not (usuario.is_active and autorizado):
+        return {"visible": False, "cantidad": None, "detalle": []}
+    expectativas = en_alcance_financiero(ExpectativaGasto.objects.all(), usuario, accion).filter(institucion_id=institucion_id)
+    if area_id:
+        expectativas = expectativas.filter(area_id=area_id)
+    elif area_sin_asignar:
+        expectativas = expectativas.filter(area_id__isnull=True)
+    filas = calendario_mensual(expectativas, usuario, periodo).filter(
+        estado_carga=IndicacionCargaGasto.Estado.FALTA_CARGAR,
+    ).order_by("concepto__nombre", "area_id", "id")
+    return {
+        "visible": True,
+        "cantidad": filas.count(),
+        "detalle": [
+            {"concepto": f["concepto_id"], "concepto_nombre": f["concepto__nombre"], "area": f["area_id"]}
+            for f in filas.values("concepto_id", "concepto__nombre", "area_id")[:limite]
+        ],
+    }
