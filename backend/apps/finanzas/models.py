@@ -1069,8 +1069,17 @@ class CoberturaActividadCosteable(models.Model):
 
 
 class ReglaRepartoActividad(models.Model):
-    """Regla versionada de reparto por cantidad de atenciones del mismo ámbito."""
+    """Regla versionada de reparto del gasto entre las atenciones del mismo ámbito.
 
+    La base elige la proporción: cantidad de atenciones (reparto en partes
+    iguales) u horas de internación (proporcional a los minutos de cada caso).
+    """
+
+    class Base(models.TextChoices):
+        ACTIVIDAD = "actividad", "Cantidad de atenciones"
+        HORAS_INTERNACION = "horas_internacion", "Horas de internación"
+
+    base = models.CharField(max_length=20, choices=Base.choices, default=Base.ACTIVIDAD, db_default=Base.ACTIVIDAD)
     concepto = models.ForeignKey(ConceptoGasto, on_delete=models.PROTECT)
     institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT)
     area = models.ForeignKey("instituciones.Area", on_delete=models.PROTECT, null=True, blank=True)
@@ -1098,6 +1107,8 @@ class ReglaRepartoActividad(models.Model):
 
     def clean(self):
         super().clean()
+        if self.base == self.Base.HORAS_INTERNACION and not self.area_id:
+            raise ValidationError("El reparto por horas de internación requiere un área.")
         if self.vigente_desde and self.vigente_desde.day != 1:
             raise ValidationError("La regla de reparto empieza el primer día del mes.")
         if self.vigente_hasta and self.vigente_hasta.day != 1:
@@ -1161,6 +1172,15 @@ class RepartoGasto(models.Model):
         SIN_COBERTURA = "sin_cobertura", "Sin cobertura acreditada"
         ACTIVIDAD_INCOMPLETA = "actividad_incompleta", "Actividad técnicamente incompleta"
         FUENTE_NO_ELEGIBLE = "fuente_no_elegible", "Fuente no elegible"
+        SIN_ATENCIONES_PARA_ATRIBUIR = (
+            "sin_atenciones_para_atribuir", "Hay horas de internación pero ninguna atención a la que atribuirlas",
+        )
+
+    class MotivoNoAtribuido(models.TextChoices):
+        SIN_HORAS = "sin_horas", "Sin horas de internación en el período"
+        CASO_SIN_ATENCION = (
+            "caso_sin_atencion", "Casos con horas de internación sin atención a la que atribuir su parte",
+        )
 
     gasto = models.ForeignKey(Gasto, on_delete=models.PROTECT, related_name="repartos")
     regla = models.ForeignKey(ReglaRepartoActividad, on_delete=models.PROTECT, null=True, blank=True)
@@ -1173,6 +1193,10 @@ class RepartoGasto(models.Model):
     saldo_no_atribuido_centavos = models.BigIntegerField(default=0)
     estado = models.CharField(max_length=20, choices=Estado.choices)
     motivo = models.CharField(max_length=30, choices=Motivo.choices, blank=True)
+    # Sólo en reglas por horas: por qué parte del saldo queda sin atribuir y los
+    # minutos de internación del área en el mes usados como base (auditoría).
+    motivo_no_atribuido = models.CharField(max_length=20, choices=MotivoNoAtribuido.choices, blank=True, db_default="")
+    minutos_base_total = models.PositiveBigIntegerField(null=True, blank=True)
     reemplaza = models.OneToOneField(
         "self", on_delete=models.PROTECT, null=True, blank=True, related_name="reemplazado_por"
     )
@@ -1219,6 +1243,8 @@ class AtribucionReparto(models.Model):
     reparto = models.ForeignKey(RepartoGasto, on_delete=models.PROTECT, related_name="atribuciones")
     hecho = models.ForeignKey(HechoAtencionCosteable, on_delete=models.PROTECT, related_name="atribuciones_reparto")
     importe_centavos = models.BigIntegerField()
+    # Minutos de internación del caso en el área y mes (sólo reglas por horas).
+    minutos_base = models.PositiveBigIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["reparto_id", "hecho_id"]
