@@ -4,6 +4,7 @@ from django.http import Http404
 from rest_framework.exceptions import NotFound
 
 from apps.admin_alcance import AlcanceInstitucionalAdmin, AlcanceInstitucionalInline
+from apps.admin_lecturas import LecturaAuditadaAdmin
 from apps.formularios.integridad import bloquear_formularios, congelar_formularios
 from apps.formularios.models import Campo
 
@@ -22,7 +23,8 @@ class EventoCasoInline(AlcanceInstitucionalInline, admin.TabularInline):
 
 
 @admin.register(Caso)
-class CasoAdmin(AlcanceInstitucionalAdmin, admin.ModelAdmin):
+class CasoAdmin(LecturaAuditadaAdmin, AlcanceInstitucionalAdmin, admin.ModelAdmin):
+    ciudadano_path = "ciudadano"
     list_display = ("id", "version", "estado", "prioridad", "area_actual", "asignado_a", "creado")
     list_filter = ("estado", "prioridad", "institucion")
     search_fields = ("ciudadano__nombre", "ciudadano__apellido")
@@ -48,20 +50,24 @@ class CasoAdmin(AlcanceInstitucionalAdmin, admin.ModelAdmin):
 
 
 @admin.register(ItemFila)
-class ItemFilaAdmin(AlcanceInstitucionalAdmin, admin.ModelAdmin):
+class ItemFilaAdmin(LecturaAuditadaAdmin, AlcanceInstitucionalAdmin, admin.ModelAdmin):
+    ciudadano_path = "caso__ciudadano"
     list_display = ("ticket", "caso", "nodo", "urgente", "orden", "atendido")
     list_filter = ("urgente", "atendido")
 
 
 @admin.register(EventoCaso)
-class EventoCasoAdmin(AlcanceInstitucionalAdmin, admin.ModelAdmin):
+class EventoCasoAdmin(LecturaAuditadaAdmin, AlcanceInstitucionalAdmin, admin.ModelAdmin):
+    ciudadano_path = "caso__ciudadano"
     list_display = ("titulo", "caso", "autor", "fecha")
     search_fields = ("titulo",)
 
 
 @admin.register(EntregaIntegracion)
-class EntregaIntegracionAdmin(AlcanceInstitucionalAdmin, admin.ModelAdmin):
+class EntregaIntegracionAdmin(LecturaAuditadaAdmin, AlcanceInstitucionalAdmin, admin.ModelAdmin):
     """Estado de los envíos POST (#172 AUD-006). Sólo lectura: se concilia por comando."""
+
+    ciudadano_path = "caso__ciudadano"
 
     list_display = ("id", "titulo", "caso", "metodo", "estado", "intentos", "codigo_http", "resultado",
                     "disponible_en", "terminado_en")
