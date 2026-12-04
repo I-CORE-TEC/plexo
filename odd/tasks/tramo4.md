@@ -50,15 +50,15 @@ Branches: one feature branch per unit from origin/main (078731d), worktrees unde
 
 | ID | Spec | Unit | Route | Status | Commit/PR |
 |---|---|---|---|---|---|
-| T1 | S2-S5 | Financiadores closing (trace test, seed, demo guide, #215 matrix) | delegated writer | review/CI | PR #301 (657c555) |
-| T2 | S6 | #36 expense identity | delegated writer | review/CI | PR #298 |
-| T3 | S7-S8 | #37/#39 reports | delegated writer | review/CI | PR #299 |
-| T4 | S9 | #9/#11/#12 tests + docs | delegated writer | review/CI | PR #302 |
-| T5 | S10 | inpatient intervals + institutional start date | delegated writer | pending | |
-| T6 | S11 | AUD-042 admin reads + exceptional operator | inline strong tier + verifier | verifier running | PR #303 (3e9a045) |
-| T7 | S12-S14 | #6 contention tests (+ box lock fix inline), #5 Guardia E2E CI; H-25 already done (Shell.jsx:481) | delegated writers; fix strong tier + verifier | #6 review/CI, #5 writer running | PR #300 (185bed5, dd2ed95) |
-| T8 | S15 | portal acceptance evidence | inline | pending | |
-| T9 | S1 | batches: validation, promotion, comments, In QA | inline | pending | |
+| T1 | S2-S5 | Financiadores closing (trace test, seed, demo guide, #215 matrix) | delegated writer | merged main | PR #301 (657c555) |
+| T2 | S6 | #36 expense identity | delegated writer | merged main | PR #298 (c9b58e3) |
+| T3 | S7-S8 | #37/#39 reports | delegated writer | merged main | PR #299 (3b95337) |
+| T4 | S9 | #9/#11/#12 tests + docs | delegated writer | merged main | PR #302 (adc0065) |
+| T5 | S10 | inpatient hours by interval (cost report base) | delegated writer | CI | PR #305 (eff3bb1, eb33f05 es-AR format) |
+| T6 | S11 | AUD-042 admin reads + exceptional operator | inline strong tier + verifier | merged main, verifier PASS | PR #303 (a00c75c) |
+| T7 | S12-S14 | #6 contention tests (+ box lock fix inline), #5 Guardia E2E CI; H-25 already done (Shell.jsx:481) | delegated writers; fix strong tier + verifier | merged main, verifiers PASS | PR #300 (dd2ed95), PR #304 (cf83c3b) |
+| T8 | S15 | portal acceptance evidence | inline | CI evidence (App del paciente, backend real) | |
+| T9 | S1 | batches: validation, promotion, comments, In QA | inline | batch 1 promotion PR #306 | |
 
 ## Log
 
@@ -67,3 +67,4 @@ Branches: one feature branch per unit from origin/main (078731d), worktrees unde
 - L3 (2026-12-03) Decisión interna en nombre de OSTEL (#215, standing rule "Aceptación interna alcanza"): the current authorization circuit is the clinical contract. (1) PMO catalog: none applied, nothing inferred; (2) prescription stays optional per current policy; (3) validity/renewal/quantities: as the financier's auditor records them on approval; (4) no correction/replacement of attachments: only resubmission with a new revision; (5) authorization is not attention, invoice or payment.
 - L4 (2026-12-03) Triage by 4 read-only explorers on main 078731d; table above.
 - L5 (2026-12-03) PRs: #298 (#36 retry key + comprobante warning; same-key race fixed to 409), #299 (#37 disponibilidad, double-count warning; #39 flujo/profesional dimensions, pending expected expenses), #300 (#6 races; real defect found: two patients called into the same box both 200 -> `motor.llamar` now locks Box, RED [200,200] -> GREEN, 608 OK), #301 (#15/#18/#20/#215), #302 (#9/#11/#12 regression tests + vocabulary doc), #303 (AUD-042, RED 12F+3E -> GREEN 77 admin tests). #58: 42/43 done, H-25 skip link exists (Shell.jsx:481), H-09 -> #59.
+- L6 (2026-12-04) Real-user validation on local stack t4-valid (seed_entorno_demo): AUD-042 reason form, list/detail logged, portal Admin superuser-only, access log shows the Admin read (172-01..05); Finanzas summary disponibilidad + horas de internación + datos pendientes, flujo/profesional grouping, desktop + 390px (37-*, 39-*); duplicate comprobante warning (36-*); financier approves scheduled RXP request, case wait released, attention still pending (18-*); CSV export (20-*); skip link by keyboard (58-01). Shell-created data: none besides seeds; dates in the approval form set through the native input setter. Fix found in validation: internación hours used '927.67 h' -> es-AR format (eb33f05). Merged #303, #304 to main; promotion PR #306.
