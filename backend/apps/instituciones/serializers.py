@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from apps.geografia.serializers import CampoGeografia, DomicilioSerializerMixin
 
-from apps.common import instituciones_sin_identificar
+from apps.common import identifica_paciente
 
 from .models import Area, Box, Cama, EstadiaCama, Grupo, Institucion, Subarea
 
@@ -124,12 +124,7 @@ def _identifica_paciente(serializer, institucion_id) -> bool:
     leen sin identificar al paciente con el rol `reportes`. El conjunto se calcula
     una vez por serializer (o lo pasa la vista en el contexto).
     """
-    ocultas = serializer.context.get("instituciones_sin_identificar")
-    if ocultas is None:
-        request = serializer.context.get("request")
-        ocultas = instituciones_sin_identificar(request.user) if request is not None else frozenset()
-        serializer.context["instituciones_sin_identificar"] = ocultas
-    return institucion_id not in ocultas
+    return identifica_paciente(serializer, institucion_id)
 
 
 class CamaSerializer(serializers.ModelSerializer):

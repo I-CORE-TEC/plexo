@@ -173,6 +173,32 @@ def instituciones_sin_identificar(user):
         por_inst.setdefault(inst_id, set()).update(ROL_CAPACIDADES.get(rol, set()))
     return frozenset(inst for inst, caps in por_inst.items() if caps and caps <= {"reportes"})
 
+
+def identifica_paciente(serializer, institucion_id) -> bool:
+    """Falso si quien lee sólo tiene `reportes` en esa institución (AUD-039 P1).
+
+    El conjunto se calcula una vez por serializer (o lo pasa la vista en el
+    contexto como `instituciones_sin_identificar`).
+    """
+    ocultas = serializer.context.get("instituciones_sin_identificar")
+    if ocultas is None:
+        request = serializer.context.get("request")
+        ocultas = instituciones_sin_identificar(request.user) if request is not None else frozenset()
+        serializer.context["instituciones_sin_identificar"] = ocultas
+    return institucion_id not in ocultas
+
+
+def sin_filas_sin_identificar(qs, user, institucion_path):
+    """Saca las filas de las instituciones donde `user` lee sin identificar.
+
+    Para filtros y búsquedas que nombran a un paciente o a un caso: con ellos,
+    quien sólo tiene `reportes` podría preguntar «¿este caso/paciente aparece?»
+    aunque la fila salga en blanco.
+    """
+    ocultas = instituciones_sin_identificar(user)
+    return qs.exclude(**{f"{institucion_path}__in": ocultas}) if ocultas else qs
+
+
 def _institucion_de_objeto(obj, path):
     """Sigue una ruta ORM (p. ej. "version__flujo__institucion") hasta el id de
     la institución del objeto. `path="id"` devuelve el id del propio objeto."""

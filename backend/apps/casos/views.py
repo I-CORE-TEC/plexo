@@ -11,7 +11,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView
 
 from apps.auditoria.mixins import AuditaDetalleClinico
-from apps.common import BaseModelViewSet, tiene_capacidad
+from apps.common import BaseModelViewSet, sin_filas_sin_identificar, tiene_capacidad
 from apps.flujos.models import Conexion, Nodo, VersionFlujo
 from apps.instituciones.models import Box, Grupo
 from apps.financiadores.api_clinica import CoberturaCasoMixin
@@ -1173,6 +1173,10 @@ class ItemFilaViewSet(BaseModelViewSet):
         # La pantalla de Fila reordenaba por su cuenta con una regla distinta a
         # la de «Mi trabajo», así que «el siguiente» era otra persona según
         # dónde se mirara. El orden es del dominio: lo pone el servidor.
+        if self.request.query_params.get("caso") not in (None, ""):
+            # Filtrar por caso no sirve para sondear la cola donde se lee sin
+            # identificar (AUD-039 P1).
+            qs = sin_filas_sin_identificar(qs, self.request.user, "caso__institucion")
         if not self.request.query_params.get("ordering"):
             qs = motor.cola_ordenada(qs)
         return qs

@@ -49,6 +49,12 @@ Conviene saberlo antes de mostrarlo en una demo.
   identificarlos: `top_demoras[].paciente` y `.caso_id`, y `casos[].paciente` e
   `.id`, en `null`, con `identifica_paciente: false`. El Dashboard muestra
   «Paciente no visible» y esas filas no se abren.
+- La cola (`/api/items-fila/`) y los movimientos de farmacia
+  (`/api/movimientos-stock/`, también en CSV) salen con `persona`/`paciente` y
+  `caso` en `null` (y el `motivo` de un consumo vacío); filtrar por `?caso=` o
+  buscar no devuelve filas de esa institución, y `trazar-lote` cuenta los
+  consumos sin nombrar al paciente. Una barrida de todas las rutas GET de la API
+  lo fija en `test_reportes_sin_paciente_tramo4b`.
 - Nada más. No ve Estructura, Administración, Flujos, Casos, Padrón, Historia
   clínica, Internación, Farmacia, Red ni el Registro de accesos.
 

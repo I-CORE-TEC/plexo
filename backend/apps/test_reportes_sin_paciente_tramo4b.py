@@ -216,3 +216,107 @@ class TablerosSinPacienteTests(_Mundos):
                 self.assertEqual(datos["top_demoras"][0]["paciente"], "Paciente A")
                 self.assertEqual(datos["top_demoras"][0]["caso_id"], self.a.caso.pk)
         self.assertEqual(area.json()["casos"][0]["id"], self.a.caso.pk)
+
+
+class BarridaReportesSinPacienteTests(_Mundos):
+    """Barrida: ninguna ruta GET de la API identifica a un paciente de A ante
+    quien sólo tiene `reportes` en A (listado, detalle, CSV y acciones GET).
+
+    Las rutas que reportes no puede leer (403/404/405) no cuentan: ahí no hay
+    nada que filtrar. Cola, consumos de farmacia y estadías se cargan acá para
+    que la barrida tenga filas que mirar.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from apps.casos.models import Caso, ItemFila
+        from apps.farmacia.models import Movimiento
+
+        ahora = timezone.now()
+        Caso.objects.filter(pk=cls.a.caso.pk).update(area_actual=cls.a.area)
+        ItemFila.objects.create(caso=cls.a.caso, nodo=cls.a.nodo, ticket="A-BAR")
+        Movimiento.objects.create(
+            tipo=Movimiento.Tipo.CONSUMO, insumo=cls.a.insumo, lote=cls.a.lote, origen=cls.a.deposito,
+            cantidad=1, caso=cls.a.caso, motivo="Consumo de Paciente A",
+        )
+        Cama.objects.filter(pk=cls.a.cama.pk).update(estado=Cama.Estado.OCUPADA, caso=cls.a.caso, desde=ahora)
+        EstadiaCama.objects.create(cama=cls.a.cama, caso=cls.a.caso, desde=ahora)
+        Traslado.objects.create(origen=cls.inst_a, destino=cls.inst_b, caso_origen=cls.a.caso,
+                                ciudadano=cls.a.ciudadano, detalle="Paciente A")
+
+    def _identifica(self, texto):
+        marcas = ("Paciente A", "Libre A", self.a.ciudadano.documento, self.a.ciudadano_libre.documento)
+        return [m for m in marcas if m in texto]
+
+    def _contenido(self, respuesta):
+        if getattr(respuesta, "streaming", False):
+            return b"".join(respuesta.streaming_content).decode("utf-8", "replace")
+        return respuesta.content.decode("utf-8", "replace")
+
+    def test_ninguna_ruta_get_identifica_al_paciente(self):
+        from config.api import router
+
+        api = self.cliente(self.reportes_a)
+        fugas = []
+        for prefijo, viewset, _ in router.registry:
+            if "get" not in getattr(viewset, "http_method_names", ["get"]):
+                continue
+            base = f"/api/{prefijo}/"
+            urls = [base, base + "?formato=csv"]
+            for accion in viewset.get_extra_actions():
+                if "get" in accion.mapping and not accion.detail:
+                    urls.append(base + accion.url_path + "/")
+            listado = api.get(base)
+            if listado.status_code == 200 and listado.get("Content-Type", "").startswith("application/json"):
+                datos = listado.json()
+                filas = datos.get("results", []) if isinstance(datos, dict) else datos
+                for fila in filas[:3]:
+                    if isinstance(fila, dict) and "id" in fila:
+                        urls.append(f"{base}{fila['id']}/")
+                        for accion in viewset.get_extra_actions():
+                            if "get" in accion.mapping and accion.detail:
+                                urls.append(f"{base}{fila['id']}/{accion.url_path}/")
+            for url in urls:
+                respuesta = api.get(url)
+                if respuesta.status_code == 400:
+                    # Los tableros y reportes piden la institución: se reintenta con A.
+                    url += ("&" if "?" in url else "?") + f"institucion={self.inst_a.pk}"
+                    respuesta = api.get(url)
+                if respuesta.status_code != 200:
+                    continue
+                marcas = self._identifica(self._contenido(respuesta))
+                if marcas:
+                    fugas.append(f"{url} -> {marcas}")
+        self.assertEqual(fugas, [], "\n".join(fugas))
+
+    def test_filtros_y_busquedas_no_sondean_la_cola_ni_los_consumos(self):
+        api = self.cliente(self.reportes_a)
+        for url, params in (
+            ("/api/items-fila/", {"caso": self.a.caso.pk}),
+            ("/api/movimientos-stock/", {"caso": self.a.caso.pk}),
+            ("/api/movimientos-stock/", {"search": "Paciente"}),
+        ):
+            with self.subTest(url=url, params=params):
+                respuesta = api.get(url, params)
+                self.assertEqual(respuesta.status_code, 200, respuesta.content[:300])
+                self.assertEqual(_ids(respuesta), set())
+
+    def test_trazar_lote_no_nombra_a_quien_le_toco(self):
+        respuesta = self.cliente(self.reportes_a).get("/api/movimientos-stock/trazar-lote/", {"lote": self.a.lote.pk})
+        self.assertEqual(respuesta.status_code, 200, respuesta.content[:300])
+        datos = respuesta.json()
+        self.assertIs(datos["identifica_paciente"], False)
+        self.assertEqual(len(datos["pacientes"]), 1, "el consumo se sigue contando")
+        self.assertIsNone(datos["pacientes"][0]["paciente"])
+        self.assertIsNone(datos["pacientes"][0]["caso"])
+
+    def test_quien_opera_farmacia_y_cola_ve_completo(self):
+        api = self.cliente(self.admin_a)
+        cola = _filas(api.get("/api/items-fila/", {"caso": self.a.caso.pk}))
+        self.assertEqual(cola[0]["persona"], "Paciente A")
+        consumos = api.get("/api/movimientos-stock/", {"caso": self.a.caso.pk})
+        fila = _filas(consumos)[0]
+        self.assertEqual((fila["paciente"], fila["motivo"]), ("Paciente A", "Consumo de Paciente A"))
+        traza = api.get("/api/movimientos-stock/trazar-lote/", {"lote": self.a.lote.pk}).json()
+        self.assertEqual(traza["pacientes"][0]["paciente"], "Paciente A")
