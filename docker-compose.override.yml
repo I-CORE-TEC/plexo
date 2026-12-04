@@ -40,21 +40,38 @@ services:
   # corría la versión anterior sin que nada lo dijera. Es la misma clase de
   # falla muda que estos servicios existen para evitar.
   tiempos:
+    environment: &entorno-dev-worker
+      # Como `backend` en desarrollo: sin esto heredan ENTORNO=produccion del
+      # compose base con la clave de desarrollo y no arrancan (tramo 4b).
+      DJANGO_DEBUG: "true"
+      ENTORNO: desarrollo
     volumes:
       - ./backend:/app
 
   respaldos:
+    environment: *entorno-dev-worker
     volumes:
       - ./backend:/app
       - respaldos:/respaldos
 
   repartos:
+    environment: *entorno-dev-worker
     volumes:
       - ./backend:/app
 
   costos:
+    environment: *entorno-dev-worker
     volumes:
       - ./backend:/app
+
+  monitor:
+    environment: *entorno-dev-worker
+
+  integraciones:
+    environment: *entorno-dev-worker
+
+  geografia:
+    environment: *entorno-dev-worker
 
   frontend:
     # Anula el build de nginx del compose base: en dev usamos el dev server

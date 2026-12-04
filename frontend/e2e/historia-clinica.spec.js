@@ -434,7 +434,7 @@ test.describe("Alta de paciente duplicado", () => {
             count: 1,
             results: [{
               id: 987654, institucion: 1, codigo: "", nombre: "Juan", apellido: "Pérez",
-              documento: "30111222", fecha_nacimiento: "1974-09-11", obra_social: "PAMI",
+              documento: "30111222", fecha_nacimiento: "1974-09-11",
               domicilio: "", creado: "2020-01-01T10:00:00Z", condiciones: "", alergias: "",
               entradas: 0, estudios: 0, recetas_activas: 0, ultima: null, consentimiento: null,
             }],

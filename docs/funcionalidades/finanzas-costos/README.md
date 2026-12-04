@@ -453,11 +453,61 @@ controles de gasto esperado del mes aún sin cargar (cantidad y hasta 20 concept
 con el mismo calendario y alcance de gastos; quien no tiene permiso de gastos recibe
 `visible: false` y `cantidad: null`, nunca un cero.
 
+### Base del reparto: atenciones u horas de internación (#11, #37)
+
+Respuesta del titular: «Por horas de internación». Cada regla elige su **base** al
+crearla (campo `base`, pantalla «Repartir según»):
+
+- **Cantidad de atenciones** (`actividad`, valor por defecto): comportamiento histórico,
+  partes iguales entre las atenciones del área y el mes. Las reglas anteriores quedan así,
+  sin cambios.
+- **Horas de internación** (`horas_internacion`): requiere un **área**. El gasto se reparte
+  entre los **casos** en proporción a los minutos que cada uno pasó en camas del área
+  durante el mes del gasto, con las mismas reglas que la base temporal de más abajo
+  (estadías abiertas hasta el corte, sin doble cómputo, medianoche local del día 1).
+
+**Cómo se calcula.** Importes en centavos enteros con el método del mayor resto: cada
+caso recibe `saldo × minutos ÷ minutos totales` hacia abajo y los centavos sobrantes van a
+los casos con mayor resto; los empates se resuelven por identificador de caso ascendente,
+así el resultado es determinista y **la suma da exactamente el gasto** (sin redondeo
+silencioso). La parte de cada caso se divide en partes iguales entre sus atenciones
+costeables del área en el mes (el sobrante, a las primeras).
+
+**Ejemplo.** Gasto de $1.000,00 de Internación; el caso A estuvo 4 h y el caso B 8 h
+(12 h en total): A recibe $333,33 y B $666,67 (suma $1.000,00).
+
+**Qué queda sin distribuir, y por qué (siempre visible).**
+
+| Situación | Resultado | Motivo mostrado |
+|---|---|---|
+| El área no tiene horas de internación en el mes | «Sin actividad»: todo el importe queda como *disponibilidad* | «Sin horas de internación en el período» |
+| Hay casos con horas pero sin una atención a la que atribuir su parte | Se distribuye lo demás; esa parte queda *sin distribuir* | «Casos con horas de internación sin atención a la que atribuir su parte» |
+| Hay horas, pero ningún caso tiene atención atribuible | «Pendiente» | «Hay horas de internación pero ninguna atención a la que atribuirlas» |
+
+No se inventan atenciones. Se mantiene `aprobado = distribuido + disponibilidad + sin
+distribuir` (la parte de casos sin atención cuenta como *sin distribuir*, no como
+disponibilidad).
+
+**Auditoría.** Cada reparto por horas guarda `minutos_base_total` (la API lo muestra como
+`horas_base`) y cada atribución guarda `minutos_base` (horas del caso, `horas_base`); la
+pantalla Distribución muestra «Horas usadas como base» en el resultado y en el detalle.
+La huella de idempotencia incluye la base y los minutos por caso: si las horas cambian
+(por ejemplo, una estadía abierta del mes en curso) se genera una nueva versión; si no
+cambian, se reutiliza la existente. Las reglas por actividad conservan su huella anterior.
+
+**Límites.** Las horas del mes en curso son una foto al momento del cálculo (las estadías
+abiertas siguen sumando hasta que se recalcule el reparto); los meses cerrados son estables.
+Las reglas son versionadas e inmutables: para cambiar de base se registra una corrección con
+motivo. En la demo OSTEL, el sanatorio incluye un gasto de Internación del mes anterior con
+casos de 4 h y 8 h para ver el reparto. Código: `services._plan_horas_internacion`,
+`_repartir_proporcional`; pruebas: `test_reparto_horas.py`.
+
 ## Internación por intervalos (base temporal)
 
 Mide cuántas horas estuvo internado cada caso en cada área a partir de las
-estadías en cama (`EstadiaCama`), como base temporal para repartos futuros. Es
-**sólo tiempo**: no genera costos, imputaciones ni asignaciones.
+estadías en cama (`EstadiaCama`), como base temporal; el reparto «Horas de internación» (arriba) la usa para distribuir un
+gasto. Esta medición es
+**sólo tiempo**: no genera costos, imputaciones ni asignaciones por sí sola.
 
 - **Cálculo:** `backend/apps/finanzas/internacion.py`, función pura de los intervalos.
   4 h en un sector + 8 h en otro producen 12 h de base temporal, sin mínimos por sector.
@@ -479,7 +529,7 @@ estadías en cama (`EstadiaCama`), como base temporal para repartos futuros. Es
   8 h a B y 12 h al caso.
 - **Inicio del módulo:** parámetro opcional `desde`; los intervalos anteriores se recortan.
   No se guarda una fecha institucional de inicio (decisión pendiente del titular).
-- **Fuera de este corte:** convertir horas en costos o asignaciones (bases de reparto, #37).
+- **Reparto por horas:** implementado como base de regla (ver «Base del reparto»); el reporte de horas sigue sin costos.
 - Las camas pertenecen a un área: la base se agrupa por el área de la cama.
 
 ## Pagos y cobros
@@ -628,7 +678,7 @@ Ver [Financiadores, cobertura y copagos](../financiadores-cobertura/README.md).
 
 Sin anticipos, sobrepagos, movimientos libres, cajas o cuentas bancarias,
 facturación fiscal, conciliación bancaria ni generación retrospectiva automática de
-cargos. Otras bases de reparto distintas de la actividad, la contabilidad general y
+cargos. Otras bases de reparto distintas de la actividad y las horas de internación, la contabilidad general y
 el costo total institucional siguen fuera del alcance.
 
 ## Validación funcional

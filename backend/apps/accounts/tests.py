@@ -317,7 +317,9 @@ class LegajoPorInstitucionTests(APITestCase):
             self.client.get(f"/api/usuarios/{self.medico.id}/legajo/?institucion={self.clinica.id}").status_code,
             403,
         )
-        self.assertEqual(self.client.get(f"/api/usuarios/{solo_clinica.id}/legajo/").status_code, 403)
+        # Tramo 4b (AUD-039 P2): la persona solo de la clínica, donde este admin es
+        # médico, ya no está en su padrón: 404 en lugar de 403.
+        self.assertEqual(self.client.get(f"/api/usuarios/{solo_clinica.id}/legajo/").status_code, 404)
         self.assertEqual(self.client.get(f"/api/legajos/{legajo_clinica.id}/").status_code, 404)
 
 

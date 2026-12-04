@@ -277,7 +277,6 @@ class EscenarioEconomico(BaseCommand):
                 institucion=self.institucion, nombre=nombre, apellido=apellido,
                 codigo=f"{self.PREFIJO_PACIENTE}-{i + 1:04d}", documento=f"{self.PREFIJO_DOCUMENTO}{i + 1:06d}",
                 fecha_nacimiento=self.cal.hoy.replace(year=self.cal.hoy.year - 71 + (i * 3) % 48, month=1 + i % 12, day=1 + i % 27),
-                obra_social="Mutual del Valle",
             ) for i, (nombre, apellido) in enumerate(self.PACIENTES)]
 
     def _actualizar_valores(self):
