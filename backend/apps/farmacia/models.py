@@ -206,7 +206,7 @@ class Movimiento(models.Model):
     # Sólo ingresos (tramo 4b, #9): lo que costó cada unidad. Nulo = ingreso sin
     # precio informado. Un costo de $0 exige `motivo_costo_cero`.
     costo_unitario = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
-    motivo_costo_cero = models.CharField(max_length=255, blank=True)
+    motivo_costo_cero = models.CharField(max_length=255, blank=True, db_default="")
     autor = models.ForeignKey(
         "accounts.Usuario", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="movimientos_stock",
