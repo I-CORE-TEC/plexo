@@ -567,7 +567,7 @@ Detalle del contrato de las cifras, la API y su verificación:
 
 | Bloque | Recursos |
 |---|---|
-| Costos | `hechos-costo`, `reportes-costos`, `prestaciones-costo`, `componentes-costo`, `valores-componentes`, `ajustes-costo` |
+| Costos | `hechos-costo`, `reportes-costos` (con `por_fuente` y `farmacia_por_insumo`), `prestaciones-costo`, `componentes-costo`, `valores-componentes`, `ajustes-costo` |
 | Gastos | `gastos`, `ajustes-gasto`, `conceptos-gasto`, `expectativas-gasto` (y su acción `calendario`) |
 | Reparto | `coberturas-actividad`, `reglas-reparto`, `repartos-gasto`, `procesamiento-finanzas` |
 | Dinero | `obligaciones-financieras`, `movimientos-dinero`, `politicas-cobro`, `pendientes-cobro` |
@@ -585,6 +585,79 @@ PostgreSQL después de confirmar el guardado y conservan el trabajo en base de d
 Al iniciar y cada diez minutos hacen una conciliación de seguridad, que **no es el
 disparador normal**. Detenerlos conserva las solicitudes pendientes y no borra nada.
 Su latido se consulta en `/api/estado/`.
+
+## Fuentes de costo: farmacia, estudios y traslados
+
+Decisiones del dueño (#9 y #11): el consumo se valúa con **"Precio promedio ponderado"**
+(no FIFO) y las fuentes costeables son **"Todas a la vez"**. Además de las atenciones
+completadas, ahora generan hechos costeables:
+
+| Fuente | Cuándo nace el hecho | Cómo se valúa |
+|---|---|---|
+| **Consumo de farmacia** | Al registrar el consumo (un hecho por movimiento de consumo; si el consumo sale de varios lotes, uno por lote) | Cantidad × precio promedio ponderado del insumo vigente en ese momento |
+| **Estudio** | Cuando el estudio queda marcado como **realizado** (al cargarlo o al editarlo después) | Catálogo de componentes con fuente «Estudio» |
+| **Traslado** | Cuando el traslado pasa a **recibido**; se imputa a la institución de origen y al área del caso de origen | Catálogo de componentes con fuente «Traslado» |
+
+El hecho se crea dentro de la misma transacción que el acto (stock, estudio, traslado),
+sin pasos extra para el personal clínico. Es único por origen (reintentar no duplica),
+inmutable y no guarda datos del paciente ni texto clínico. Si falla el costeo, el acto
+clínico o de stock **no** se deshace: el hecho queda sin costo y se recupera.
+
+### Precio promedio ponderado (farmacia)
+
+- Un **ingreso** puede informar el **costo unitario** (opcional, no negativo, hasta 4
+  decimales; un valor de más decimales se rechaza, no se redondea). Un costo de **$0**
+  exige un motivo (por ejemplo, insumo donado), igual que un valor de componente en $0.
+- Cada ingreso con costo recalcula el promedio del insumo, **en la misma transacción y
+  bajo candado**:
+
+  `nuevo promedio = (stock actual × promedio + cantidad que entra × costo) / (stock actual + cantidad que entra)`
+
+  El stock actual es el de todos los depósitos del insumo. El cociente se redondea una
+  sola vez a 4 decimales (`ROUND_HALF_UP`) y se usa `Decimal`, nunca decimales binarios.
+- Consumir, transferir, ajustar o dar de baja **no** cambian el promedio.
+- El consumo se valúa con el promedio vigente en ese instante; ese **costo unitario queda
+  congelado en el hecho** (auditable). El importe es cantidad × costo unitario, a
+  centavos con `ROUND_HALF_UP`.
+- Si el promedio no se conocía (todavía no hubo un ingreso con costo), el consumo queda
+  **sin valor**: nunca se asume $0. Un precio cargado después **no** revalúa hacia atrás
+  los consumos ya registrados. Un ingreso sin costo no cambia el promedio.
+
+Ejemplo: ingresan 100 ampollas a $10 y después 300 a $20. El promedio pasa a
+(100 × 10 + 300 × 20) / 400 = **$17,5000**. Se consumen 4: costo de **$70,00**
+(4 × 17,5000). Otro caso: entran 100 a $10, se consumen 60 (quedan 40) y entran 60 a
+$20; el nuevo promedio es (40 × 10 + 60 × 20) / 100 = **$16,0000**.
+
+### Estudios y traslados: catálogo
+
+Se configuran como las atenciones: una prestación con componentes y valores vigentes,
+con la fuente del componente en «Estudio» o «Traslado». La prestación se elige así:
+primero la que tiene por **código** el tipo de estudio (por ejemplo `Ecografía`) y, si no
+hay, la genérica con código `estudio` o `traslado`. Se aplica el primer componente
+activo. El valor es el vigente en el momento del hecho; sin valor queda **sin valor** y
+`procesar_costos` lo costea cuando se carga el valor.
+
+### Dónde se ve
+
+En **Resumen → Costos por atención** el bloque **Costo conocido por fuente** muestra,
+para atenciones, farmacia, estudios y traslados, cuántos hechos hay, cuántos están sin
+valor y el costo conocido, y debajo el consumo de farmacia **por insumo con el costo
+unitario aplicado**. El costo operativo (farmacia, estudios y traslados) se informa
+aparte: no se suma al directo conocido de las atenciones. La respuesta de
+`reportes-costos` agrega `por_fuente`, `costo_operativo_conocido` y
+`farmacia_por_insumo`; respeta el mismo alcance de **ver costos** por institución y área.
+
+### Pendientes y límites
+
+- **Importación de listas de precios por CSV: pendiente.** El dueño respondió «Sí, con
+  validación previa, cuando haya un archivo real». No se construye ahora: se hará con
+  validación previa cuando haya un archivo real de referencia.
+- Un consumo sin promedio conocido queda sin valor; no hay una carga de «precio
+  retroactivo» (decisión consciente: el costo es el vigente al consumir).
+- Los componentes de estudios y traslados usan unidad y base «por atención» (un hecho = una
+  unidad). Un traslado «no llegó» no genera costo.
+- El costo operativo no entra todavía en el reparto ni en el costo por atención: se
+  informa como fuente aparte.
 
 ## Relación con cobertura y obras sociales
 
