@@ -14,6 +14,7 @@ from rest_framework.test import APIClient, APITestCase
 from apps.accounts.models import LegajoProfesional, Membresia, Usuario
 from apps.instituciones.models import Institucion
 from apps.simulacion.models import CuentaReferencia, SesionSimulacion
+from apps.admin_lecturas_pruebas import MotivoDeclaradoAlEntrar
 
 from . import integridad
 from .models import Ciudadano, EntradaHistoria, HistoriaClinica
@@ -257,7 +258,7 @@ class ConcurrenciaFirmaAuditoria172Tests(TransactionTestCase):
         self.assertTrue(integridad.verificar(self.entrada)["ok"])
 
 
-class AdminFirmaAuditoria172Tests(TestCase):
+class AdminFirmaAuditoria172Tests(MotivoDeclaradoAlEntrar, TestCase):
     def setUp(self):
         self.institucion = Institucion.objects.create(nombre="Admin clínico sintético")
         self.root = Usuario.objects.create_superuser("admin-firma@example.test", "x")

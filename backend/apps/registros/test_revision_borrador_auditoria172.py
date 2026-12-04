@@ -11,6 +11,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from apps.accounts.models import LegajoProfesional, Membresia, Usuario
 from apps.instituciones.models import Institucion
+from apps.admin_lecturas_pruebas import MotivoDeclaradoAlEntrar
 
 from . import integridad
 from .models import Ciudadano, EntradaHistoria, HistoriaClinica
@@ -40,7 +41,7 @@ class EscenarioRevision:
         return respuesta.data
 
 
-class RevisionBorradorAuditoria172Tests(EscenarioRevision, APITestCase):
+class RevisionBorradorAuditoria172Tests(MotivoDeclaradoAlEntrar, EscenarioRevision, APITestCase):
     def setUp(self):
         self.preparar()
 

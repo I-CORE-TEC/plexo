@@ -118,7 +118,8 @@ Fecha: 19/10/2026. Base: `b6c0266` más los cambios de este corte (AUD-042). Est
 | Ciudadanos, historias, estudios, recetas, archivos | `…ciudadano__institucion` / `institucion` | Firmas, autoría y readonly de archivos sin cambios |
 | Fallos de auditoría | `institucion`; los fallos sin institución solo los ve el superusuario | La acción «Marcar como revisado» solo alcanza lo visible |
 | Simulación (cuentas, sesiones, operaciones) | `institucion`; sin institución, solo el superusuario | Solo lectura |
-| `auth.group`, portal (`CuentaPaciente`, `EventoPortal`) | **Sin alcance** | **Hueco/decisión:** los grupos de Django son globales, y la cuenta del portal es del paciente, no de una institución |
+| `auth.group` | **Sin alcance** | Los grupos de Django son globales |
+| Portal (`CuentaPaciente`, `EventoPortal`) | Solo superusuario (operador excepcional) | Sin institución propia; lectura con motivo y registro (03/12/2026) |
 
 Lo cubren `apps.test_admin_alcance_auditoria172` (lista, cambio, borrado, historial, acciones bulk, choices de FK y M2M, filtros laterales, POST forjado, cuenta compartida, cuentas de referencia, staff sin `config_institucional` y superusuario), más la guardia que exige el mixin en cada `ModelAdmin` e inline registrado.
 
@@ -135,7 +136,7 @@ Lo cubren `apps.test_admin_alcance_auditoria172` (lista, cambio, borrado, histor
 4. **Lectura abierta a miembros:** casos, valores, eventos y filas no exigen capacidad para leer. Según `docs/roles`, configurador y reportes «no ven casos». Si eso es una regla de datos y no solo de menú, falta implementarla. **Decisión pendiente** (ver AUD-008).
 5. **Dominio financiero:** financiadores, coberturas, autorizaciones y los 22 recursos de finanzas declaran su barrera, y `test_permisos_barrida` comprueba el 403 sin concesión. La matriz A/B de este corte no los relevó.
 6. **`/api/mis-tareas/`, `/api/pantalla/<token>/`, `/api/estado/` y el portal `/api/mi/`:** sin prueba A/B ni regla explícita de alcance.
-7. **Admin sin alcance:** `auth.group` y el Admin del portal (decisión pendiente). La acción de recuperación del Admin no recibe la institución, así que un staff institucional siempre ve «no admite recuperación» (comportamiento previo, sin cambios).
+7. **Admin sin alcance:** `auth.group`. El Admin del portal quedó solo para el superusuario (actualización 03/12/2026). La acción de recuperación del Admin no recibe la institución, así que un staff institucional siempre ve «no admite recuperación» (comportamiento previo, sin cambios).
 8. **Membresías en el Admin:** las áreas de una membresía se acotan a las instituciones administradas, pero no se valida que pertenezcan a la misma institución de la membresía, como hace la API.
 
 ## Mantenimiento
@@ -216,3 +217,15 @@ Nuevo módulo: `backend/apps/test_matriz_cobertura_aud039_auditoria172.py` (54 p
 - **Decisión del dueño pendiente: legajo profesional de una persona compartida.** El admin de A edita matrícula y especialidad de alguien que también es de B, mientras que nombre y apellido sí son del titular.
 - **Decisión del dueño pendiente: `/api/estado/`** lo lee cualquier persona con sesión, incluso sin membresía.
 - **Observaciones menores:** `estadias-cama` no aplica `filter_fields` (los filtros `?cama=` y `?caso=` se ignoran); `traslados/no-llego` resuelve primero el lado de origen, así que un admin del destino con solo reportes en el origen recibe 403.
+
+## Actualización 03/12/2026 (AUD-042, lecturas del Admin y operador excepcional)
+
+Decisión del dueño: «Sí, registrarlas». Código: `backend/apps/admin_lecturas.py`. Pruebas: `apps.test_admin_lecturas_auditoria172`.
+
+- **Motivo previo.** Listado, detalle, historial y confirmación de borrado de los modelos con datos de pacientes (ciudadanos, historias, estudios, recetas, archivos, casos, filas, eventos, entregas de integración y portal) piden un motivo de 10 a 500 caracteres. Vale `ADMIN_ACCESO_EXCEPCIONAL_MINUTOS` (30 por defecto) en la sesión del Admin.
+- **Registro.** Cada lectura queda en `AccesoClinico` con `variante="admin"` y el motivo: detalle con paciente y objeto; listado con una fila por institución, la cantidad de la página y el filtro. El paciente lo ve como cualquier otro acceso.
+- **Sin evidencia no hay datos.** Si el registro falla: 503, la página no se muestra y queda un `FalloAuditoria`.
+- **Operador excepcional.** Es quien entra al Admin con motivo: un staff con `config_institucional` dentro de sus instituciones o el superusuario sin límite. El Admin del portal (sin institución) es solo del superusuario.
+- **Escrituras.** Guardar o borrar mantiene las reglas de cada Admin y su `LogEntry`; un POST que vuelve a mostrar el formulario es una lectura y pide motivo.
+- **Guardia.** Un Admin registrado para un modelo de paciente (o con FK a ciudadano, historia, caso o cuenta del portal) sin `LecturaAuditadaAdmin` hace fallar la prueba.
+- **Límites.** Los desplegables de FK de otros formularios del Admin muestran el nombre de la persona (`str`) sin registro; el autocompletado no se usa para estos modelos. El motivo es declarativo: no lo valida una segunda persona.
