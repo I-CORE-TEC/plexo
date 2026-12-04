@@ -1079,7 +1079,7 @@ class ReglaRepartoActividad(models.Model):
         ACTIVIDAD = "actividad", "Cantidad de atenciones"
         HORAS_INTERNACION = "horas_internacion", "Horas de internación"
 
-    base = models.CharField(max_length=20, choices=Base.choices, default=Base.ACTIVIDAD)
+    base = models.CharField(max_length=20, choices=Base.choices, default=Base.ACTIVIDAD, db_default=Base.ACTIVIDAD)
     concepto = models.ForeignKey(ConceptoGasto, on_delete=models.PROTECT)
     institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT)
     area = models.ForeignKey("instituciones.Area", on_delete=models.PROTECT, null=True, blank=True)
@@ -1195,7 +1195,7 @@ class RepartoGasto(models.Model):
     motivo = models.CharField(max_length=30, choices=Motivo.choices, blank=True)
     # Sólo en reglas por horas: por qué parte del saldo queda sin atribuir y los
     # minutos de internación del área en el mes usados como base (auditoría).
-    motivo_no_atribuido = models.CharField(max_length=20, choices=MotivoNoAtribuido.choices, blank=True)
+    motivo_no_atribuido = models.CharField(max_length=20, choices=MotivoNoAtribuido.choices, blank=True, db_default="")
     minutos_base_total = models.PositiveBigIntegerField(null=True, blank=True)
     reemplaza = models.OneToOneField(
         "self", on_delete=models.PROTECT, null=True, blank=True, related_name="reemplazado_por"

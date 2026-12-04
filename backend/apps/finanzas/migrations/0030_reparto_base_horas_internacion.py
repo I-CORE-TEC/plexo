@@ -16,7 +16,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='reglarepartoactividad',
             name='base',
-            field=models.CharField(choices=[('actividad', 'Cantidad de atenciones'), ('horas_internacion', 'Horas de internación')], default='actividad', max_length=20),
+            field=models.CharField(choices=[('actividad', 'Cantidad de atenciones'), ('horas_internacion', 'Horas de internación')], db_default='actividad', default='actividad', max_length=20),
         ),
         migrations.AddField(
             model_name='repartogasto',
@@ -26,7 +26,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='repartogasto',
             name='motivo_no_atribuido',
-            field=models.CharField(blank=True, choices=[('sin_horas', 'Sin horas de internación en el período'), ('caso_sin_atencion', 'Casos con horas de internación sin atención a la que atribuir su parte')], max_length=20),
+            field=models.CharField(blank=True, choices=[('sin_horas', 'Sin horas de internación en el período'), ('caso_sin_atencion', 'Casos con horas de internación sin atención a la que atribuir su parte')], db_default='', max_length=20),
         ),
         migrations.AlterField(
             model_name='repartogasto',
