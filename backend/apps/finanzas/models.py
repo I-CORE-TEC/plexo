@@ -666,7 +666,7 @@ class Gasto(models.Model):
     )
 
     clave_reintento = models.UUIDField(null=True, blank=True, editable=False)
-    referencia_documento = models.CharField(max_length=120, blank=True)
+    referencia_documento = models.CharField(max_length=120, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["periodo_economico", "institucion_id", "area_id", "id"]
