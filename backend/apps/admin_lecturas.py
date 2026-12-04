@@ -5,9 +5,9 @@ Para datos de pacientes es un canal excepcional: soporte, corrección de una
 carga, revisión de un incidente. El contrato (decisión del dueño: «Sí,
 registrarlas») es:
 
-1. **Motivo previo.** Antes de mostrar un listado, un detalle, el historial o
-   la confirmación de borrado de un modelo con datos de pacientes, el Admin
-   pide un motivo (10 a 500 caracteres). Vale `ADMIN_ACCESO_EXCEPCIONAL_MINUTOS`
+1. **Motivo previo.** Antes de mostrar un listado, un detalle, el alta, el
+   historial o una confirmación de borrado (también la de una acción masiva)
+   de un modelo con datos de pacientes, el Admin pide un motivo (10 a 500 caracteres). Vale `ADMIN_ACCESO_EXCEPCIONAL_MINUTOS`
    (30 por defecto) en la sesión del Admin; después se vuelve a pedir.
 2. **Registro.** Cada lectura queda en `AccesoClinico` con `variante="admin"`
    y el motivo declarado, como las lecturas de la API: es lo que responde
@@ -33,7 +33,7 @@ from django.http import HttpResponse, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.utils import timezone
 
-from apps.admin_alcance import ruta_institucion
+from apps.admin_alcance import ruta_institucion, sin_listar_pacientes
 from apps.auditoria.mixins import registrar_accesos
 from apps.auditoria.models import AccesoClinico
 
@@ -87,6 +87,10 @@ class LecturaAuditadaAdmin:
         return self._leer(request, lambda: super(LecturaAuditadaAdmin, self).change_view(
             request, object_id, form_url, extra_context))
 
+    def add_view(self, request, form_url="", extra_context=None):
+        return self._leer(request, lambda: super(LecturaAuditadaAdmin, self).add_view(
+            request, form_url, extra_context))
+
     def history_view(self, request, object_id, extra_context=None):
         return self._leer(request, lambda: super(LecturaAuditadaAdmin, self).history_view(
             request, object_id, extra_context))
@@ -94,6 +98,10 @@ class LecturaAuditadaAdmin:
     def delete_view(self, request, object_id, extra_context=None):
         return self._leer(request, lambda: super(LecturaAuditadaAdmin, self).delete_view(
             request, object_id, extra_context))
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        sin_listar_pacientes(self, db_field, kwargs)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     # --- flujo común --------------------------------------------------------
 
@@ -186,7 +194,30 @@ class LecturaAuditadaAdmin:
                    "motivo": motivo, "variante": VARIANTE}]
             registrar_accesos(request, AccesoClinico.Tipo.LISTADO, recurso, accesos, estricto=True)
             return
+        seleccion = contexto.get("queryset")
+        if seleccion is not None and contexto.get("action_checkbox_name"):
+            # Confirmación de una acción masiva (p. ej. borrar seleccionados): muestra
+            # cada objeto elegido, así que cada uno queda como lectura propia.
+            objetos = list(seleccion)
+            instituciones = self._institucion_de([o.pk for o in objetos])
+            registrar_accesos(request, AccesoClinico.Tipo.DETALLE, recurso, [
+                {"ciudadano": self._ciudadano_de(o), "objeto_id": o.pk,
+                 "institucion_id": getattr(self._ciudadano_de(o), "institucion_id", None) or instituciones.get(o.pk),
+                 "motivo": motivo, "variante": VARIANTE}
+                for o in objetos
+            ], estricto=True)
+            return
         obj = contexto.get("original") or contexto.get("object")
+        if obj is None:
+            # Formulario de alta: las FK a pacientes son raw id (`admin_alcance`), así
+            # que solo muestra a alguien si viene precargado por la URL.
+            precarga = "&".join(f"{k}={v}" for k, v in request.GET.items() if k not in _SIN_SIGNIFICADO)
+            if precarga:
+                registrar_accesos(request, AccesoClinico.Tipo.DETALLE, recurso, [{
+                    "detalle": f"alta precargada: {precarga}", "motivo": motivo, "variante": VARIANTE,
+                    "institucion_id": None,
+                }], estricto=True)
+            return
         ciudadano = self._ciudadano_de(obj)
         institucion_id = getattr(ciudadano, "institucion_id", None)
         if institucion_id is None and obj is not None:

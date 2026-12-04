@@ -20,6 +20,8 @@ from datetime import timedelta
 from unittest import mock
 
 from django.contrib import admin
+from django.contrib.admin.widgets import ForeignKeyRawIdWidget, RelatedFieldWidgetWrapper
+from django.test import RequestFactory
 from django.contrib.auth.models import Permission
 from django.db.models import ForeignKey
 from django.test import TestCase, override_settings
@@ -27,6 +29,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import Membresia, Usuario
+from apps.admin_alcance import MODELOS_PACIENTE
 from apps.admin_lecturas import (
     CAMPO_MOTIVO, CLAVE_SESION, LecturaAuditadaAdmin, declarar_motivo_en_sesion,
 )
@@ -233,14 +236,56 @@ class AdminLecturasAuditoria172Tests(TestCase):
 
     # --- guardia de cobertura -------------------------------------------------
 
+    def test_alta_no_lista_pacientes_en_los_desplegables(self):
+        self.client.force_login(self.root)
+        self.assertContains(self.client.get(url(Caso, "add")), CAMPO_MOTIVO)
+        con_motivo(self.client)
+        for modelo in (Caso, HistoriaClinica):
+            with self.subTest(modelo=modelo.__name__):
+                r = self.client.get(url(modelo, "add"))
+                self.assertEqual(r.status_code, 200)
+                self.assertNotContains(r, "Alfaro")
+                self.assertNotContains(r, "Beltran")
+        self.assertFalse(AccesoClinico.objects.exists())
+
+    def test_confirmacion_de_borrado_masivo_registra_cada_paciente(self):
+        self.client.force_login(self.root)
+        con_motivo(self.client)
+        r = self.client.post(url(Caso), {"action": "delete_selected", "_selected_action": [self.caso_a.pk]})
+        self.assertContains(r, str(self.caso_a))
+        self.assertContains(r, "_selected_action")
+        acceso = AccesoClinico.objects.get()
+        self.assertEqual((acceso.tipo, acceso.ciudadano, acceso.objeto_id), ("detalle", self.ciu_a, str(self.caso_a.pk)))
+        self.assertTrue(Caso.objects.filter(pk=self.caso_a.pk).exists())
+
+    # --- guardia de cobertura -------------------------------------------------
+
     def test_todo_admin_con_datos_de_paciente_audita_lecturas(self):
-        sensibles = {Ciudadano, HistoriaClinica, Caso, CuentaPaciente}
         faltan = []
         for modelo, modelo_admin in admin.site._registry.items():
-            toca_paciente = modelo in sensibles or any(
-                isinstance(campo, ForeignKey) and campo.related_model in sensibles
+            toca_paciente = modelo._meta.label_lower in MODELOS_PACIENTE or any(
+                isinstance(campo, ForeignKey) and campo.related_model._meta.label_lower in MODELOS_PACIENTE
                 for campo in modelo._meta.get_fields()
             )
             if toca_paciente and not isinstance(modelo_admin, LecturaAuditadaAdmin):
                 faltan.append(modelo._meta.label_lower)
         self.assertEqual(faltan, [], "Admin con datos de pacientes sin LecturaAuditadaAdmin")
+
+    def test_ninguna_fk_a_pacientes_se_muestra_como_desplegable(self):
+        request = RequestFactory().get("/admin/")
+        request.user = self.root
+        desplegables = []
+        for modelo, modelo_admin in admin.site._registry.items():
+            for dueno in [modelo_admin, *modelo_admin.get_inline_instances(request)]:
+                for campo in dueno.model._meta.get_fields():
+                    if not (isinstance(campo, ForeignKey) and campo.related_model._meta.label_lower in MODELOS_PACIENTE):
+                        continue
+                    formfield = dueno.formfield_for_dbfield(campo, request)
+                    if formfield is None:
+                        continue
+                    widget = formfield.widget
+                    if isinstance(widget, RelatedFieldWidgetWrapper):
+                        widget = widget.widget
+                    if not isinstance(widget, ForeignKeyRawIdWidget):
+                        desplegables.append(f"{dueno.model._meta.label_lower}.{campo.name}")
+        self.assertEqual(desplegables, [], "FK a pacientes que el Admin listaría en un select")

@@ -222,10 +222,11 @@ Nuevo módulo: `backend/apps/test_matriz_cobertura_aud039_auditoria172.py` (54 p
 
 Decisión del dueño: «Sí, registrarlas». Código: `backend/apps/admin_lecturas.py`. Pruebas: `apps.test_admin_lecturas_auditoria172`.
 
-- **Motivo previo.** Listado, detalle, historial y confirmación de borrado de los modelos con datos de pacientes (ciudadanos, historias, estudios, recetas, archivos, casos, filas, eventos, entregas de integración y portal) piden un motivo de 10 a 500 caracteres. Vale `ADMIN_ACCESO_EXCEPCIONAL_MINUTOS` (30 por defecto) en la sesión del Admin.
+- **Motivo previo.** Listado, detalle, alta, historial y confirmaciones de borrado (también la de una acción masiva) de los modelos con datos de pacientes (ciudadanos, historias, estudios, recetas, archivos, casos, filas, eventos, entregas de integración y portal) piden un motivo de 10 a 500 caracteres. Vale `ADMIN_ACCESO_EXCEPCIONAL_MINUTOS` (30 por defecto) en la sesión del Admin.
 - **Registro.** Cada lectura queda en `AccesoClinico` con `variante="admin"` y el motivo: detalle con paciente y objeto; listado con una fila por institución, la cantidad de la página y el filtro. El paciente lo ve como cualquier otro acceso.
 - **Sin evidencia no hay datos.** Si el registro falla: 503, la página no se muestra y queda un `FalloAuditoria`.
 - **Operador excepcional.** Es quien entra al Admin con motivo: un staff con `config_institucional` dentro de sus instituciones o el superusuario sin límite. El Admin del portal (sin institución) es solo del superusuario.
 - **Escrituras.** Guardar o borrar mantiene las reglas de cada Admin y su `LogEntry`; un POST que vuelve a mostrar el formulario es una lectura y pide motivo.
 - **Guardia.** Un Admin registrado para un modelo de paciente (o con FK a ciudadano, historia, caso o cuenta del portal) sin `LecturaAuditadaAdmin` hace fallar la prueba.
-- **Límites.** Los desplegables de FK de otros formularios del Admin muestran el nombre de la persona (`str`) sin registro; el autocompletado no se usa para estos modelos. El motivo es declarativo: no lo valida una segunda persona.
+- **Sin listas de pacientes en formularios.** Toda FK hacia ciudadano, historia, entrada, estudio, receta, caso o cuenta del portal se edita como raw id; la lupa abre el listado auditado. La confirmación de una acción masiva registra una lectura por objeto.
+- **Límites.** El motivo es declarativo: no lo valida una segunda persona. Una alta precargada por URL queda registrada sin paciente identificado.
