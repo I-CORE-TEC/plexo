@@ -377,6 +377,8 @@ async function prepararFarmacia(ctx) {
         insumo: i.id,
         cantidad,
         motivo: `${ESCUELA_TAG} stock inicial de capacitacion`,
+        // Siembra de una sola vez: el servidor exige clave de operación (#172).
+        clave: crypto.randomUUID(),
       });
     }
     return i;
