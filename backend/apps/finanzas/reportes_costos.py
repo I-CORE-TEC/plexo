@@ -13,6 +13,8 @@ from django.db.models import Count, Exists, F, OuterRef, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from apps.accounts.models import Usuario
+from apps.flujos.models import Flujo
 from apps.instituciones.models import Area
 
 from .models import (
@@ -31,6 +33,10 @@ CENTAVO = Decimal("0.01")
 SIN_AREA = "Institucional — sin área asignada"
 AREA_NO_DISPONIBLE = "Área no disponible"
 SIN_PRESTACION = "Sin prestación configurada"
+SIN_FLUJO = "Sin flujo registrado"
+SIN_PROFESIONAL = "Sin profesional registrado"
+FLUJO_NO_DISPONIBLE = "Flujo no disponible"
+PROFESIONAL_NO_DISPONIBLE = "Profesional no disponible"
 ALCANCE = (
     "Costos conocidos de las atenciones completadas en el mes, según tus permisos. "
     "El directo incluye sólo componentes configurados y ajustes aprobados; el compartido "
@@ -105,11 +111,11 @@ def _dimension(destino, ids, incompletos, clave_hecho, clave_imputacion, clave_a
         _sumar(destino, clave, "compartido", Decimal(centavos) / 100)
 
 
-def _presentar(destino, nombres, campo, sin_asignar):
+def _presentar(destino, nombres, campo, sin_asignar, no_disponible=AREA_NO_DISPONIBLE):
     filas = [
         {
             campo: clave,
-            "nombre": nombres.get(clave, sin_asignar if clave is None else AREA_NO_DISPONIBLE),
+            "nombre": nombres.get(clave, sin_asignar if clave is None else no_disponible),
             "atenciones": valores["atenciones"],
             "incompletas": valores["incompletas"],
             "directo_conocido": str(valores["directo"].quantize(CENTAVO)),
@@ -156,6 +162,30 @@ def resumir_costos(hechos, institucion, periodo, area=None):
          _atribuciones_vigentes(ids).annotate(prestacion=_prestacion("hecho")).order_by()
          .values("prestacion").annotate(centavos=Sum("importe_centavos"))],
     )
+    # Flujo: el del nodo congelado en el hecho. Profesional: quien confirmó la
+    # atención (`autor`); no se infiere de otras fuentes ni se agrega paciente.
+    por_flujo, por_profesional = {}, {}
+    for fila in base.order_by().values("nodo__version__flujo_id").annotate(cantidad=Count("pk")):
+        _sumar(por_flujo, fila["nodo__version__flujo_id"], "atenciones", fila["cantidad"])
+    for fila in base.order_by().values("autor_id").annotate(cantidad=Count("pk")):
+        _sumar(por_profesional, fila["autor_id"], "atenciones", fila["cantidad"])
+    _dimension(
+        por_flujo, ids, _incompletos(base), "nodo__version__flujo_id",
+        "hecho__nodo__version__flujo_id", "imputacion__hecho__nodo__version__flujo_id",
+        [(f["hecho__nodo__version__flujo_id"], f["centavos"]) for f in
+         _atribuciones_vigentes(ids).order_by().values("hecho__nodo__version__flujo_id").annotate(centavos=Sum("importe_centavos"))],
+    )
+    _dimension(
+        por_profesional, ids, _incompletos(base), "autor_id",
+        "hecho__autor_id", "imputacion__hecho__autor_id",
+        [(f["hecho__autor_id"], f["centavos"]) for f in
+         _atribuciones_vigentes(ids).order_by().values("hecho__autor_id").annotate(centavos=Sum("importe_centavos"))],
+    )
+    flujos = dict(Flujo.objects.filter(pk__in=[c for c in por_flujo if c is not None]).values_list("pk", "titulo"))
+    profesionales = {
+        u.pk: u.nombre_completo or u.email
+        for u in Usuario.objects.filter(pk__in=[c for c in por_profesional if c is not None])
+    }
     areas = dict(Area.objects.filter(pk__in=[c for c in por_area if c is not None]).values_list("pk", "nombre"))
     prestaciones = dict(Prestacion.objects.filter(pk__in=[c for c in por_prestacion if c is not None]).values_list("pk", "nombre"))
     trabajos = TrabajoReparto.objects.filter(
@@ -180,6 +210,8 @@ def resumir_costos(hechos, institucion, periodo, area=None):
         "agrupaciones": {
             "area": _presentar(por_area, areas, "area", SIN_AREA),
             "prestacion": _presentar(por_prestacion, prestaciones, "prestacion", SIN_PRESTACION),
+            "flujo": _presentar(por_flujo, flujos, "flujo", SIN_FLUJO, FLUJO_NO_DISPONIBLE),
+            "profesional": _presentar(por_profesional, profesionales, "profesional", SIN_PROFESIONAL, PROFESIONAL_NO_DISPONIBLE),
         },
         "moneda": "ARS",
         "alcance": ALCANCE,

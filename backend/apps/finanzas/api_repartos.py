@@ -1,4 +1,6 @@
 """API mínima de configuración y explicación del reparto por actividad."""
+import unicodedata
+
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.db.models import Count, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
@@ -18,6 +20,7 @@ from .models import (
     CoberturaActividadCosteable,
     ConceptoGasto,
     ConcesionFinanciera,
+    DefinicionComponente,
     Gasto,
     HechoAtencionCosteable,
     ReglaRepartoActividad,
@@ -241,6 +244,41 @@ class CoberturaActividadViewSet(AuditaLecturaFinanciera, BaseModelViewSet):
         return self.auditar_respuesta(Response(resumen))
 
 
+def _normalizar(texto):
+    """Minúsculas, sin tildes y con espacios colapsados, para comparar nombres y códigos."""
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFKD", texto or "") if not unicodedata.combining(c))
+    return " ".join(sin_tildes.casefold().split())
+
+
+def advertencias_doble_conteo(concepto):
+    """Componentes directos activos que parecen ser el mismo recurso que el concepto.
+
+    Heurística deliberadamente simple, sólo con campos existentes: el código o el
+    nombre del concepto de gasto es igual (normalizado) al código o al nombre de un
+    componente directo activo, de una prestación activa de la misma institución.
+    No detecta sinónimos ("Luz" vs "Energía eléctrica") ni recursos con nombres
+    distintos, y puede marcar homónimos que no se solapan. Es sólo un aviso: no
+    bloquea ni cambia el reparto; la decisión sigue siendo de quien configura.
+    """
+    claves = {_normalizar(concepto.codigo), _normalizar(concepto.nombre)} - {""}
+    componentes = DefinicionComponente.objects.filter(
+        activo=True, prestacion__activo=True, prestacion__institucion_id=concepto.institucion_id,
+    ).select_related("prestacion").order_by("prestacion_id", "orden", "id")
+    return [
+        {
+            "tipo": "posible_doble_conteo",
+            "componente": componente.pk,
+            "mensaje": (
+                f"El concepto «{concepto.nombre}» podría ser el mismo recurso que el componente directo "
+                f"«{componente.nombre}» de la prestación «{componente.prestacion.nombre}». "
+                "Si ambos se cargan, el costo se contaría dos veces. Revisá la configuración; la regla se registró igual."
+            ),
+        }
+        for componente in componentes
+        if claves & {_normalizar(componente.codigo), _normalizar(componente.nombre)}
+    ]
+
+
 class ReglaRepartoViewSet(AuditaLecturaFinanciera, BaseModelViewSet):
     queryset = ReglaRepartoActividad.objects.select_related(
         "concepto", "institucion", "area", "reemplaza",
@@ -263,6 +301,13 @@ class ReglaRepartoViewSet(AuditaLecturaFinanciera, BaseModelViewSet):
             self.request.query_params.get("vigente"),
             relacion_sucesora="reemplazada_por",
         )
+
+    def create(self, request, *args, **kwargs):
+        respuesta = super().create(request, *args, **kwargs)
+        if respuesta.status_code == 201:
+            concepto = ConceptoGasto.objects.get(pk=respuesta.data["concepto"])
+            respuesta.data["advertencias"] = advertencias_doble_conteo(concepto)
+        return respuesta
 
 
 class OrdenRepartos(OrdenEstable):
