@@ -177,7 +177,8 @@ class CamaSerializer(serializers.ModelSerializer):
     def to_representation(self, obj):
         datos = super().to_representation(obj)
         if not datos["identifica_paciente"]:
-            datos.update({"caso": None, "caso_id": None, "paciente": None})
+            # `motivo` es texto libre: quien lo carga suele nombrar al paciente.
+            datos.update({"caso": None, "caso_id": None, "paciente": None, "motivo": ""})
         return datos
 
     def get_paciente(self, obj) -> str | None:

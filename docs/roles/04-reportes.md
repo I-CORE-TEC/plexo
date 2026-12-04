@@ -40,9 +40,15 @@ Conviene saberlo antes de mostrarlo en una demo.
   `caso_destino` en `null`, `detalle` y `respuesta` vacíos e
   `identifica_paciente: false`; buscar por paciente (`?search=`) no devuelve
   esas filas. `GET /api/camas/` (y su CSV) sale con `paciente`, `caso` y `caso_id`
-  en `null`; `GET /api/estadias-cama/` con `caso` en `null`. Se ve el estado, la
+  en `null` y `motivo` vacío; `GET /api/estadias-cama/` con `caso` en `null` (el
+  parámetro `?caso=` no filtra: no sirve para sondear casos). Se ve el estado, la
   ocupación, los lados del traslado y los tiempos. Un traslado se ve completo si
   en alguno de sus dos lados tiene otro rol.
+- Los tableros de la institución y del área (`/api/instituciones/{id}/tablero/`,
+  `/api/areas/{id}/tablero/`) cuentan las demoras y los casos activos sin
+  identificarlos: `top_demoras[].paciente` y `.caso_id`, y `casos[].paciente` e
+  `.id`, en `null`, con `identifica_paciente: false`. El Dashboard muestra
+  «Paciente no visible» y esas filas no se abren.
 - Nada más. No ve Estructura, Administración, Flujos, Casos, Padrón, Historia
   clínica, Internación, Farmacia, Red ni el Registro de accesos.
 

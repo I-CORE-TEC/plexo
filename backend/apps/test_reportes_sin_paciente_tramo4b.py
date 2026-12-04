@@ -133,3 +133,86 @@ class CamasYEstadiasSinPacienteTests(_Mundos):
         self.assertIn("Paciente", camas[self.a.cama.pk]["paciente"])
         estadias = _filas(self.cliente(self.admin_a).get("/api/estadias-cama/"))
         self.assertEqual(estadias[0]["caso"], self.a.caso.pk)
+
+
+class FiltrosYTextoLibreSinPacienteTests(_Mundos):
+    """Lo que el verificador encontró después del primer pase (tramo 4b)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        ahora = timezone.now()
+        Cama.objects.filter(pk=cls.a.cama.pk).update(
+            estado=Cama.Estado.OCUPADA, caso=cls.a.caso, desde=ahora,
+            motivo="Ingresa Paciente A por la guardia",
+        )
+        cls.est_a = EstadiaCama.objects.create(cama=cls.a.cama, caso=cls.a.caso, desde=ahora)
+
+    def test_filtrar_estadias_por_caso_no_sirve_para_sondear(self):
+        # Con el filtro, reportes podría preguntar «¿este caso estuvo en una
+        # cama?» probando ids. Para reportes el parámetro no filtra nada.
+        api = self.cliente(self.reportes_a)
+        sin_filtro = _ids(api.get("/api/estadias-cama/"))
+        for caso in (self.a.caso.pk, 999999):
+            with self.subTest(caso=caso):
+                respuesta = api.get("/api/estadias-cama/", {"caso": caso})
+                self.assertEqual(respuesta.status_code, 200, respuesta.content[:300])
+                self.assertEqual(_ids(respuesta), sin_filtro)
+
+    def test_el_motivo_de_la_cama_no_llega_a_reportes(self):
+        respuesta = self.cliente(self.reportes_a).get(f"/api/camas/{self.a.cama.pk}/")
+        self.assertEqual(respuesta.status_code, 200, respuesta.content[:300])
+        self.assertEqual(respuesta.json()["motivo"], "")
+        self.assertNotIn("Paciente A", _texto(respuesta))
+
+    def test_el_admin_sigue_viendo_el_motivo(self):
+        respuesta = self.cliente(self.admin_a).get(f"/api/camas/{self.a.cama.pk}/")
+        self.assertEqual(respuesta.json()["motivo"], "Ingresa Paciente A por la guardia")
+
+
+class TablerosSinPacienteTests(_Mundos):
+    """El «top de demoras» y los casos del área nombran al paciente."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from apps.casos.models import Caso, ItemFila
+
+        Caso.objects.filter(pk=cls.a.caso.pk).update(area_actual=cls.a.area)
+        ItemFila.objects.create(caso=cls.a.caso, nodo=cls.a.nodo, ticket="A-T4B")
+
+    def _tableros(self, actor):
+        api = self.cliente(actor)
+        return (
+            api.get(f"/api/instituciones/{self.inst_a.pk}/tablero/"),
+            api.get(f"/api/areas/{self.a.area.pk}/tablero/"),
+        )
+
+    def test_reportes_ve_las_demoras_sin_paciente(self):
+        institucion, area = self._tableros(self.reportes_a)
+        for nombre, respuesta in (("institución", institucion), ("área", area)):
+            with self.subTest(tablero=nombre):
+                self.assertEqual(respuesta.status_code, 200, respuesta.content[:300])
+                datos = respuesta.json()
+                self.assertIs(datos["identifica_paciente"], False)
+                self.assertTrue(datos["top_demoras"], "la demora se sigue contando")
+                for fila in datos["top_demoras"]:
+                    self.assertIsNone(fila["paciente"])
+                    self.assertIsNone(fila["caso_id"])
+                self.assertNotIn("Paciente A", _texto(respuesta))
+        casos = area.json()["casos"]
+        self.assertTrue(casos)
+        for fila in casos:
+            self.assertIsNone(fila["paciente"])
+            self.assertIsNone(fila["id"])
+
+    def test_el_admin_ve_el_paciente_en_los_tableros(self):
+        institucion, area = self._tableros(self.admin_a)
+        for nombre, respuesta in (("institución", institucion), ("área", area)):
+            with self.subTest(tablero=nombre):
+                self.assertEqual(respuesta.status_code, 200, respuesta.content[:300])
+                datos = respuesta.json()
+                self.assertIs(datos["identifica_paciente"], True)
+                self.assertEqual(datos["top_demoras"][0]["paciente"], "Paciente A")
+                self.assertEqual(datos["top_demoras"][0]["caso_id"], self.a.caso.pk)
+        self.assertEqual(area.json()["casos"][0]["id"], self.a.caso.pk)
