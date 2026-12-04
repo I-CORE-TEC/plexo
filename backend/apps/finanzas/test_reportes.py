@@ -6,7 +6,7 @@ from rest_framework.test import APITestCase
 
 from apps.accounts.models import Membresia, Usuario
 from apps.instituciones.models import Area, Institucion
-from .models import AccesoFinanciero, AjusteGasto, ConceptoGasto, ConcesionFinanciera, Gasto
+from .models import AccesoFinanciero, AjusteGasto, ConceptoGasto, ConcesionFinanciera, Gasto, RepartoGasto
 from .procesamiento import solicitar_reparto, procesar_siguiente
 
 
@@ -154,3 +154,60 @@ class ReportesFinanzasTests(APITestCase):
         self.assertEqual(r.data["aprobados"], "0.00")
         self.assertEqual(r.data["agrupaciones"], [])
         self.assertIn("no equivale", r.data["alcance"])
+
+
+class DisponibilidadReportesTests(APITestCase):
+    """Un gasto sin actividad acreditada es disponibilidad, no deuda de reparto ni dato faltante.
+
+    Invariante: aprobado = distribuido + disponibilidad + sin distribuir.
+    """
+
+    setUp = ReportesFinanzasTests.setUp
+    gasto = ReportesFinanzasTests.gasto
+    consultar = ReportesFinanzasTests.consultar
+
+    def sin_actividad(self, gasto):
+        centavos = int(gasto.importe * 100)
+        return RepartoGasto.objects.create(
+            gasto=gasto, version=1, huella_insumos=f"sa{gasto.pk}", importe_fuente_centavos=centavos,
+            importe_ajustes_centavos=0, saldo_centavos=centavos, saldo_no_atribuido_centavos=centavos,
+            estado=RepartoGasto.Estado.SIN_ACTIVIDAD,
+        )
+
+    def test_sin_actividad_se_informa_aparte_y_cumple_la_invariante(self):
+        self.sin_actividad(self.gasto("100.01"))
+        self.gasto("50.00")  # sin reparto: sigue siendo "sin distribuir"
+        r = self.consultar()
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(
+            (r.data["aprobados"], r.data["distribuido"], r.data["disponibilidad"], r.data["sin_distribuir"]),
+            ("150.01", "0.00", "100.01", "50.00"),
+        )
+        for fila in (r.data, *r.data["agrupaciones"]):
+            suma = sum(Decimal(fila[c]) for c in ("distribuido", "disponibilidad", "sin_distribuir"))
+            self.assertEqual(suma, Decimal(fila["aprobados"]))
+
+    def test_agrupacion_conserva_disponibilidad_por_concepto(self):
+        self.sin_actividad(self.gasto("80.00"))
+        grupo = self.consultar().data["agrupaciones"][0]
+        self.assertEqual((grupo["disponibilidad"], grupo["sin_distribuir"]), ("80.00", "0.00"))
+
+    def test_reparto_reemplazado_no_cuenta_como_disponibilidad(self):
+        gasto = self.gasto("100.00")
+        anterior = self.sin_actividad(gasto)
+        RepartoGasto.objects.create(
+            gasto=gasto, version=2, huella_insumos="otra", importe_fuente_centavos=10000,
+            importe_ajustes_centavos=0, saldo_centavos=10000, estado=RepartoGasto.Estado.PENDIENTE,
+            motivo=RepartoGasto.Motivo.SIN_COBERTURA, reemplaza=anterior,
+        )
+        r = self.consultar().data
+        self.assertEqual((r["disponibilidad"], r["sin_distribuir"]), ("0.00", "100.00"))
+
+    def test_actualizando_no_publica_disponibilidad_vieja(self):
+        gasto = self.gasto()
+        self.sin_actividad(gasto)
+        solicitar_reparto(gasto.pk)
+        r = self.consultar().data
+        self.assertTrue(r["actualizando"])
+        self.assertIsNone(r["disponibilidad"])
+        self.assertIsNone(r["agrupaciones"][0]["disponibilidad"])

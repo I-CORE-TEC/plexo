@@ -50,6 +50,12 @@ dinero. El reparto sigue incluido en el aprobado, sin sumarlo dos veces, y se
 mantiene desconocido mientras hay procesamiento pendiente. No se estima un
 porcentaje de cobertura hospitalaria sin un universo verificable.
 
+**Disponibilidad (#37).** El resumen operativo de gastos separa la *disponibilidad*
+(gastos aprobados cuyo reparto vigente quedó sin actividad acreditada) de «sin
+distribuir». Invariante: aprobado = distribuido + disponibilidad + sin distribuir. La
+comparativa incluye la nueva medida; los reportes ejecutivos y el PDF no la
+muestran todavía.
+
 Los nombres de las dimensiones son etiquetas actuales del catálogo. Renombrar un
 concepto no divide sus importes en grupos con un mismo enlace; el detalle conserva
 los nombres históricos de cada registro.

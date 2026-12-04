@@ -111,7 +111,7 @@ class ReporteFinanzasViewSet(ConsultaReporte):
             for fila in fuentes.order_by().values("area_id", "sensible").annotate(cantidad=Count("pk")):
                 auditoria[(ctx["institucion"], fila["area_id"], fila["sensible"], mes)] += fila["cantidad"]
         presente, previo = resultados[actual], resultados[anterior]
-        campos = ("aprobados", "pendientes_aprobacion", "distribuido", "sin_distribuir")
+        campos = ("aprobados", "pendientes_aprobacion", "distribuido", "disponibilidad", "sin_distribuir")
         indices = [{(g["area"], g["concepto"]): g for g in d["agrupaciones"]} for d in (presente, previo)]
         grupos = []
         for clave in sorted(indices[0].keys() | indices[1].keys(), key=lambda k: (k[0] or 0, k[1])):

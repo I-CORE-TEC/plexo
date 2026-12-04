@@ -9,6 +9,7 @@ const medidas = {
   aprobados: { nombre: "Aprobado", color: "var(--color-badge-green-fg)" },
   pendientes_aprobacion: { nombre: "Por aprobar", color: "var(--color-badge-amber-fg)" },
   distribuido: { nombre: "Distribuido", color: "var(--color-badge-green-fg)" },
+  disponibilidad: { nombre: "Disponibilidad (sin actividad)", color: "var(--color-badge-info-fg)" },
   sin_distribuir: { nombre: "Sin distribuir", color: "var(--color-texto-debil)" },
 };
 const compacto = new Intl.NumberFormat("es-AR", { notation: "compact", maximumFractionDigits: 1 });
@@ -141,7 +142,7 @@ export default function GraficoFinanzas({ grupos, representacion, vista, onGasto
   const [destacado, setDestacado] = useState(null);
   const [orden, setOrden] = useState("mayor");
   const tramaId = useId().replace(/:/g, "");
-  const claves = useMemo(() => vista === "gastos" ? ["aprobados", "pendientes_aprobacion"] : ["distribuido", "sin_distribuir"], [vista]);
+  const claves = useMemo(() => vista === "gastos" ? ["aprobados", "pendientes_aprobacion"] : ["distribuido", "disponibilidad", "sin_distribuir"], [vista]);
   // Number sólo posiciona el dibujo. Los importes de ayuda y listado conservan
   // las cadenas decimales originales; no se calcula dinero en el navegador.
   // Identidad estable: un sondeo sin cambios no vuelve a animar el gráfico.
@@ -169,7 +170,7 @@ export default function GraficoFinanzas({ grupos, representacion, vista, onGasto
   const externos = useMemo(() => internos.flatMap((dato) => claves.map((clave) => ({ ...dato, clave, peso: dato[clave] }))), [internos, claves]);
   // Resaltar con CSS no cambia los sectores de Recharts ni reinicia su animación.
   const celdasInternas = useMemo(() => internos.map((dato) => <Cell key={dato.indice} className={`finance-sector finance-sector-${dato.indice}`} fill={dato.color} stroke="var(--color-superficie)" />), [internos]);
-  const celdasExternas = useMemo(() => externos.map((dato) => <Cell key={`${dato.indice}:${dato.clave}`} className={`finance-sector finance-sector-${dato.indice}`} fill={dato.clave === claves[0] ? "var(--color-texto-debil)" : `url(#${tramaId})`} stroke="var(--color-superficie)" />), [externos, claves, tramaId]);
+  const celdasExternas = useMemo(() => externos.map((dato) => <Cell key={`${dato.indice}:${dato.clave}`} className={`finance-sector finance-sector-${dato.indice}`} fill={dato.clave === claves[0] ? "var(--color-texto-debil)" : dato.clave === "disponibilidad" ? medidas.disponibilidad.color : `url(#${tramaId})`} stroke="var(--color-superficie)" />), [externos, claves, tramaId]);
   const incompleto = datos.some((d) => claves.some((clave) => d[clave] == null));
   const invalido = datos.some((d) => claves.some((clave) => d[clave] != null && !Number.isFinite(d[clave])));
   const negativo = datos.some((d) => claves.some((clave) => d[clave] < 0));
@@ -177,7 +178,7 @@ export default function GraficoFinanzas({ grupos, representacion, vista, onGasto
   const abrir = useCallback((grupo, clave) => {
     if (!grupo || grupo[clave] == null) return;
     if (clave === "aprobados" || clave === "pendientes_aprobacion") onGastos(grupo, clave === "aprobados" ? "aprobado" : "pendiente_aprobacion");
-    else onRepartos(clave === "distribuido" ? "distribuido" : "sin_distribuir", grupo);
+    else onRepartos(clave === "distribuido" ? "distribuido" : clave === "disponibilidad" ? "sin_actividad" : "sin_distribuir", grupo);
   }, [onGastos, onRepartos]);
   const abrirConcepto = useCallback((grupo) => vista === "gastos" ? onGastos(grupo) : onRepartos(undefined, grupo), [vista, onGastos, onRepartos]);
   const aviso = invalido ? "No se pueden representar estos importes. Consultá sus valores exactos en Listado."
@@ -202,7 +203,7 @@ export default function GraficoFinanzas({ grupos, representacion, vista, onGasto
           </ResponsiveContainer>
         </div>
       </> : <>
-        <div className="flex min-h-8 flex-wrap items-center justify-between gap-3 text-sm"><div className="flex flex-wrap items-center gap-4"><span className="text-texto-debil">Exterior</span>{claves.map((clave, i) => <span key={clave} className="inline-flex items-center gap-2"><span aria-hidden="true" className={`h-3 w-3 rounded-sm ${i === 0 ? "bg-texto-debil" : "finance-state-pattern"}`} />{medidas[clave].nombre}</span>)}</div>{ayuda}</div>
+        <div className="flex min-h-8 flex-wrap items-center justify-between gap-3 text-sm"><div className="flex flex-wrap items-center gap-4"><span className="text-texto-debil">Exterior</span>{claves.map((clave, i) => <span key={clave} className="inline-flex items-center gap-2"><span aria-hidden="true" className={`h-3 w-3 rounded-sm ${i === 0 ? "bg-texto-debil" : clave === "disponibilidad" ? "" : "finance-state-pattern"}`} style={clave === "disponibilidad" ? { background: medidas.disponibilidad.color } : undefined} />{medidas[clave].nombre}</span>)}</div>{ayuda}</div>
         <div className="finance-chart-layout" data-finance-emphasis={destacado}>
           <style>{destacado == null ? "" : `.finance-chart-layout[data-finance-emphasis="${destacado}"] .finance-sector:not(.finance-sector-${destacado}) { fill-opacity: 0.3; }`}</style>
           <div className="finance-chart-categories min-w-0"><div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-texto-debil"><span>Menor</span><span aria-hidden="true" className="finance-weight-scale h-3 w-24 rounded-sm" style={escalaParticipacion} /><span>Mayor participación</span><AyudaFinanzas titulo="Colores de participación"><p>Los conceptos se ordenan de mayor a menor participación. La escala interior va de azul a rojo, usando los extremos primero e incorporando tonos intermedios según la cantidad de participaciones distintas. Los importes iguales comparten color.</p><p>El color expresa posición relativa, no una identidad fija del concepto. Se recalcula con los datos o la comparación. Rojo no significa error ni gasto indebido. Los porcentajes son aproximados.</p><p>El exterior sólido representa {medidas[claves[0]].nombre.toLowerCase()}; el rayado representa {medidas[claves[1]].nombre.toLowerCase()}. Ambos niveles representan el mismo dinero.</p></AyudaFinanzas></div>
