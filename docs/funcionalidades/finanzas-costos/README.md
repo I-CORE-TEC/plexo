@@ -240,6 +240,34 @@ conteo ni para el reparto.
 **Institucional — sin área asignada** identifica gastos del hospital completo. No
 equivale a «todas las áreas».
 
+## Donaciones (valor de referencia)
+
+Una **donación** (por ejemplo, una camilla donada por una cooperadora) se registra
+como **categoría aparte**, con un **valor de referencia** en ARS (mayor que cero), el
+donante y una descripción opcional. Decisión del titular (#39): «Categoría aparte con
+valor de referencia».
+
+- **Registro separado del gasto** (`Donacion`, endpoint `reportes-finanzas/donaciones/`).
+  Se eligió un modelo propio y no una marca sobre `Gasto` o `ConceptoGasto` porque así
+  ninguna consulta, total, control mensual, reparto ni costo por atención puede
+  mezclarla con un gasto real por descuido de un filtro.
+- **Nunca suma** en Gastos aprobados, Por aprobar, gastos esperados, repartos ni costo
+  por atención, y **no crea obligaciones ni movimientos de dinero**: no se gastó nada.
+- **Sin aprobación**: al no mover dinero ni afectar costos, se registra directamente.
+  No se edita ni se elimina; una carga equivocada se informa a administración.
+- **Permisos**: registrar requiere **registrar gastos** en la institución y el área
+  (o institucional); verlas, **ver gastos**, con el mismo alcance por área.
+- **Dónde se ve**: tarjeta «Donaciones (valor de referencia)» en Resumen (total y
+  cantidad del mes y filtro de área, con botón para registrar), y una línea aparte en
+  Reportes ejecutivos (mes actual y anterior). La API de resumen y de comparativa
+  incluye `donaciones: {total, cantidad, moneda, nota}` por período.
+- **Límites**: las tablas exportadas (CSV/PDF) listan gastos por área y concepto y no
+  incluyen donaciones; la donación es de un mes económico (día 1), sin ajustes.
+
+Objetivos de volumen y latencia: se definen con datos reales de OSTEL (pendiente). No
+se implementó ningún objetivo numérico (respuesta del titular a #39: «Definirlas con
+datos reales de OSTEL»).
+
 ## Aprobación
 
 «Aprobado» comienza marcado si la persona tiene el permiso de aprobación en esa área
@@ -618,7 +646,7 @@ Detalle del contrato de las cifras, la API y su verificación:
 | Bloque | Recursos |
 |---|---|
 | Costos | `hechos-costo`, `reportes-costos`, `prestaciones-costo`, `componentes-costo`, `valores-componentes`, `ajustes-costo` |
-| Gastos | `gastos`, `ajustes-gasto`, `conceptos-gasto`, `expectativas-gasto` (y su acción `calendario`) |
+| Gastos | `gastos`, `ajustes-gasto`, `conceptos-gasto`, `expectativas-gasto` (y su acción `calendario`), `reportes-finanzas/donaciones` (donaciones, aparte del gasto) |
 | Reparto | `coberturas-actividad`, `reglas-reparto`, `repartos-gasto`, `procesamiento-finanzas` |
 | Dinero | `obligaciones-financieras`, `movimientos-dinero`, `politicas-cobro`, `pendientes-cobro` |
 | Reportes | `reportes-finanzas`, `reportes-dinero`, `reportes-costos` |

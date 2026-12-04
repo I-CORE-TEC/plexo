@@ -75,3 +75,15 @@ def resumir_gastos(qs):
         alcance="Gastos registrados visibles según tus permisos; no equivale al costo total del hospital.",
     )
     return datos
+
+
+NOTA_DONACIONES = "Donaciones (valor de referencia): no es gasto ni dinero movido; no integra los totales de gasto, reparto ni costo."
+
+
+def resumir_donaciones(qs):
+    """Total y cantidad de donaciones, siempre aparte de los totales de gasto."""
+    datos = qs.aggregate(total=Coalesce(Sum("valor_referencia"), Value(Decimal("0")), output_field=DecimalField(max_digits=24, decimal_places=2)), cantidad=Count("pk"))
+    return {
+        "total": str(datos["total"].quantize(Decimal("0.01"))), "cantidad": datos["cantidad"],
+        "moneda": "ARS", "nota": NOTA_DONACIONES,
+    }
