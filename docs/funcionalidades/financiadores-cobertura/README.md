@@ -362,3 +362,9 @@ Es la referencia para entender **por qué** se modeló así antes de cambiarlo.
 
 Para ver el circuito funcionando, el recorrido verificado de 20 minutos está en
 [`docs/entornos/guia-demo-financiadores.md`](../../entornos/guia-demo-financiadores.md).
+
+Guion corto del portal del financiador (usuarios demo, reglas, bandeja de
+autorizaciones, CSV de actividad y registro de accesos del hospital):
+[`guion-demo-portal-financiador.md`](guion-demo-portal-financiador.md). El contrato
+clínico de las autorizaciones adoptado en nombre de OSTEL (#215) está en
+[`contrato-clinico-autorizaciones.md`](contrato-clinico-autorizaciones.md).

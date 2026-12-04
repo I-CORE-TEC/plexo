@@ -79,6 +79,8 @@ entorno defina `DEMO_PASSWORD`.
 
 Todos los `@hospital.gob.ar` son de **Hospital Central** salvo los `villa.*`.
 
+Para el portal del financiador (`admin@`, `operador@` y `auditor@mutualdelvalle.test`, también con `demo1234`) hay un guion corto en [`funcionalidades/financiadores-cobertura/guion-demo-portal-financiador.md`](funcionalidades/financiadores-cobertura/guion-demo-portal-financiador.md).
+
 ---
 
 ## 3. Qué hay cargado para mostrar

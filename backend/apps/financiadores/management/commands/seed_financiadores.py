@@ -158,6 +158,12 @@ DADA_DE_BAJA = 20     # Obra Social Provincial: cese laboral.
 EN_CURSO_CEX_MV, EN_CURSO_CEX_OSP = 1, 17
 AUTORIZACION_PENDIENTE = (8, 10)   # Mutual: radiografías esperando respuesta.
 AUTORIZACION_OBSERVADA = 11        # Mutual: el financiador pidió más datos.
+AUTORIZACION_PROGRAMADA = 10       # Mutual: turno programado detenido en «esperar autorización».
+# Radiografía del circuito PROGRAMADO: la práctica exige autorización previa y el
+# paso espera la respuesta (`esperar_autorizacion`). Comparte la prestación común
+# «RXE» (y su regla con autorización) pero tiene su propio flujo, para no alterar
+# la historia de radiografías de los meses anteriores.
+PRESTACION_PROGRAMADA = ("RXP", "Radiografía programada con autorización previa")
 
 # Rotación mensual, pensada para no agotar cupos por año calendario:
 # ~3 consultas por persona de la Mutual (cupo 6) y ~3 por persona de la Obra
@@ -389,6 +395,7 @@ class Command(BaseCommand):
                 m.VinculoPrestacion.objects.create(prestacion=prestacion, comun=comun)
                 self.comunes[codigo] = comun
 
+            self._flujo_programado()
             self._pacientes()
             for datos in FINANCIADORES:
                 if datos["convenio"] == "activo":
@@ -398,6 +405,38 @@ class Command(BaseCommand):
             for datos in FINANCIADORES:
                 if datos["convenio"] == "propuesto":
                     self._financiador(datos, password, desde)
+
+    def _flujo_programado(self):
+        """Flujo programado cuya atención espera la autorización del financiador."""
+        codigo, titulo = PRESTACION_PROGRAMADA
+        flujo = Flujo.objects.create(
+            institucion=self.institucion, area=self.area, titulo=titulo,
+            descripcion="Turno programado: la atención espera la autorización previa del financiador.",
+        )
+        version = VersionFlujo.objects.create(
+            flujo=flujo, numero=1, autor=self.admin, tipo_circuito=VersionFlujo.TipoCircuito.PROGRAMADO,
+        )
+        inicio = Nodo.objects.create(version=version, tipo=Nodo.Tipo.INICIO, titulo="Ingreso", x=60, y=150)
+        atencion = Nodo.objects.create(
+            version=version, tipo=Nodo.Tipo.ATENCION, titulo=titulo, x=340, y=150,
+            config={"esperar_autorizacion": True},
+        )
+        fin = Nodo.objects.create(version=version, tipo=Nodo.Tipo.FIN, titulo="Cierre", x=620, y=150)
+        Conexion.objects.create(version=version, origen=inicio, destino=atencion)
+        Conexion.objects.create(version=version, origen=atencion, destino=fin)
+        errores = [e for e in motor.validar_version(version) if e.get("sev") == "error"]
+        if errores or not motor.puede_publicar(version):
+            raise CommandError("Flujo programado no publicable: %s" % errores)
+        version.estado = VersionFlujo.Estado.PUBLICADA
+        version.save(update_fields=["estado"])
+        prestacion = Prestacion.objects.create(
+            institucion=self.institucion, nodo=atencion, codigo=codigo, nombre=titulo,
+        )
+        registrar_politica_cobro(
+            prestacion=prestacion, registrado_por=self.admin, cobrar=True, importe=dinero(ARANCEL_RADIOGRAFIA),
+        )
+        m.VinculoPrestacion.objects.create(prestacion=prestacion, comun=self.comunes["RXE"])
+        self.versiones[codigo], self.prestaciones[codigo] = version, prestacion
 
     def _pacientes(self):
         """Personas propias del área nueva, sin historia clínica previa.
@@ -785,6 +824,16 @@ class Command(BaseCommand):
             caso = self._abrir("RXE", AUTORIZACION_OBSERVADA, "mutual-del-valle")
         solicitud = self._solicitar(caso, "RXE", (self.cal.dia(0, 14), 9, 30), "Control radiológico posterior a neumonía.")
         self.autorizaciones_abiertas.append(self._responder(solicitud, "mutual-del-valle", "observar", (self.cal.dia(0, 14), 15)))
+        # Circuito programado: el caso queda detenido en el paso hasta que el
+        # financiador responda; aprobar no registra la atención.
+        codigo = PRESTACION_PROGRAMADA[0]
+        with self.cal.sintetica(presente, 8):
+            self.caso_programado = self._abrir(codigo, AUTORIZACION_PROGRAMADA, "mutual-del-valle")
+        self.solicitud_programada = self._solicitar(
+            self.caso_programado, codigo, (presente, 8, 45),
+            "Radiografía de rodilla programada; el turno depende de la autorización previa.",
+        )
+        self.autorizaciones_abiertas.append(self.solicitud_programada)
 
     def _abrir(self, codigo, indice, slug):
         caso = Caso.objects.create(
@@ -811,7 +860,10 @@ class Command(BaseCommand):
             )
         solicitudes = m.SolicitudAutorizacion.objects.filter(institucion=self.institucion)
         por_estado = {estado: solicitudes.filter(estado=estado).count() for estado, _ in m.SolicitudAutorizacion.ESTADOS}
-        esperado = {"pendiente": len(AUTORIZACION_PENDIENTE), "observada": 1, "rechazada": len(RECHAZOS),
+        self.caso_programado.refresh_from_db()
+        if (self.caso_programado.espera_autorizacion or {}).get("estado") != "esperando":
+            raise CommandError("El caso programado no quedó esperando la autorización; se revierte la carga.")
+        esperado = {"pendiente": len(AUTORIZACION_PENDIENTE) + 1, "observada": 1, "rechazada": len(RECHAZOS),
                     "aprobada": self.autorizaciones_resueltas["aprobar"]}
         if any(por_estado[estado] != cantidad for estado, cantidad in esperado.items()):
             raise CommandError("Las autorizaciones no quedaron como se esperaba (%s); se revierte la carga." % por_estado)
@@ -851,6 +903,11 @@ class Command(BaseCommand):
                 "nota": "El mes en curso queda sin liquidar a propósito: es la deuda viva del financiador.",
             },
             "autorizaciones": por_estado,
+            "programado_esperando_autorizacion": {
+                "caso": self.caso_programado.pk, "solicitud": self.solicitud_programada.pk,
+                "prestacion": PRESTACION_PROGRAMADA[0],
+                "paciente": ("%s %s" % (self.caso_programado.ciudadano.nombre, self.caso_programado.ciudadano.apellido)).strip(),
+            },
             "resolucion_de_saldos": {
                 "aceptados_por_el_paciente": self.resoluciones["aceptadas"],
                 "asumidos_por_el_hospital": self.resoluciones["asumidas"],
