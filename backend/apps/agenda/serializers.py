@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from apps.accounts.models import Membresia
+from apps.common import ROL_CAPACIDADES
 
 from .models import Agenda, Bloqueo, Disponibilidad, Turno
 
@@ -163,6 +164,33 @@ class AgendaSerializer(serializers.ModelSerializer):
         return attrs
 
 
+def instituciones_sin_identificar(user):
+    """Instituciones donde el usuario lee turnos SIN datos del paciente (#172).
+
+    Decisión del dueño: el rol `reportes` ve los turnos de su institución sólo
+    sin identificar al paciente. Se mira institución por institución y con todos
+    los roles que el usuario tiene en cada una: quien además es médico ahí, o es
+    reportes en A y médico en B, ve completo donde tiene el otro rol. Ningún otro
+    rol cambia.
+    """
+    if not getattr(user, "is_authenticated", False) or user.is_superuser:
+        return frozenset()
+    por_inst = {}
+    for inst_id, rol in user.membresias.filter(activo=True, institucion__isnull=False).values_list(
+            "institucion_id", "rol"):
+        por_inst.setdefault(inst_id, set()).update(ROL_CAPACIDADES.get(rol, set()))
+    return frozenset(inst for inst, caps in por_inst.items() if caps and caps <= {"reportes"})
+
+
+# Lo que identifica al paciente en un turno, con el valor que lo reemplaza para
+# quien sólo puede leerlo sin identificar (#172). Los textos libres van también:
+# el motivo o las observaciones suelen nombrar a la persona o su contacto.
+TURNO_SIN_IDENTIFICAR = {
+    "ciudadano": None, "paciente": None, "documento": None, "caso": None,
+    "motivo": "", "motivo_registro": "", "observaciones": "", "enlace": "",
+}
+
+
 class TurnoSerializer(serializers.ModelSerializer):
     estado_display = serializers.CharField(source="get_estado_display", read_only=True)
     modalidad_display = serializers.CharField(source="get_modalidad_display", read_only=True)
@@ -176,6 +204,9 @@ class TurnoSerializer(serializers.ModelSerializer):
     documento = serializers.CharField(source="ciudadano.documento", read_only=True)
     fin = serializers.DateTimeField(read_only=True)
     resuelto_por_nombre = serializers.SerializerMethodField()
+    # Falso cuando quien lee sólo tiene el rol `reportes` en la institución del
+    # turno (#172, decisión del dueño): el turno sale sin datos del paciente.
+    identifica_paciente = serializers.SerializerMethodField()
 
     class Meta:
         model = Turno
@@ -187,7 +218,7 @@ class TurnoSerializer(serializers.ModelSerializer):
             "motivo", "motivo_registro", "origen", "caso", "observaciones",
             "recordado_at", "cancelado_at", "creado",
             "resuelto_por", "resuelto_por_nombre", "resuelto_at",
-            "confirmado_via", "cancelado_via",
+            "confirmado_via", "cancelado_via", "identifica_paciente",
         ]
         # El estado se mueve con las acciones (`cancelar`, `llegada`, `ausente`),
         # que además de cambiarlo abren el caso o liberan el horario. Por PATCH
@@ -213,6 +244,22 @@ class TurnoSerializer(serializers.ModelSerializer):
             "recordado_at", "cancelado_at", "creado", "resuelto_por", "resuelto_at",
             "confirmado_via", "cancelado_via",
         ]
+
+    def get_identifica_paciente(self, obj) -> bool:
+        ocultas = self.context.get("instituciones_sin_identificar")
+        if ocultas is None:
+            # Quien serialice turnos sin pasar el conjunto igual queda cubierto si
+            # hay un pedido: se calcula para su usuario (una vez por serializer).
+            request = self.context.get("request")
+            ocultas = instituciones_sin_identificar(request.user) if request is not None else frozenset()
+            self.context["instituciones_sin_identificar"] = ocultas
+        return obj.agenda.institucion_id not in ocultas
+
+    def to_representation(self, obj):
+        datos = super().to_representation(obj)
+        if not datos["identifica_paciente"]:
+            datos.update(TURNO_SIN_IDENTIFICAR)
+        return datos
 
     def get_paciente(self, obj) -> str | None:
         c = obj.ciudadano
