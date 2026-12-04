@@ -1,4 +1,5 @@
 """API de obligaciones y dinero; la fuente económica conserva su historia."""
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 
@@ -15,10 +16,10 @@ from rest_framework.response import Response
 from apps.common import OrdenEstable
 
 from .auditoria import AuditaLecturaFinanciera
-from .dinero import (crear_obligacion_pago, decidir_ajuste, decidir_movimiento, disponible_reduccion, disponible_reintegro,
-                     estado_obligacion, previsualizar_reintegro, reducir_obligacion,
+from .dinero import (aplicar_saldo, crear_obligacion_pago, datos_saldo, decidir_ajuste, decidir_movimiento, disponible_reduccion, disponible_reintegro,
+                     estado_obligacion, previsualizar_movimiento, previsualizar_reintegro, reducir_obligacion,
                      registrar_movimiento, reintegrar_movimiento, movimiento_conjunto)
-from .models import AjusteObligacion, ConcesionFinanciera, Gasto, MovimientoDinero, ObligacionFinanciera
+from .models import AjusteObligacion, ConcesionFinanciera, Gasto, MovimientoDinero, MovimientoSaldo, ObligacionFinanciera, SaldoContraparte
 from .permisos import alcance_financiero_q, tiene_accion_financiera
 from .reportes_dinero import filtrar_desglose
 
@@ -41,11 +42,57 @@ class MovimientoDineroSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = MovimientoDinero
-        fields = ["id", "obligacion", "institucion", "area", "sensible", "periodo_economico", "contraparte_nombre", "obligacion_tipo", "tipo", "original", "ajuste", "importe", "fecha", "referencia", "motivo", "autor", "registrado", "disponible_reintegro"] + CAMPOS_APROBACION
+        fields = ["id", "obligacion", "institucion", "area", "sensible", "periodo_economico", "contraparte_nombre", "obligacion_tipo", "tipo", "original", "ajuste", "importe", "excedente", "fecha", "referencia", "motivo", "autor", "registrado", "disponible_reintegro"] + CAMPOS_APROBACION
         read_only_fields = fields
 
     def get_disponible_reintegro(self, obj) -> str:
         return _dinero(disponible_reintegro(obj))
+
+
+class AsientoSaldoSerializer(serializers.ModelSerializer):
+    obligacion = serializers.SerializerMethodField()
+    movimiento = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MovimientoSaldo
+        fields = ["id", "tipo", "importe", "obligacion", "movimiento", "revierte", "autor", "registrado"]
+        read_only_fields = fields
+
+    def _enlace(self, obj):
+        # El asiento muestra de qué obligación vino o a cuál se aplicó sólo si ese vínculo está en el alcance de quien consulta.
+        movimiento = obj.movimiento_origen if obj.movimiento_origen_id else obj.movimiento_aplicacion
+        visibles = self.context.get("obligaciones_visibles")
+        if visibles is not None and movimiento.obligacion_id not in visibles:
+            return None, None
+        return movimiento.obligacion_id, movimiento.pk
+
+    def get_obligacion(self, obj) -> int | None:
+        return self._enlace(obj)[0]
+
+    def get_movimiento(self, obj) -> int | None:
+        return self._enlace(obj)[1]
+
+
+class SaldoContraparteSerializer(serializers.ModelSerializer):
+    saldo = serializers.SerializerMethodField()
+    asientos = serializers.SerializerMethodField()
+    asientos_total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SaldoContraparte
+        fields = ["id", "institucion", "direccion", "tipo_contraparte", "contraparte_id", "contraparte_nombre", "saldo", "moneda", "asientos_total", "asientos"]
+        read_only_fields = fields
+
+    def get_saldo(self, obj) -> str:
+        return _dinero(obj.saldo)
+
+    def get_asientos_total(self, obj) -> int:
+        return obj.asientos.count()
+
+    def get_asientos(self, obj) -> list:
+        # Los más recientes primero; el libro completo se conserva intacto.
+        ultimos = obj.asientos.select_related("movimiento_origen", "movimiento_aplicacion").order_by("-registrado", "-id")[:50]
+        return AsientoSaldoSerializer(ultimos, many=True, context=self.context).data
 
 
 class AjusteObligacionSerializer(serializers.ModelSerializer):
@@ -82,6 +129,8 @@ class ObligacionFinancieraSerializer(serializers.ModelSerializer):
         resultado = super().to_representation(instance)
         estado = estado_obligacion(instance)
         resultado.update({campo: _dinero(valor) if isinstance(valor, Decimal) else valor for campo, valor in estado.items()})
+        saldo = datos_saldo(instance)
+        resultado.update(admite_saldo=saldo["admite_saldo"], contraparte_saldo=saldo["contraparte"], saldo_a_favor=_dinero(saldo["saldo_a_favor"]))
         resultado["discrepancia_gasto"] = None
         if instance.gasto_id:
             gasto = instance.gasto
@@ -104,6 +153,15 @@ class RegistrarMovimientoSerializer(serializers.Serializer):
     fecha = serializers.DateField()
     referencia = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
     clave = serializers.UUIDField()
+
+
+class PreviewMovimientoSerializer(serializers.Serializer):
+    aprobado = serializers.BooleanField(required=False)
+    importe = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"))
+
+
+class AplicarSaldoSerializer(RegistrarMovimientoSerializer):
+    pass
 
 
 class ReducirObligacionSerializer(serializers.Serializer):
@@ -222,6 +280,50 @@ class ObligacionFinancieraViewSet(AuditaLecturaFinanciera, mixins.ListModelMixin
         obligacion = self.get_object()
         _ejecutar(registrar_movimiento, obligacion=obligacion, usuario=request.user, **_validar(RegistrarMovimientoSerializer, request.data))
         return self.auditar_respuesta(Response(self.get_serializer(obligacion).data, status=201), contexto=obligacion)
+
+    @action(detail=True, methods=["post"], url_path="previsualizar-movimiento")
+    def previsualizar_movimiento(self, request, pk=None):
+        obligacion = self.get_object()
+        resultado = _ejecutar(previsualizar_movimiento, obligacion=obligacion, usuario=request.user, **_validar(PreviewMovimientoSerializer, request.data))
+        respuesta = Response({campo: _dinero(valor) if isinstance(valor, Decimal) else valor for campo, valor in resultado.items()})
+        return self.auditar_respuesta(respuesta, contexto=obligacion)
+
+    @action(detail=True, methods=["post"], url_path="aplicar-saldo")
+    @transaction.atomic
+    def aplicar_saldo(self, request, pk=None):
+        obligacion = self.get_object()
+        _ejecutar(aplicar_saldo, obligacion=obligacion, usuario=request.user, **_validar(AplicarSaldoSerializer, request.data))
+        return self.auditar_respuesta(Response(self.get_serializer(obligacion).data, status=201), contexto=obligacion)
+
+    @action(detail=False, methods=["get"])
+    def saldos(self, request):
+        """Saldos a favor por contraparte, con su libro. Sólo los que nacieron o se usaron en obligaciones del alcance de quien consulta."""
+        if not tiene_accion_financiera(request.user, ConcesionFinanciera.Accion.VER_DINERO):
+            raise PermissionDenied("No tenés permiso para consultar pagos y cobros.")
+        accion = ConcesionFinanciera.Accion.VER_DINERO
+        alcance = None
+        for ruta in ("asientos__movimiento_origen__obligacion__", "asientos__movimiento_aplicacion__obligacion__"):
+            parte = alcance_financiero_q(request.user, accion, institucion_path=ruta + "institucion_id", area_path=ruta + "area_id", sensible_path=ruta + "sensible")
+            alcance = parte if alcance is None else alcance | parte
+        queryset = SaldoContraparte.objects.filter(alcance).distinct()
+        if request.query_params.get("institucion"):
+            try:
+                institucion = int(request.query_params["institucion"])
+                if institucion < 1:
+                    raise ValueError
+            except (ValueError, TypeError):
+                raise ValidationError({"institucion": "Elegí una opción válida."})
+            queryset = queryset.filter(institucion_id=institucion)
+        if request.query_params.get("con_saldo") == "true":
+            queryset = queryset.filter(saldo__gt=0)
+        pagina = self.paginate_queryset(queryset)
+        filas = list(pagina if pagina is not None else queryset)
+        visibles = set(ObligacionFinanciera.objects.filter(alcance_financiero_q(request.user, accion), movimientos__asientos_origen__saldo__in=filas).values_list("pk", flat=True))
+        visibles |= set(ObligacionFinanciera.objects.filter(alcance_financiero_q(request.user, accion), movimientos__asientos_aplicacion__saldo__in=filas).values_list("pk", flat=True))
+        datos = SaldoContraparteSerializer(filas, many=True, context={"obligaciones_visibles": visibles}).data
+        respuesta = self.get_paginated_response(datos) if pagina is not None else Response(datos)
+        grupos = Counter((fila.institucion_id, None, fila.tipo_contraparte == "ciudadano", None) for fila in filas)
+        return self.auditar_respuesta(respuesta, grupos=grupos, recurso="saldocontraparte")
 
     @action(detail=True, methods=["post"])
     @transaction.atomic

@@ -14,6 +14,8 @@ from apps.simulacion.contexto import autor_real
 
 from .models import AjusteObligacion, ConcesionFinanciera, Gasto, MovimientoDinero, ObligacionFinanciera
 from .permisos import tiene_concesion_financiera
+from .saldo import (acreditar_excedente, consultar_saldo, contraparte_de, importe_ars, reservar_aplicacion,
+                    revertir_aplicacion, saldo_bloqueado)
 
 CERO = Decimal("0.00")
 PENDIENTE = "pendiente_aprobacion"
@@ -117,7 +119,8 @@ def estado_obligacion(obligacion):
 
 
 def disponible_reintegro(movimiento):
-    if movimiento.tipo == MovimientoDinero.Tipo.REINTEGRO or movimiento.estado != APROBADO:
+    # Una aplicación de saldo no movió caja: no hay dinero que devolver.
+    if movimiento.tipo in (MovimientoDinero.Tipo.REINTEGRO, MovimientoDinero.Tipo.APLICACION_SALDO) or movimiento.estado != APROBADO:
         return CERO
     return movimiento.importe - (movimiento.reintegros.exclude(estado=RECHAZADO).aggregate(total=Sum("importe"))["total"] or CERO)
 
@@ -172,6 +175,48 @@ def crear_obligacion_cobro(*, hecho, importe, contraparte_nombre, contraparte_re
     return ObligacionFinanciera.objects.create(tipo="cobrar", hecho=hecho, institucion_id=hecho.institucion_id, area_id=hecho.area_origen_id, sensible=sensible, importe_original=importe, periodo_economico=periodo, contraparte_nombre=nombre, contraparte_referencia=referencia, clave=clave, solicitud=solicitud, creado_por=creado_por)
 
 
+def _dividir_importe(obligacion, importe, estado):
+    """(aplicado, excedente, contraparte): qué parte cancela la deuda y cuál sobra.
+
+    Lo que excede lo disponible sólo se admite si la obligación tiene una
+    contraparte estructurada que pueda recibirlo como saldo a favor. Sin ella se
+    rechaza como siempre: no se crea saldo huérfano.
+    """
+    disponible = estado["disponible_registro"]
+    if importe <= disponible:
+        return importe, CERO, None
+    contraparte = contraparte_de(obligacion)
+    if contraparte is None:
+        raise ValidationError({"importe": "El importe supera lo disponible de esta obligación, considerando lo que está por aprobar. Esta obligación no tiene una contraparte identificada, por eso el excedente no puede quedar como saldo a favor."})
+    if disponible <= 0:
+        raise ValidationError({"importe": "Esta obligación no tiene importe disponible para registrar, considerando lo que está por aprobar. El saldo a favor se genera cuando un cobro supera lo que todavía queda pendiente."})
+    return disponible, importe - disponible, contraparte
+
+
+def _mensaje_division(importe, aplicado, excedente, contraparte, acredita_ahora):
+    if not excedente:
+        return f"Se aplican {importe_ars(aplicado)} a esta obligación."
+    cuando = "El saldo se acredita ahora." if acredita_ahora else "El saldo se acredita cuando el cobro esté aprobado."
+    return f"De {importe_ars(importe)}, {importe_ars(aplicado)} se aplican a esta obligación y {importe_ars(excedente)} quedan como saldo a favor de {contraparte['nombre']}. {cuando}"
+
+
+@transaction.atomic
+def previsualizar_movimiento(*, obligacion, importe, usuario, aprobado=None):
+    """Muestra cómo se repartiría un cobro antes de registrarlo; no escribe nada."""
+    obligacion = ObligacionFinanciera.objects.select_for_update().get(pk=getattr(obligacion, "pk", obligacion))
+    _permiso(usuario, obligacion, ConcesionFinanciera.Accion.REGISTRAR_DINERO)
+    total = _importe(importe)
+    estado = estado_obligacion(obligacion)
+    aplicado, excedente, contraparte = _dividir_importe(obligacion, total, estado)
+    acredita_ahora = _aprobacion(usuario, obligacion, aprobado)["estado"] == APROBADO
+    return {
+        "importe": total, "aplicado": aplicado, "excedente": excedente, "genera_saldo": excedente > 0,
+        "contraparte": contraparte, "pendiente_resultante": max(estado["pendiente"] - (aplicado if acredita_ahora else CERO), CERO),
+        "acredita_saldo_ahora": acredita_ahora and excedente > 0,
+        "mensaje": _mensaje_division(total, aplicado, excedente, contraparte, acredita_ahora),
+    }
+
+
 @transaction.atomic
 def registrar_movimiento(*, obligacion, importe, fecha, clave, usuario, referencia="", aprobado=None):
     obligacion = ObligacionFinanciera.objects.select_for_update().get(pk=getattr(obligacion, "pk", obligacion))
@@ -183,9 +228,50 @@ def registrar_movimiento(*, obligacion, importe, fecha, clave, usuario, referenc
     existente = _repetido(MovimientoDinero, obligacion.institucion_id, clave, solicitud)
     if existente:
         return existente
+    aplicado, excedente, _ = _dividir_importe(obligacion, importe, estado_obligacion(obligacion))
+    movimiento = MovimientoDinero.objects.create(obligacion=obligacion, institucion_id=obligacion.institucion_id, tipo="pago" if obligacion.tipo == "pagar" else "cobro", importe=aplicado, excedente=excedente, fecha=fecha, referencia=referencia, clave=clave, solicitud=solicitud, autor=usuario, **aprobacion)
+    if excedente and movimiento.estado == APROBADO:
+        acreditar_excedente(movimiento, usuario)
+    return movimiento
+
+
+@transaction.atomic
+def aplicar_saldo(*, obligacion, importe, fecha, clave, usuario, referencia="", aprobado=None):
+    """Cancela deuda con el saldo a favor de la misma contraparte y dirección.
+
+    Sigue el circuito de un cobro: la reserva del saldo es inmediata y la
+    aplicación reduce lo pendiente como un movimiento más, que puede quedar por
+    aprobar. Si se rechaza, un asiento de reversión devuelve el saldo.
+    """
+    obligacion = ObligacionFinanciera.objects.select_for_update().get(pk=getattr(obligacion, "pk", obligacion))
+    _permiso(usuario, obligacion, ConcesionFinanciera.Accion.REGISTRAR_DINERO)
+    importe, fecha, clave = _importe(importe), _fecha(fecha), _clave(clave)
+    referencia = _texto(referencia, "referencia", 160)
+    aprobacion = _aprobacion(usuario, obligacion, aprobado)
+    solicitud = {"obligacion": obligacion.pk, "importe": str(importe), "fecha": str(fecha), "referencia": referencia, "operacion": "aplicar_saldo", "aprobado": aprobado}
+    existente = _repetido(MovimientoDinero, obligacion.institucion_id, clave, solicitud)
+    if existente:
+        return existente
+    contraparte = contraparte_de(obligacion)
+    if contraparte is None:
+        raise ValidationError({"obligacion": "Esta obligación no tiene una contraparte identificada, por eso no admite saldo a favor."})
+    saldo = saldo_bloqueado(institucion_id=obligacion.institucion_id, direccion=obligacion.tipo, contraparte=contraparte)
+    disponible_saldo = saldo.saldo if saldo else CERO
+    if importe > disponible_saldo:
+        raise ValidationError({"importe": f"El importe supera el saldo a favor disponible ({importe_ars(disponible_saldo)})."})
     if importe > estado_obligacion(obligacion)["disponible_registro"]:
-        raise ValidationError({"importe": "El importe supera lo disponible de esta obligación, considerando lo que está por aprobar."})
-    return MovimientoDinero.objects.create(obligacion=obligacion, institucion_id=obligacion.institucion_id, tipo="pago" if obligacion.tipo == "pagar" else "cobro", importe=importe, fecha=fecha, referencia=referencia, clave=clave, solicitud=solicitud, autor=usuario, **aprobacion)
+        raise ValidationError({"importe": "El importe supera lo pendiente de esta obligación, considerando lo que está por aprobar."})
+    movimiento = MovimientoDinero.objects.create(obligacion=obligacion, institucion_id=obligacion.institucion_id, tipo="aplicacion_saldo", importe=importe, fecha=fecha, referencia=referencia, clave=clave, solicitud=solicitud, autor=usuario, **aprobacion)
+    reservar_aplicacion(movimiento, saldo, usuario)
+    return movimiento
+
+
+def datos_saldo(obligacion):
+    """Saldo a favor de la contraparte de la obligación, para mostrarlo junto a ella."""
+    contraparte = contraparte_de(obligacion)
+    if contraparte is None:
+        return {"admite_saldo": False, "contraparte": None, "saldo_a_favor": CERO}
+    return {"admite_saldo": True, "contraparte": contraparte, "saldo_a_favor": consultar_saldo(obligacion.institucion_id, obligacion.tipo, contraparte)}
 
 
 @transaction.atomic
@@ -327,7 +413,13 @@ def decidir_movimiento(*, movimiento, usuario, aprobar, motivo=""):
                     raise ValidationError("La reducción seleccionada no tiene importe disponible.")
     if ajuste is not None:
         _decidir_registro(ajuste, usuario, aprobar, motivo)
-    return _decidir_registro(movimiento, usuario, aprobar, motivo)
+    resultado = _decidir_registro(movimiento, usuario, aprobar, motivo)
+    # Efectos sobre el saldo a favor, una sola vez: sólo llegamos acá desde «pendiente».
+    if aprobar and movimiento.excedente:
+        acreditar_excedente(resultado, autor_real(usuario))
+    elif not aprobar and movimiento.tipo == "aplicacion_saldo":
+        revertir_aplicacion(resultado, autor_real(usuario))
+    return resultado
 
 
 @transaction.atomic

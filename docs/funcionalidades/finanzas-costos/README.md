@@ -476,7 +476,11 @@ cuenta, pagado/cobrado neto y pendiente.
    reproduce lo que regía ese día.
 3. **Abrir la cuenta** y registrar importe, fecha real y referencia. Se permiten
    varios parciales, sólo hasta el pendiente: una cuenta de 100 con un pago de 30 deja
-   70 pendientes.
+   70 pendientes. **Excepción:** si la cuenta es un cobro cuya contraparte está
+   identificada (un financiador o un ciudadano de una cobertura), un cobro mayor al
+   pendiente no se rechaza: la diferencia queda como [saldo a favor](#saldo-a-favor).
+   En una cuenta por pagar, o sin contraparte identificada, el exceso se sigue
+   rechazando.
 4. **Para devolver dinero**, elegir el movimiento original, importe y motivo, e
    indicar si se mantiene la cuenta, si se reduce, o si esa reducción ya se registró.
    El resultado se ve antes de confirmar. Cargo de 100 cobrado completo: devolver 30
@@ -563,6 +567,81 @@ Detalle del contrato de las cifras, la API y su verificación:
   automáticamente si se omiten al crear. Una referencia manual sigue siendo opcional y
   los códigos existentes no se reemplazan al editar.
 
+## Saldo a favor
+
+Decisión del dueño (#38, «Guardar un saldo a favor»): un sobrepago o adelanto no se
+rechaza ni se redondea; queda como un crédito auditable de la contraparte, que se
+aplica después a otra cuenta suya.
+
+**Contraparte.** Un saldo pertenece a *(institución, contraparte, dirección)*. La
+contraparte sale sólo de vínculos estructurados de la cuenta: el **financiador** (cargo
+del financiador o aceptación expresa del financiador) o el **ciudadano** (copago o
+aceptación expresa del paciente). **Nunca se interpreta** el nombre ni la referencia
+escritos a mano: dos grafías de un mismo nombre no comparten saldo, y escribir
+«financiador:7» en una referencia no se apropia del saldo del financiador 7. Una cuenta
+por pagar (un gasto) sólo conoce a su proveedor como texto libre, por eso hoy **no
+genera saldo a favor**; un cobro sin vínculo estructurado tampoco.
+
+**Cómo nace.** Al registrar un cobro mayor a lo pendiente, el movimiento guarda sólo lo
+que cancela la cuenta (`importe`) y la diferencia aparte (`excedente`). La pantalla lo
+muestra antes de confirmar («De $ 130,00, $ 100,00 se aplican a esta obligación y
+$ 30,00 quedan como saldo a favor de …»). El excedente se **acredita recién cuando el
+cobro está aprobado**: un cobro por aprobar no crea saldo utilizable, y si se rechaza
+no queda nada. Si la cuenta ya está saldada o su pendiente está reservado por otros
+registros por aprobar, un cobro adicional se rechaza como antes (no hay un adelanto
+sin cuenta; ver límites).
+
+**Libro de asientos** (`MovimientoSaldo`, sólo se agrega; no se edita ni se borra):
+
+| Asiento | Efecto | Vínculos |
+|---|---|---|
+| `origen` | suma | cobro aprobado que generó el excedente (uno por cobro: aprobar dos veces no acredita dos veces) |
+| `aplicacion` | resta | movimiento `aplicacion_saldo` sobre la cuenta destino |
+| `reversion` | suma | la aplicación rechazada que compensa (uno por aplicación) |
+
+Cada asiento guarda quién lo hizo y cuándo. El saldo (`SaldoContraparte.saldo`) es la
+suma de los asientos y **no puede ser negativo**: lo exige la base (`CHECK saldo >= 0`)
+y, antes, la lógica bajo bloqueo de fila. Toda operación bloquea primero la cuenta y
+después la fila del saldo (siempre en ese orden), así que dos aplicaciones simultáneas
+del mismo crédito no lo gastan dos veces: una gana y la otra recibe «El importe supera
+el saldo a favor disponible».
+
+**Cómo se aplica.** En el detalle de una cuenta por cobrar, **Aplicar saldo a favor**
+(permiso `registrar_dinero`, el mismo que para registrar un cobro). El importe llega
+hasta el menor entre el saldo y lo pendiente de la cuenta, con la misma contraparte y
+dirección. Crea un movimiento `aplicacion_saldo`: reduce lo pendiente igual que un
+cobro, aparece en el historial de la cuenta («Saldo a favor aplicado») y **no mueve
+caja**. Sigue el circuito de aprobación de siempre: lo registra sin permiso de aprobar
+queda por aprobar. El saldo se **reserva al pedir la aplicación** (para no gastarlo dos
+veces mientras espera); si se rechaza, un asiento de `reversion` lo devuelve y la
+cuenta queda como estaba. Una aplicación no se devuelve como dinero (no hubo caja).
+
+**Importes.** Siempre ARS, `Decimal(14,2)`, más de dos decimales se rechaza («Ingresá un
+importe positivo de hasta dos decimales»); nunca se redondea en silencio.
+
+**Reportes.** El resumen de dinero agrega `cobros_recibidos` (lo aplicado a cuentas más
+el saldo a favor generado), `saldo_a_favor_generado`, `aplicado_saldo` y
+`saldo_a_favor_por_acreditar` (excedentes de cobros por aprobar). `cobros_brutos` y
+`cobros_netos` conservan su significado (lo aplicado contra cuentas); así concilia:
+**dinero recibido = cobros aplicados a cuentas + saldo a favor generado**, y el saldo a
+favor generado menos lo aplicado es lo que queda disponible. Las aplicaciones no entran
+en cobros ni en pagos porque no mueven caja.
+
+**Visibilidad.** `GET /api/obligaciones-financieras/saldos/` (permiso `ver_dinero`)
+lista los saldos con sus últimos 50 asientos. Cada persona ve sólo los saldos que
+nacieron o se usaron en cuentas de su alcance (institución, área, sensibles); en los
+asientos, la cuenta y el movimiento vinculados se ocultan si están fuera de su alcance.
+El saldo que se muestra es el total de la contraparte. La lectura queda auditada.
+
+**Endpoints nuevos** (sobre `obligaciones-financieras`): `POST {id}/previsualizar-movimiento/`
+(cómo se repartiría un cobro, sin escribir), `POST {id}/aplicar-saldo/`, `GET saldos/`.
+La cuenta devuelve además `admite_saldo`, `contraparte_saldo` y `saldo_a_favor`, y cada
+movimiento su `excedente`.
+
+**Demostración.** El seed de demo (`seed_entorno_demo`) deja un cobro de Mutual del Valle
+liquidado con $ 10.000 de más: queda saldo a favor aprobado y otra cuenta de la misma
+mutual sin cobrar para aplicárselo a mano desde **Pagos y cobros**.
+
 ## Entidades y endpoints
 
 | Bloque | Recursos |
@@ -570,7 +649,7 @@ Detalle del contrato de las cifras, la API y su verificación:
 | Costos | `hechos-costo`, `reportes-costos`, `prestaciones-costo`, `componentes-costo`, `valores-componentes`, `ajustes-costo` |
 | Gastos | `gastos`, `ajustes-gasto`, `conceptos-gasto`, `expectativas-gasto` (y su acción `calendario`) |
 | Reparto | `coberturas-actividad`, `reglas-reparto`, `repartos-gasto`, `procesamiento-finanzas` |
-| Dinero | `obligaciones-financieras`, `movimientos-dinero`, `politicas-cobro`, `pendientes-cobro` |
+| Dinero | `obligaciones-financieras` (con `saldos/`, `previsualizar-movimiento/`, `aplicar-saldo/`), `movimientos-dinero`, `politicas-cobro`, `pendientes-cobro` |
 | Reportes | `reportes-finanzas`, `reportes-dinero`, `reportes-costos` |
 | Permisos y auditoría | `concesiones-financieras`, `accesos-financieros` |
 
@@ -598,9 +677,12 @@ Ver [Financiadores, cobertura y copagos](../financiadores-cobertura/README.md).
 
 ## Límites conocidos
 
-Sin anticipos, sobrepagos, movimientos libres, cajas o cuentas bancarias,
-facturación fiscal, conciliación bancaria ni generación retrospectiva automática de
-cargos. Otras bases de reparto distintas de la actividad, la contabilidad general y
+Sin movimientos libres, cajas o cuentas bancarias, facturación fiscal, conciliación
+bancaria ni generación retrospectiva automática de cargos. El **saldo a favor** cubre
+sobrepagos de cobros con contraparte estructurada; quedan fuera: un adelanto sin cuenta
+(un cobro sobre una cuenta ya saldada se rechaza), saldo en cuentas por pagar (el
+proveedor es texto libre), **devolver en efectivo** un saldo a favor, y revertir una
+aplicación ya aprobada (se corrige con una reducción o un cobro, no deshaciendo asientos). Otras bases de reparto distintas de la actividad, la contabilidad general y
 el costo total institucional siguen fuera del alcance.
 
 ## Validación funcional
