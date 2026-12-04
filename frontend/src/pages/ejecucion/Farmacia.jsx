@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { api, errorDeRespuesta, mensajeError, tokens } from "@/api/client";
@@ -1075,6 +1075,10 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
   const [costo, setCosto] = useState("");
   const [motivoCero, setMotivoCero] = useState("");
   const [errorCosto, setErrorCosto] = useState("");
+  // El servidor exige una clave de operación (#172, AUD-053): la misma clave
+  // con el mismo contenido no vuelve a mover stock. Se reusa sólo si se
+  // reintenta exactamente el mismo ingreso; si cambió algo, va una clave nueva.
+  const operacion = useRef({ datos: null, clave: null });
 
   const insumos = useLista(
     "insumos",
@@ -1105,13 +1109,16 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
         });
         loteId = creado.id;
       }
-      return api.post("/movimientos-stock/ingreso/", {
+      const datos = {
         deposito: Number(deposito), insumo: insumo.id, cantidad: Number(cantidad),
         lote: loteId || undefined, motivo,
         // Se manda el texto tal cual (sin pasar por Number) para no perder decimales.
         ...(costoTexto !== "" ? { costo_unitario: costoTexto } : {}),
         ...(costoEsCero ? { motivo_costo_cero: motivoCero.trim() } : {}),
-      });
+      };
+      const firma = JSON.stringify(datos);
+      if (operacion.current.datos !== firma) operacion.current = { datos: firma, clave: crypto.randomUUID() };
+      return api.post("/movimientos-stock/ingreso/", { ...datos, clave: operacion.current.clave });
     },
     {
       onSuccess: () => { toast.ok("Ingreso registrado."); onListo(); },
