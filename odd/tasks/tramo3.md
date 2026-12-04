@@ -33,10 +33,10 @@ Branches: one feature branch per unit from origin/main (211414a), worktrees unde
 | T10 | S7 | AUD-039 matrix gaps on #263 | delegated writer; leak fix strong tier | done | PR #288 -> #263 merged |
 | T11 | S7 | #267 rebase/merge | inline | done | PR #267 merged; flaky fix #289 |
 | T12 | S8 | #188 D1–D12 decision list | inline | done | final report |
-| T14 | S10 A1-A3, S11 C2 | demo compose, admin deliveries, labels, gunicorn flag | inline (A2 high-risk, verifier PASS) | in review | PR #293 |
-| T15 | S10 B | AUD-039 coverage (54 cells) | delegated writer; no leak | in review | PR #295 |
-| T16 | S11 C1 | reportes turnos without patient identity | inline strong tier + verifier PASS | in review | PR #294 |
-| T17 | S11 C3 | nightly backend evidence | inline (CI) | in review | PR #296 |
+| T14 | S10 A1-A3, S11 C2 | demo compose, admin deliveries, labels, gunicorn flag | inline (A2 high-risk, verifier PASS) | merged main | PR #293 merged; promotion #297 |
+| T15 | S10 B | AUD-039 coverage (54 cells) | delegated writer; no leak | merged main | PR #295 merged; promotion #297 |
+| T16 | S11 C1 | reportes turnos without patient identity | inline strong tier + verifier PASS | merged main | PR #294 merged; promotion #297 |
+| T17 | S11 C3 | nightly backend evidence | inline (CI) | merged main | PR #296 merged; promotion #297 |
 | T13 | S9 | real-user validation, promotion main->qa, comments, In QA | inline | done | PR #292 merged to qa (91d5a00) |
 
 ## Log
@@ -51,3 +51,4 @@ Branches: one feature branch per unit from origin/main (211414a), worktrees unde
 - L8 (2026-12-03): #291 merged to main (9f3a60d). Promotion #292 main->qa CI green, merged (91d5a00). Spanish comments on #30, #27, #172; Project status In QA for the three; issues stay OPEN; #188 unchanged (In progress). #268 held (owner).
 - L9 (2026-12-03, user): "Ajustes chicos, apruebo que los desarrolles" / "La AUD-039, orquesta el desarrollo". Owner form answers: C1 "Restringir a datos sin identificar al paciente", C2 "Quitar el flag para usar la variable", C3 "Correrlo solo de noche o a pedido". #268 was already merged to main (push trigger) before C3 -> follow-up PR #296.
 - L10 (2026-12-03): A2 RED 3 fail -> GREEN 46 OK. C1 RED 8F+7E -> GREEN; 588 OK related modules; verifier PASS both (note: serializer fail-open -> hardened e17f690). B writer: 54 cells OK; reported /api/usuarios/ union as leak -> re-classified: list read is open to any member by design (owner item), test pins "never more than the union". Owner items: traslados/estadías readable by any member incl. reportes (patient data), user directory read, shared legajo edit, /api/estado/ to any session. Docker Desktop engine 500 during real-user validation -> waiting.
+- L11 (2026-12-03): Real-user validation on local demo stack t3b-valid (Orca browser; data partly shell-created: staff.central, reportes.central, cruzado users and 2 deliveries). A1 all 10 services up with ENTORNO=demo, 0 config crashes; negative control (tiempos with ENTORNO=produccion) -> RuntimeError DJANGO_DEBUG. A2 staff.central sees only Central delivery, detail without URL/body, other institution's id -> redirect "No existe". C1 reportes.central: menu without Turnos, /agenda "Acceso denegado", API turno 45 paciente/documento null, DNI search 0, grid paciente null; control administrativo sees "Rosa Álvarez"/DNI, search 2. B cruzado (admin Norte + reportes Central): agenda/administracion/red/internacion denied in Central; casos 0, historias 69 = Norte only. Docker engine returned 500 twice (recovered without restart). Admin login via 8082 fails CSRF (pre-existing local-demo nginx issue); used 8002. All 4 PRs CI green, merged to main; promotion #297 CI pending. Stack, tab, validation worktree removed.
