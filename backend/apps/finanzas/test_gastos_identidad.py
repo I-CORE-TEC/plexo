@@ -11,7 +11,7 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from .models import ConceptoGasto, Gasto
-from .services import registrar_gasto
+from .services import ConflictoClaveReintento, registrar_gasto
 from .test_cobros import CobrosSetup
 
 
@@ -113,4 +113,25 @@ class GastosIdentidadConcurrenciaTests(Preparacion, TransactionTestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             ids = list(pool.map(lambda _: alta(), range(2)))
         self.assertEqual(ids[0], ids[1])
+        self.assertEqual(Gasto.objects.count(), 1)
+
+    def test_misma_clave_con_distinto_concepto_simultaneo_crea_uno_y_conflicta_en_el_otro(self):
+        otro = ConceptoGasto.objects.create(institucion=self.institucion, codigo="GAS", nombre="Gas")
+        clave = uuid4()
+        barrera = Barrier(2)
+
+        def alta(concepto):
+            connections.close_all()
+            try:
+                barrera.wait(timeout=10)
+                registrar_gasto(concepto, self.institucion, self.area, Decimal("100"), self.mes, self.admin, clave_reintento=clave)
+                return "ok"
+            except ConflictoClaveReintento:
+                return "conflicto"
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            resultados = list(pool.map(alta, [self.concepto, otro]))
+        self.assertCountEqual(resultados, ["ok", "conflicto"])
         self.assertEqual(Gasto.objects.count(), 1)

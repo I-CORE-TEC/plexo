@@ -331,6 +331,14 @@ def _misma_carga(gasto, concepto, institucion, area, importe, periodo, referenci
     )
 
 
+def _reutilizar_o_conflicto(existente, *carga):
+    if not _misma_carga(existente, *carga):
+        raise ConflictoClaveReintento("Esta clave ya fue utilizada para otro gasto con datos distintos. No se registró ningún cambio.")
+    existente.reutilizado = True
+    existente.advertencias = []
+    return existente
+
+
 def _advertencias_comprobante(gasto):
     if not gasto.referencia_documento:
         return []
@@ -379,11 +387,7 @@ def registrar_gasto(concepto, institucion, area, importe, periodo_economico, reg
         if clave_reintento is not None:
             existente = Gasto.objects.filter(institucion=institucion, clave_reintento=clave_reintento).first()
             if existente is not None:
-                if not _misma_carga(existente, concepto, institucion, area, importe, periodo_economico, referencia_documento, reemplaza):
-                    raise ConflictoClaveReintento("Esta clave ya fue utilizada para otro gasto con datos distintos. No se registró ningún cambio.")
-                existente.reutilizado = True
-                existente.advertencias = []
-                return existente
+                return _reutilizar_o_conflicto(existente, concepto, institucion, area, importe, periodo_economico, referencia_documento, reemplaza)
         if reemplaza is not None and Gasto.objects.filter(reemplaza=reemplaza).exists():
             raise ValidationError("El gasto ya tiene un reemplazo registrado.")
 
@@ -406,7 +410,19 @@ def registrar_gasto(concepto, institucion, area, importe, periodo_economico, reg
             registrado_por, ConcesionFinanciera.Accion.APROBAR_GASTOS,
             institucion.id, getattr(area, "id", None), concepto.sensible, aprobado,
         ))
-        gasto = Gasto.objects.create(**datos)
+        try:
+            with transaction.atomic():
+                gasto = Gasto.objects.create(**datos)
+        except IntegrityError:
+            # Carrera por la misma clave con otro concepto (el lock del concepto no la serializa):
+            # gana la primera fila y esta llamada aplica la misma regla que un reintento.
+            ganador = (
+                Gasto.objects.filter(institucion=institucion, clave_reintento=clave_reintento).first()
+                if clave_reintento is not None else None
+            )
+            if ganador is None:
+                raise
+            return _reutilizar_o_conflicto(ganador, concepto, institucion, area, importe, periodo_economico, referencia_documento, reemplaza)
         gasto.reutilizado = False
         gasto.advertencias = _advertencias_comprobante(gasto)
         solicitar_reparto(gasto.pk)
