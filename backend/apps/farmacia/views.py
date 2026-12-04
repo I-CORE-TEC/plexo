@@ -105,7 +105,7 @@ class InsumoViewSet(BaseModelViewSet):
     ]
 
     def get_queryset(self):
-        return super().get_queryset().annotate(total=Sum("existencias__cantidad"))
+        return super().get_queryset().select_related("costo_promedio").annotate(total=Sum("existencias__cantidad"))
 
 
 class DepositoViewSet(BaseModelViewSet):
@@ -305,7 +305,7 @@ class MovimientoViewSet(BaseModelViewSet):
 
     @action(detail=False, methods=["post"])
     def ingreso(self, request):
-        """Entra stock: {"deposito", "insumo", "cantidad", "lote", "motivo"}."""
+        """Entra stock: {"deposito", "insumo", "cantidad", "lote", "motivo", "costo_unitario"?, "motivo_costo_cero"?}."""
         deposito = self._deposito(request)
         insumo, lote, motivo = self._comun(request)
         cantidad = self._cantidad(request)
@@ -313,10 +313,18 @@ class MovimientoViewSet(BaseModelViewSet):
             return Response({"detail": "Faltan depósito, insumo o cantidad."},
                             status=status.HTTP_400_BAD_REQUEST)
         self._autorizar(request, insumo, deposito)
+        # Precio unitario opcional (#9). Va en la solicitud sólo si se informó,
+        # para que un reintento con la clave y el mismo contenido siga siendo el mismo.
+        costo = request.data.get("costo_unitario")
+        motivo_cero = (request.data.get("motivo_costo_cero") or "").strip()
+        extra = {}
+        if costo not in (None, ""):
+            extra = {"costo_unitario": str(costo).strip(), "motivo_costo_cero": motivo_cero}
         return self._operar(
             request, "ingreso", insumo,
-            self._solicitud(deposito=deposito, insumo=insumo, lote=lote, cantidad=cantidad, motivo=motivo),
-            lambda: motor.ingresar(deposito, insumo, cantidad, lote=lote, autor=request.user, motivo=motivo),
+            self._solicitud(deposito=deposito, insumo=insumo, lote=lote, cantidad=cantidad, motivo=motivo, **extra),
+            lambda: motor.ingresar(deposito, insumo, cantidad, lote=lote, autor=request.user, motivo=motivo,
+                                   costo_unitario=costo, motivo_costo_cero=motivo_cero),
         )
 
     @action(detail=False, methods=["post"])

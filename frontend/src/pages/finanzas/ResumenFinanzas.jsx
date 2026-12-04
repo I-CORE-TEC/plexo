@@ -171,6 +171,34 @@ function BloqueDinero({ institucion, usuarioId, mes, area, onTab }) {
   </section>;
 }
 
+const unidades = (valor) => Number(valor).toLocaleString("es-AR", { maximumFractionDigits: 0 });
+
+// Costo conocido por fuente (#11): atenciones, farmacia, estudios y traslados.
+// Farmacia muestra el costo unitario efectivamente aplicado (precio promedio
+// ponderado). «Sin valor» no es $0: falta precio o catálogo.
+function DetalleFuentes({ d }) {
+  const fuentes = d.por_fuente || [];
+  const insumos = d.farmacia_por_insumo || [];
+  if (!fuentes.length) return null;
+  const ayuda = <AyudaFinanzas titulo="Cómo se valúa cada fuente"><p>Atenciones, estudios y traslados se valúan con el catálogo de componentes vigente al momento del hecho. El consumo de farmacia se valúa al precio promedio ponderado del insumo vigente al consumir; ese costo unitario queda congelado en cada consumo.</p><p>«Sin valor» indica un hecho que todavía no tiene precio o catálogo: no equivale a costo cero. Estos costos operativos se muestran aparte y no se suman al directo conocido de las atenciones.</p></AyudaFinanzas>;
+  return <Panel titulo="Costo conocido por fuente · ARS" ayuda={ayuda}
+    contexto={`Costo operativo conocido (farmacia, estudios y traslados): ${importeARS(d.costo_operativo_conocido)}`}>
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm" aria-label="Costo conocido por fuente">
+        <thead><tr className="text-texto-debil"><th scope="col" className="py-1 pr-3 font-medium">Fuente</th><th scope="col" className="py-1 pr-3 text-right font-medium">Hechos</th><th scope="col" className="py-1 pr-3 text-right font-medium">Sin valor</th><th scope="col" className="py-1 text-right font-medium">Costo conocido</th></tr></thead>
+        <tbody>{fuentes.map((f) => <tr key={f.fuente} className="border-t border-division"><th scope="row" className="py-1 pr-3 font-normal">{f.nombre}</th><td className="py-1 pr-3 text-right tabular-nums">{f.hechos}</td><td className="py-1 pr-3 text-right tabular-nums">{f.sin_valor}</td><td className="py-1 text-right tabular-nums">{importeARS(f.costo_conocido)}</td></tr>)}</tbody>
+      </table>
+    </div>
+    {insumos.length > 0 && <div className="mt-4 overflow-x-auto">
+      <h4 className="mb-1 text-sm font-semibold">Farmacia por insumo · precio promedio ponderado</h4>
+      <table className="w-full text-left text-sm" aria-label="Consumo de farmacia por insumo">
+        <thead><tr className="text-texto-debil"><th scope="col" className="py-1 pr-3 font-medium">Insumo</th><th scope="col" className="py-1 pr-3 text-right font-medium">Unidades</th><th scope="col" className="py-1 pr-3 text-right font-medium">Sin valor</th><th scope="col" className="py-1 pr-3 text-right font-medium">Costo unitario aplicado</th><th scope="col" className="py-1 text-right font-medium">Costo conocido</th></tr></thead>
+        <tbody>{insumos.map((i) => <tr key={`${i.insumo}:${i.nombre}`} className="border-t border-division"><th scope="row" className="py-1 pr-3 font-normal">{i.nombre}</th><td className="py-1 pr-3 text-right tabular-nums">{unidades(i.unidades)}</td><td className="py-1 pr-3 text-right tabular-nums">{unidades(i.unidades_sin_valor)}</td><td className="py-1 pr-3 text-right tabular-nums">{i.costo_unitario_aplicado == null ? "Sin valor" : importeARS(i.costo_unitario_aplicado)}</td><td className="py-1 text-right tabular-nums">{importeARS(i.costo_conocido)}</td></tr>)}</tbody>
+      </table>
+    </div>}
+  </Panel>;
+}
+
 function BloqueCostos({ institucion, usuarioId, mes, area, onTab }) {
   const [dimension, setDimension] = useState("area");
   const filtros = parametros(institucion, mes, area);
@@ -203,6 +231,7 @@ function BloqueCostos({ institucion, usuarioId, mes, area, onTab }) {
       {!grupos.length ? <EstadoVacio titulo="Sin atenciones costeables en este mes" detalle="Las atenciones aparecen al completarse en el flujo clínico. Revisá el mes, el área y tus permisos." />
         : <Grafico><BarrasPanorama filas={grupos} medidas={MEDIDAS_COSTOS} etiqueta={`Gráfico de costo conocido por ${NOMBRES_DIMENSION[dimension]}`} onAbrir={(fila) => onTab("costos", dimension === "area" ? fila.area : undefined)} /></Grafico>}
     </Panel>
+    <DetalleFuentes d={d} />
   </section>;
 }
 

@@ -203,6 +203,10 @@ class Movimiento(models.Model):
         "casos.Caso", on_delete=models.SET_NULL, null=True, blank=True, related_name="consumos"
     )
     motivo = models.CharField(max_length=200, blank=True)
+    # Sólo ingresos (tramo 4b, #9): lo que costó cada unidad. Nulo = ingreso sin
+    # precio informado. Un costo de $0 exige `motivo_costo_cero`.
+    costo_unitario = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    motivo_costo_cero = models.CharField(max_length=255, blank=True, db_default="")
     autor = models.ForeignKey(
         "accounts.Usuario", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="movimientos_stock",
@@ -220,6 +224,29 @@ class Movimiento(models.Model):
 
     def __str__(self):
         return f"{self.get_tipo_display()} {self.cantidad} × {self.insumo}"
+
+
+class CostoPromedioInsumo(models.Model):
+    """
+    Precio promedio ponderado vigente de un insumo en su institución (#9).
+
+    Se recalcula sólo en cada ingreso con precio, bajo candado y en la misma
+    transacción que el movimiento: nuevo = (stock x promedio + entrada x costo)
+    / (stock + entrada). Consumir, transferir, ajustar o dar de baja no lo
+    cambian. Es un acumulado derivado de los ingresos (`Movimiento.costo_unitario`),
+    igual que `Existencia` lo es de la cantidad.
+    """
+
+    insumo = models.OneToOneField(Insumo, on_delete=models.CASCADE, related_name="costo_promedio")
+    costo_unitario = models.DecimalField(max_digits=14, decimal_places=4)
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "costo promedio de insumo"
+        verbose_name_plural = "costos promedio de insumos"
+
+    def __str__(self):
+        return f"{self.insumo}: {self.costo_unitario}"
 
 
 class Pedido(models.Model):

@@ -5,3 +5,6 @@ class FinanzasConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "apps.finanzas"
     verbose_name = "finanzas y costos"
+
+    def ready(self):
+        from . import signals  # noqa: F401

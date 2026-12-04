@@ -11,13 +11,19 @@ class InsumoSerializer(serializers.ModelSerializer):
     # Cuánto hay en toda la institución. Para decidir si falta hay que mirar por
     # depósito (`/stock/`), pero para el catálogo alcanza con el total.
     total = serializers.IntegerField(read_only=True, default=0)
+    # Precio promedio ponderado vigente (#9); nulo hasta el primer ingreso con precio.
+    costo_promedio = serializers.SerializerMethodField()
+
+    def get_costo_promedio(self, obj) -> str | None:
+        fila = getattr(obj, "costo_promedio", None)
+        return str(fila.costo_unitario) if fila is not None else None
 
     class Meta:
         model = Insumo
         fields = [
             "id", "institucion", "codigo", "nombre", "generico", "tipo", "tipo_display",
             "presentacion", "unidad", "requiere_lote", "controlado", "stock_minimo",
-            "activo", "creado", "total",
+            "activo", "creado", "total", "costo_promedio",
         ]
         read_only_fields = ["creado"]
 
@@ -111,8 +117,8 @@ class MovimientoSerializer(serializers.ModelSerializer):
         fields = [
             "id", "tipo", "tipo_display", "insumo", "insumo_nombre", "controlado",
             "lote", "lote_numero", "origen", "origen_nombre", "destino", "destino_nombre",
-            "cantidad", "caso", "paciente", "motivo", "autor_nombre", "fecha",
-            "identifica_paciente",
+            "cantidad", "caso", "paciente", "motivo", "costo_unitario", "motivo_costo_cero",
+            "autor_nombre", "fecha", "identifica_paciente",
         ]
         # Un movimiento no se edita: un error se corrige con otro movimiento. Un
         # historial reescribible no sirve para auditar.

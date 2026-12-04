@@ -298,6 +298,9 @@ class Prestacion(models.Model):
 class DefinicionComponente(models.Model):
     class Fuente(models.TextChoices):
         ATENCION_DIRECTA = "atencion_directa", "Atención directa"
+        # Hechos operativos (tramo 4b, #11): se costean con el mismo catálogo.
+        ESTUDIO = "estudio", "Estudio"
+        TRASLADO = "traslado", "Traslado"
 
     class Unidad(models.TextChoices):
         ATENCION = "atencion", "Atención"
@@ -865,6 +868,85 @@ class HechoAtencionCosteable(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Un hecho de atención costeable no se elimina.")
+
+
+class HechoCosteableOperativo(models.Model):
+    """Hecho económico que no es una atención completada (tramo 4b, #11).
+
+    Tres fuentes: consumo de farmacia, estudio realizado y traslado recibido.
+    Es un modelo hermano de `HechoAtencionCosteable` a propósito: aquel exige
+    evento, caso y nodo clínicos y lo consumen obligaciones, repartos y
+    pendientes; ampliarlo rompería a todos. Éste es inmutable y único por
+    origen (`fuente` + `origen_id`), sin narrativa clínica ni paciente.
+    """
+
+    class Fuente(models.TextChoices):
+        FARMACIA = "farmacia", "Consumo de farmacia"
+        ESTUDIO = "estudio", "Estudio"
+        TRASLADO = "traslado", "Traslado"
+
+    institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT, related_name="hechos_operativos")
+    fuente = models.CharField(max_length=20, choices=Fuente.choices)
+    origen_id = models.BigIntegerField()
+    area = models.ForeignKey("instituciones.Area", on_delete=models.SET_NULL, null=True, blank=True, related_name="hechos_operativos")
+    area_origen_id = models.BigIntegerField(null=True, blank=True)
+    caso = models.ForeignKey("casos.Caso", on_delete=models.SET_NULL, null=True, blank=True, related_name="hechos_operativos")
+    caso_origen_id = models.BigIntegerField(null=True, blank=True)
+    ocurrida_en = models.DateTimeField()
+    # Insumo (nombre y presentación), tipo de estudio o «Traslado». El tipo de
+    # estudio también elige la prestación del catálogo (ver `costear_hecho_operativo`).
+    descripcion = models.CharField(max_length=200, blank=True)
+    referencia_id = models.BigIntegerField(null=True, blank=True)
+    # Farmacia: unidades consumidas. Estudio y traslado: 1.
+    cantidad = models.DecimalField(max_digits=12, decimal_places=3, default=1)
+    # Sólo farmacia: precio promedio ponderado vigente al consumir, congelado
+    # acá para auditar. Nulo = el promedio no se conocía (queda sin valor).
+    costo_unitario = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    moneda = models.CharField(max_length=3, choices=ValorComponente.Moneda.choices, default=ValorComponente.Moneda.ARS)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["ocurrida_en", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["fuente", "origen_id"], name="hecho_operativo_origen_unico"),
+            models.CheckConstraint(condition=Q(cantidad__gt=0), name="hecho_operativo_cantidad_positiva"),
+            models.CheckConstraint(
+                condition=Q(costo_unitario__isnull=True) | Q(costo_unitario__gte=0),
+                name="hecho_operativo_costo_no_negativo",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Un hecho operativo costeable no se edita; los cambios económicos son ajustes.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Un hecho operativo costeable no se elimina.")
+
+
+class CostoOperativo(models.Model):
+    """Costo calculado de un hecho operativo. Sin fila = pendiente «sin valor»."""
+
+    hecho = models.OneToOneField(HechoCosteableOperativo, on_delete=models.PROTECT, related_name="costo")
+    importe = models.DecimalField(max_digits=14, decimal_places=2)
+    # Farmacia: costo unitario (promedio ponderado) usado. Catálogo: valor aplicado.
+    costo_unitario = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    componente = models.ForeignKey(DefinicionComponente, on_delete=models.PROTECT, null=True, blank=True, related_name="costos_operativos")
+    valor = models.ForeignKey(ValorComponente, on_delete=models.PROTECT, null=True, blank=True, related_name="costos_operativos")
+    moneda = models.CharField(max_length=3, choices=ValorComponente.Moneda.choices, default=ValorComponente.Moneda.ARS)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(importe__gte=0), name="costo_operativo_no_negativo")]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Un costo operativo no se edita.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Un costo operativo no se elimina.")
 
 
 class ImputacionCosto(models.Model):

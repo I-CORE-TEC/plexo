@@ -7,6 +7,7 @@ from django.db.models import F, Q
 from apps.auditoria.latidos import latir
 
 from ...models import HechoAtencionCosteable, PendienteCosteo
+from ...operativos import costear_pendientes_operativos
 from ...services import procesar_hecho_atencion, registrar_error_recuperable
 
 
@@ -56,6 +57,12 @@ class Command(BaseCommand):
                 except Exception:  # noqa: BLE001
                     logger.exception("No se pudo marcar el error recuperable del hecho %s", hecho_id)
                 self.stderr.write(f"  hecho #{hecho_id}: no se pudo procesar; quedará para recuperar")
+        if not seco:
+            # Hechos de estudios y traslados sin costo (#11): se recuperan al
+            # cargar el valor del catálogo. Farmacia sin promedio no se revalúa.
+            revisados, costeados = costear_pendientes_operativos(limite)
+            if revisados:
+                self.stdout.write(f"  operativos: {costeados} de {revisados} hecho(s) costeado(s)")
         resumen = f"{procesados} hecho(s) procesado(s)"
         self.stdout.write(("[en seco] " if seco else "") + resumen)
         if not seco:

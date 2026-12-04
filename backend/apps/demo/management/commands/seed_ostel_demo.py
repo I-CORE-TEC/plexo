@@ -270,11 +270,23 @@ class Command(BaseCommand):
             insumo = Insumo.objects.create(institucion=inst, nombre=nombre, presentacion=presentacion,
                                           unidad="unidad", requiere_lote=True, stock_minimo=30)
             lote = Lote.objects.create(insumo=insumo, numero=f"OSTEL-{inst.pk}-{insumo.pk}", vencimiento=self.hoy + timedelta(days=120))
-            farmacia_motor.ingresar(central, insumo, cantidad, lote=lote, autor=admin, motivo="Stock inicial ficticio")
+            # Dos ingresos a precios distintos: el consumo se valúa al promedio ponderado.
+            farmacia_motor.ingresar(central, insumo, cantidad, lote=lote, autor=admin, motivo="Stock inicial ficticio",
+                                    costo_unitario="100")
+            farmacia_motor.ingresar(central, insumo, cantidad, lote=lote, autor=admin, motivo="Segunda compra ficticia",
+                                    costo_unitario="140")
             farmacia_motor.transferir(central, botiquin, insumo, min(cantidad, 10), lote=lote, autor=admin, motivo="Reposición inicial ficticia")
             pedido = Pedido.objects.create(origen=botiquin, destino=central, creado_por=admin, observaciones="Pedido pendiente para la evaluación")
             LineaPedido.objects.create(pedido=pedido, insumo=insumo, pedido_cant=10)
         sede["botiquin"] = botiquin
+        # Catálogo de costo de estudios y traslados (#11): los estudios del portal
+        # y el traslado recibido de la demo quedan costeados.
+        for codigo, fuente, importe in (("estudio", DefinicionComponente.Fuente.ESTUDIO, "1800"),
+                                        ("traslado", DefinicionComponente.Fuente.TRASLADO, "9500")):
+            prestacion = Prestacion.objects.create(institucion=inst, codigo=codigo, nombre=codigo.capitalize())
+            componente = DefinicionComponente.objects.create(prestacion=prestacion, codigo=codigo.upper(), nombre=codigo.capitalize(), fuente=fuente)
+            ValorComponente.objects.create(componente=componente, importe=Decimal(importe), vigente_desde=timezone.now() - timedelta(days=1),
+                                           registrado_por=admin, fuente="Valor ficticio de demostración")
 
     def _internacion(self, sede, area):
         sector = Subarea.objects.create(area=area, nombre="Clínica médica")
@@ -481,13 +493,16 @@ class Command(BaseCommand):
     def _red(self):
         red = Red.objects.create(nombre="Red de prestadores · Demo OSTEL", descripcion="Red ficticia; los convenios con OSTEL son independientes de la red de traslados.")
         red.instituciones.set([s["inst"] for s in self.sedes.values()])
-        for indice, decision in ((16, None), (17, "aceptar"), (18, "rechazar")):
+        for indice, decision in ((16, None), (17, "aceptar"), (18, "rechazar"), (19, "recibir")):
             caso = self._caso("ambulatorio", "CONS", indice)
             traslado = red_motor.solicitar(caso, self.sedes["sanatorio"]["inst"], "complejidad",
                 detalle="Evaluación ficticia en institución de mayor complejidad", autor=self.sedes["ambulatorio"]["personal"]["adm"],
                 area_destino=self.sedes["sanatorio"]["area"])
-            if decision == "aceptar":
+            if decision in ("aceptar", "recibir"):
                 red_motor.aceptar(traslado, autor=self.sedes["sanatorio"]["personal"]["adm"])
+                if decision == "recibir":
+                    # Traslado concretado: genera su hecho costeable (#11).
+                    red_motor.marcar_recibido(traslado, autor=self.sedes["sanatorio"]["personal"]["adm"])
             elif decision == "rechazar":
                 red_motor.rechazar(traslado, "Sin disponibilidad ficticia para evaluar rechazo", autor=self.sedes["sanatorio"]["personal"]["adm"])
 
