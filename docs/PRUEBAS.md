@@ -150,6 +150,29 @@ dos corridas independientes.
 Las pruebas de concurrencia **exigen PostgreSQL**; contra SQLite no valen y se
 saltean. Por eso CI levanta un Postgres 16, la misma mayor que producción.
 
+## Contención real (#6)
+
+Carreras por la API pública, con PostgreSQL real: un `APIClient` por hilo, los
+dos hilos entran juntos a la transacción con `Barrier` (sin `sleep`) y se
+comprueba que queda **un único efecto**, que el segundo actor recibe un 4xx
+manejable (nunca 500 ni estado parcial) y que el rastro tiene **una** entrada.
+No son pruebas de carga ni cambian la estrategia de candados.
+
+| Carrera | Prueba | Resultado esperado |
+|---|---|---|
+| Dos operadores, una cama | `casos.test_contencion_issue6.CamasContencionIssue6Tests.test_dos_operadores_por_una_cama_dejan_una_estadia_y_un_evento` | 200 + 400; una estadía abierta y un evento |
+| Un caso, dos camas | `...CamasContencionIssue6Tests.test_dos_camas_para_el_mismo_caso_dejan_una_sola_internacion` | 200 + 400; una internación |
+| Dos boxes, el mismo paciente | `...LlamadoBoxContencionIssue6Tests.test_dos_boxes_por_el_mismo_paciente_dejan_un_box_y_un_llamado` | 200 + 400; un box y un evento «Llamado» |
+| Doble entrega de un pedido | `farmacia.test_contencion_issue6.EntregaDobleContencionIssue6Tests.test_doble_entrega_del_mismo_pedido_mueve_stock_una_sola_vez` | 200 + 400; una transferencia, stock 70/30 |
+| Dos consumos, última unidad | `...UltimoStockContencionIssue6Tests.test_dos_consumos_sobre_la_ultima_unidad_dejan_stock_cero_y_un_movimiento` | 201 + 400; stock 0 y un movimiento |
+| Dos pacientes, el mismo box | `...LlamadoBoxContencionIssue6Tests.test_dos_pacientes_en_el_mismo_box_dejan_uno_solo_adentro` | **`expectedFailure`**: defecto real abierto |
+
+**Defecto abierto:** `motor.llamar` comprueba «un consultorio, un paciente» con
+una lectura sin candado; dos llamados de pacientes distintos al mismo box
+devuelven 200 los dos. El arreglo (bloquear la fila del `Box` antes del
+chequeo) toca `casos/motor.py` y el orden de candados; queda para un PR propio.
+Cuando se corrija, hay que quitar el `expectedFailure` de esa prueba.
+
 ## Dos specs que conviene borrar
 
 `e2e/_tmp_caso7.spec.js` y `e2e/_tmp_turnos.spec.js` quedaron de una prueba manual,
