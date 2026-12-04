@@ -182,11 +182,11 @@ class Command(BaseCommand):
 
         # Ciudadanos.
         c1, _ = Ciudadano.objects.get_or_create(institucion=inst, documento="27418305",
-                                                defaults={"nombre": "María", "apellido": "González", "obra_social": "OSDE"})
+                                                defaults={"nombre": "María", "apellido": "González"})
         c2, _ = Ciudadano.objects.get_or_create(institucion=inst, documento="18902551",
-                                                defaults={"nombre": "Juan", "apellido": "Pérez", "obra_social": "PAMI"})
+                                                defaults={"nombre": "Juan", "apellido": "Pérez"})
         c3, _ = Ciudadano.objects.get_or_create(institucion=inst, documento="33120778",
-                                                defaults={"nombre": "Carlos", "apellido": "Vidal", "obra_social": "Swiss Medical"})
+                                                defaults={"nombre": "Carlos", "apellido": "Vidal"})
 
         def nuevo(ciud, prioridad=Caso.Prioridad.NORMAL, asignar=False):
             caso = Caso.objects.create(institucion=inst, version=ver, ciudadano=ciud, prioridad=prioridad)

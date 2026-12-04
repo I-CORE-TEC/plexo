@@ -13,8 +13,6 @@ export function resumenCobertura(paciente) {
     const afiliacion = afiliaciones[0];
     return `${afiliacion.financiador_nombre} · ${afiliacion.plan_nombre}`;
   }
-  const declarada = cobertura?.declaracion_legada ?? paciente?.obra_social;
-  if (declarada) return `Declarada: ${declarada}`;
   return cobertura?.habilitada ? "Sin afiliación verificada" : "";
 }
 
@@ -64,7 +62,6 @@ function fecha(iso) {
 
 export default function CoberturaAdministrativa({ paciente }) {
   const cobertura = paciente?.cobertura_administrativa;
-  const declarada = cobertura?.declaracion_legada ?? paciente?.obra_social;
   const afiliaciones = cobertura?.afiliaciones || [];
   return (
     <Card className="p-5" role="region" aria-label="Cobertura administrativa">
@@ -82,12 +79,6 @@ export default function CoberturaAdministrativa({ paciente }) {
             </li>
           ))}
         </ul>
-      )}
-      {declarada && (
-        <div className="mt-4 border-t border-division pt-3">
-          <div className="text-sm text-texto-debil">Cobertura declarada (dato anterior, sin verificar)</div>
-          <div className="mt-1 text-md font-semibold">{declarada}</div>
-        </div>
       )}
       <div className="mt-4"><AvisoCoberturaCaso /></div>
     </Card>

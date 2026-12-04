@@ -90,7 +90,7 @@ class CiudadanoViewSet(AuditaLecturaClinica, BaseModelViewSet):
     capacidad_requerida = "padron_admision"
     protege_lectura = True
     institucion_path = "institucion"
-    filter_fields = ("institucion", "obra_social")
+    filter_fields = ("institucion",)
     search_fields = ["nombre", "apellido", "documento", "codigo"]
     ordering_fields = ["apellido", "nombre", "creado"]
     # Sin DELETE ni PUT, igual que la historia y sus entradas. Borrar al paciente
@@ -118,7 +118,6 @@ class CiudadanoViewSet(AuditaLecturaClinica, BaseModelViewSet):
         ("apellido", "Apellido"),
         ("nombre", "Nombre"),
         ("fecha_nacimiento", "Fecha de nacimiento"),
-        ("obra_social", "Cobertura declarada (sin verificar)"),
         ("condiciones", "Condiciones"),
         ("alergias", "Alergias"),
         ("entradas", "Entradas de historia"),
@@ -129,7 +128,6 @@ class CiudadanoViewSet(AuditaLecturaClinica, BaseModelViewSet):
         ("apellido", "Apellido"),
         ("nombre", "Nombre"),
         ("fecha_nacimiento", "Fecha de nacimiento"),
-        ("obra_social", "Cobertura declarada (sin verificar)"),
         ("domicilio", "Domicilio"),
         ("consentimiento", "Consentimiento"),
     ]

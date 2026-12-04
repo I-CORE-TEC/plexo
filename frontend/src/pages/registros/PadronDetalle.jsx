@@ -66,17 +66,14 @@ export function EditarPacienteModal({ paciente, onClose, onListo }) {
     apellido: paciente.apellido || "",
     documento: paciente.documento || "",
     fecha_nacimiento: paciente.fecha_nacimiento || "",
-    obra_social: paciente.obra_social || "",
     domicilio: paciente.domicilio || "",
   });
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
 
   const guardar = useAccion(
     () => {
-      const { obra_social, ...datos } = f;
       return api.patch(`/ciudadanos/${paciente.id}/`, {
-        ...datos,
-        ...(!coberturaHabilitada ? { obra_social } : {}),
+        ...f,
         fecha_nacimiento: f.fecha_nacimiento || null,
         ...(geoEditada || paciente.geografia && f.domicilio !== paciente.domicilio ? { geografia: cuerpoGeo(geo) } : {}),
       });
@@ -108,9 +105,7 @@ export function EditarPacienteModal({ paciente, onClose, onListo }) {
         </div>
         <Field label="Documento"><Input value={f.documento} onChange={(e) => set("documento", e.target.value)} /></Field>
         <Field label="Fecha de nacimiento"><Input type="date" value={f.fecha_nacimiento || ""} onChange={(e) => set("fecha_nacimiento", e.target.value)} /></Field>
-        {coberturaHabilitada ? <AvisoCoberturaCaso /> : (
-          <Field label="Cobertura declarada (sin verificar)"><Input value={f.obra_social} onChange={(e) => set("obra_social", e.target.value)} /></Field>
-        )}
+        {coberturaHabilitada && <AvisoCoberturaCaso />}
         <Field label="Domicilio"><Input value={f.domicilio} onChange={(e) => set("domicilio", e.target.value)} /></Field>
         <Geografia value={geo} ambito="institucion" organizacion={paciente.institucion} disabled={guardar.isPending} onChange={(valor) => { setGeo(valor); setGeoEditada(true); }} />
       </div>
