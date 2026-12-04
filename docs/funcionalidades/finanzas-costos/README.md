@@ -643,3 +643,5 @@ El diseño lote por lote —reparto por actividad, unidad monetaria, aprobacione
 dinero, reportería y usabilidad— y el cierre de la demo del 15/09/2026 están
 archivados en [`docs/historico/plans/`](../../historico/plans/) y
 [`docs/historico/estado-post-demo-2026-09-15.md`](../../historico/estado-post-demo-2026-09-15.md).
+
+Vocabulario y un ejemplo trazado con la demo: [`vocabulario-y-ejemplos.md`](vocabulario-y-ejemplos.md).
