@@ -628,6 +628,21 @@ Ejemplo: ingresan 100 ampollas a $10 y después 300 a $20. El promedio pasa a
 (4 × 17,5000). Otro caso: entran 100 a $10, se consumen 60 (quedan 40) y entran 60 a
 $20; el nuevo promedio es (40 × 10 + 60 × 20) / 100 = **$16,0000**.
 
+### Casos límite del promedio ponderado
+
+- **Stock sin precio previo.** Las unidades que ya estaban en stock sin precio se
+  mezclan al promedio vigente cuando llega el próximo ingreso con costo. Si todavía no
+  había promedio, el primer ingreso con costo lo fija en ese costo. Ejemplo: hay 10
+  unidades sin precio, ingresan 2 a $3 (promedio $3,0000) y luego 1 a $9; el nuevo
+  promedio es (12 × 3 + 1 × 9) / 13 = **$3,4615**. Es la interpretación elegida: no se
+  inventa un precio para el stock viejo, se lo valúa al promedio que ya se conoce.
+- **Operaciones sin precio y orden.** Un ingreso sin costo, un ajuste o una baja no toman
+  el candado del promedio. El resultado es equivalente a ejecutarlas en serie, pero el
+  promedio final depende del orden en que ocurren (cambia el stock que se pondera).
+- **Consumo sin promedio.** Un consumo registrado cuando el insumo no tiene promedio
+  queda **sin valor** de forma permanente: no hay revaluación posterior, aunque después
+  se cargue un precio.
+
 ### Estudios y traslados: catálogo
 
 Se configuran como las atenciones: una prestación con componentes y valores vigentes,
