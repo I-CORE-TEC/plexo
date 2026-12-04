@@ -13,7 +13,7 @@ def filas_dinero(fuentes):
     return list(fuentes.order_by().values(
         'tipo', 'estado', 'obligacion__tipo', 'obligacion__area_id', 'obligacion__area__nombre',
         'obligacion__sensible', 'obligacion__periodo_economico',
-    ).annotate(importe=Sum('importe'), cantidad=Count('id')))
+    ).annotate(importe=Sum('importe'), excedente=Sum('excedente'), cantidad=Count('id')))
 
 
 def resumir_dinero(fuentes, institucion):
@@ -35,19 +35,34 @@ def resumir_dinero_por_area(filas, institucion):
 def resumir_agrupaciones(agrupaciones, institucion):
     totales = dict.fromkeys(('cobros_brutos', 'pagos_brutos', 'reintegros_cobros', 'reintegros_pagos'), Decimal('0.00'))
     pendientes = dict.fromkeys(('cobros', 'pagos', 'reintegros_cobros', 'reintegros_pagos'), Decimal('0.00'))
+    # Saldo a favor: el excedente de un cobro aprobado y lo que de él se aplicó a otras cuentas.
+    saldo = dict.fromkeys(('generado', 'aplicado', 'por_acreditar'), Decimal('0.00'))
     cantidad_pendientes = 0
     grupos = {}
     cantidad = 0
     for fila in agrupaciones:
+        excedente = fila.get('excedente') or Decimal('0.00')
+        if fila['tipo'] == 'aplicacion_saldo':
+            # No entra ni sale caja: cancela deuda con crédito que ya se había recibido.
+            if fila['estado'] == EstadoAprobacion.APROBADO:
+                saldo['aplicado'] += fila['importe']
+                cantidad += fila['cantidad']
+            elif fila['estado'] == EstadoAprobacion.PENDIENTE:
+                cantidad_pendientes += fila['cantidad']
+            grupo = (institucion, fila['obligacion__area_id'], fila['obligacion__sensible'], fila['obligacion__periodo_economico'])
+            grupos[grupo] = grupos.get(grupo, 0) + fila['cantidad']
+            continue
         if fila['tipo'] == 'reintegro':
             clave = 'reintegros_cobros' if fila['obligacion__tipo'] == 'cobrar' else 'reintegros_pagos'
         else:
             clave = 'cobros_brutos' if fila['tipo'] == 'cobro' else 'pagos_brutos'
         if fila['estado'] == EstadoAprobacion.PENDIENTE:
             pendientes[clave.removesuffix('_brutos')] += fila['importe']
+            saldo['por_acreditar'] += excedente
             cantidad_pendientes += fila['cantidad']
         else:
             totales[clave] += fila['importe']
+            saldo['generado'] += excedente if fila['estado'] == EstadoAprobacion.APROBADO else 0
             cantidad += fila['cantidad']
         grupo = (institucion, fila['obligacion__area_id'], fila['obligacion__sensible'], fila['obligacion__periodo_economico'])
         grupos[grupo] = grupos.get(grupo, 0) + fila['cantidad']
@@ -55,6 +70,11 @@ def resumir_agrupaciones(agrupaciones, institucion):
     totales['pagos_netos'] = totales['pagos_brutos'] - totales['reintegros_pagos']
     totales['diferencia'] = totales['cobros_netos'] - totales['pagos_netos']
     respuesta = {clave: str(valor.quantize(Decimal('0.01'))) for clave, valor in totales.items()}
+    # Dinero recibido = lo aplicado a cuentas + lo que quedó como saldo a favor.
+    respuesta['cobros_recibidos'] = str((totales['cobros_brutos'] + saldo['generado']).quantize(Decimal('0.01')))
+    respuesta['saldo_a_favor_generado'] = str(saldo['generado'].quantize(Decimal('0.01')))
+    respuesta['aplicado_saldo'] = str(saldo['aplicado'].quantize(Decimal('0.01')))
+    respuesta['saldo_a_favor_por_acreditar'] = str(saldo['por_acreditar'].quantize(Decimal('0.01')))
     respuesta['por_aprobar'] = {
         **{clave: str(valor.quantize(Decimal('0.01'))) for clave, valor in pendientes.items()},
         'cantidad': cantidad_pendientes,
@@ -122,7 +142,7 @@ def desglosar_dinero(fuentes, institucion):
               "reporte_prestacion_nombre", "reporte_concepto", "reporte_concepto_nombre")
     filas = list(dimensiones_dinero(fuentes).order_by().values(
         *campos, "tipo", "estado", "obligacion__sensible", "obligacion__periodo_economico",
-    ).annotate(importe=Sum("importe"), cantidad=Count("id")))
+    ).annotate(importe=Sum("importe"), excedente=Sum("excedente"), cantidad=Count("id")))
     resumen, auditoria = resumir_agrupaciones(filas, institucion)
     grupos = defaultdict(list)
     for fila in filas:

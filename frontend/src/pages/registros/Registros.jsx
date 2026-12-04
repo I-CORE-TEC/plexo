@@ -238,7 +238,7 @@ function NuevoPaciente({ institucionId, busquedaInicial, onClose, onCreado }) {
   const configuracion = useConfiguracionCobertura(institucionId);
   const configuracionLista = typeof configuracion.data?.habilitada === "boolean" && !configuracion.error;
   const navigate = useNavigate();
-  const [f, setF] = useState(() => ({ ...precargarPaciente(busquedaInicial), fecha_nacimiento: "", domicilio: "", obra_social: "" }));
+  const [f, setF] = useState(() => ({ ...precargarPaciente(busquedaInicial), fecha_nacimiento: "", domicilio: "" }));
   const [geo, setGeo] = useState(null);
   const nombreRef = useRef(null);
   const documentoRef = useRef(null);
@@ -283,12 +283,10 @@ function NuevoPaciente({ institucionId, busquedaInicial, onClose, onCreado }) {
 
   const crear = useAccion(
     () => {
-      const { obra_social, ...datos } = f;
       return api.post("/ciudadanos/", {
         institucion: institucionId,
         ...(geo ? { geografia: cuerpoGeo(geo) } : {}),
-        ...datos,
-        ...(!configuracion.data.habilitada ? { obra_social } : {}),
+        ...f,
         fecha_nacimiento: f.fecha_nacimiento || null,
       });
     },
@@ -334,12 +332,10 @@ function NuevoPaciente({ institucionId, busquedaInicial, onClose, onCreado }) {
         <Geografia value={geo} ambito="institucion" organizacion={institucionId} disabled={crear.isPending} onChange={setGeo} />
       </section>
       <section className="rounded-lg border border-borde bg-superficie p-5">
-        <h3 className="mb-4 text-base font-bold">Cobertura declarada</h3>
+        <h3 className="mb-4 text-base font-bold">Cobertura</h3>
         {configuracion.error ? <EstadoError error={configuracion.error} onReintentar={configuracion.refetch} titulo="No se pudo consultar la configuración de cobertura" />
           : !configuracionLista ? <p className="text-sm text-texto-debil" role="status">Consultando la configuración de cobertura…</p>
-            : configuracion.data.habilitada ? <AvisoCoberturaCaso /> : <Field label="Financiador (opcional)" hint="La cobertura se verifica al iniciar un caso.">
-              <Input value={f.obra_social} onChange={(e) => set("obra_social", e.target.value)} placeholder="Nombre declarado por el paciente" />
-            </Field>}
+            : <AvisoCoberturaCaso />}
       </section>
     </div>
   </div>;

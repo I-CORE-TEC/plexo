@@ -58,6 +58,12 @@ LINEA_BASE = frozenset({
     ('finanzas', '0025_hechoatencioncosteable_cobertura_contexto_and_more'),
     ('finanzas', '0026_reparto_institucional'),
     ('finanzas', '0028_valorcomponente_motivo_importe_cero'),
+    # #13 (tramo 4b): borrar el texto libre de obra social en un solo paso, por
+    # decisión del dueño ("Borrarlos directamente, ya que no hay datos reales
+    # aun cargados"). Sin expand/contract: mientras dure el reemplazo de réplicas,
+    # el código viejo puede fallar al crear o editar un paciente. Se acepta
+    # porque hoy sólo hay entornos de demo y QA, sin datos reales.
+    ('registros', '0014_eliminar_obra_social_texto_libre'),
     ('flujos', '0004_nodo_pantalla_token'),
     ('flujos', '0008_versionflujo_tipo_circuito'),
     ('formularios', '0002_campo_maximo_campo_minimo_campo_unidad_and_more'),

@@ -240,6 +240,34 @@ conteo ni para el reparto.
 **Institucional — sin área asignada** identifica gastos del hospital completo. No
 equivale a «todas las áreas».
 
+## Donaciones (valor de referencia)
+
+Una **donación** (por ejemplo, una camilla donada por una cooperadora) se registra
+como **categoría aparte**, con un **valor de referencia** en ARS (mayor que cero), el
+donante y una descripción opcional. Decisión del titular (#39): «Categoría aparte con
+valor de referencia».
+
+- **Registro separado del gasto** (`Donacion`, endpoint `reportes-finanzas/donaciones/`).
+  Se eligió un modelo propio y no una marca sobre `Gasto` o `ConceptoGasto` porque así
+  ninguna consulta, total, control mensual, reparto ni costo por atención puede
+  mezclarla con un gasto real por descuido de un filtro.
+- **Nunca suma** en Gastos aprobados, Por aprobar, gastos esperados, repartos ni costo
+  por atención, y **no crea obligaciones ni movimientos de dinero**: no se gastó nada.
+- **Sin aprobación**: al no mover dinero ni afectar costos, se registra directamente.
+  No se edita ni se elimina; una carga equivocada se informa a administración.
+- **Permisos**: registrar requiere **registrar gastos** en la institución y el área
+  (o institucional); verlas, **ver gastos**, con el mismo alcance por área.
+- **Dónde se ve**: tarjeta «Donaciones (valor de referencia)» en Resumen (total y
+  cantidad del mes y filtro de área, con botón para registrar), y una línea aparte en
+  Reportes ejecutivos (mes actual y anterior). La API de resumen y de comparativa
+  incluye `donaciones: {total, cantidad, moneda, nota}` por período.
+- **Límites**: las tablas exportadas (CSV/PDF) listan gastos por área y concepto y no
+  incluyen donaciones; la donación es de un mes económico (día 1), sin ajustes.
+
+Objetivos de volumen y latencia: se definen con datos reales de OSTEL (pendiente). No
+se implementó ningún objetivo numérico (respuesta del titular a #39: «Definirlas con
+datos reales de OSTEL»).
+
 ## Aprobación
 
 «Aprobado» comienza marcado si la persona tiene el permiso de aprobación en esa área
@@ -425,11 +453,61 @@ controles de gasto esperado del mes aún sin cargar (cantidad y hasta 20 concept
 con el mismo calendario y alcance de gastos; quien no tiene permiso de gastos recibe
 `visible: false` y `cantidad: null`, nunca un cero.
 
+### Base del reparto: atenciones u horas de internación (#11, #37)
+
+Respuesta del titular: «Por horas de internación». Cada regla elige su **base** al
+crearla (campo `base`, pantalla «Repartir según»):
+
+- **Cantidad de atenciones** (`actividad`, valor por defecto): comportamiento histórico,
+  partes iguales entre las atenciones del área y el mes. Las reglas anteriores quedan así,
+  sin cambios.
+- **Horas de internación** (`horas_internacion`): requiere un **área**. El gasto se reparte
+  entre los **casos** en proporción a los minutos que cada uno pasó en camas del área
+  durante el mes del gasto, con las mismas reglas que la base temporal de más abajo
+  (estadías abiertas hasta el corte, sin doble cómputo, medianoche local del día 1).
+
+**Cómo se calcula.** Importes en centavos enteros con el método del mayor resto: cada
+caso recibe `saldo × minutos ÷ minutos totales` hacia abajo y los centavos sobrantes van a
+los casos con mayor resto; los empates se resuelven por identificador de caso ascendente,
+así el resultado es determinista y **la suma da exactamente el gasto** (sin redondeo
+silencioso). La parte de cada caso se divide en partes iguales entre sus atenciones
+costeables del área en el mes (el sobrante, a las primeras).
+
+**Ejemplo.** Gasto de $1.000,00 de Internación; el caso A estuvo 4 h y el caso B 8 h
+(12 h en total): A recibe $333,33 y B $666,67 (suma $1.000,00).
+
+**Qué queda sin distribuir, y por qué (siempre visible).**
+
+| Situación | Resultado | Motivo mostrado |
+|---|---|---|
+| El área no tiene horas de internación en el mes | «Sin actividad»: todo el importe queda como *disponibilidad* | «Sin horas de internación en el período» |
+| Hay casos con horas pero sin una atención a la que atribuir su parte | Se distribuye lo demás; esa parte queda *sin distribuir* | «Casos con horas de internación sin atención a la que atribuir su parte» |
+| Hay horas, pero ningún caso tiene atención atribuible | «Pendiente» | «Hay horas de internación pero ninguna atención a la que atribuirlas» |
+
+No se inventan atenciones. Se mantiene `aprobado = distribuido + disponibilidad + sin
+distribuir` (la parte de casos sin atención cuenta como *sin distribuir*, no como
+disponibilidad).
+
+**Auditoría.** Cada reparto por horas guarda `minutos_base_total` (la API lo muestra como
+`horas_base`) y cada atribución guarda `minutos_base` (horas del caso, `horas_base`); la
+pantalla Distribución muestra «Horas usadas como base» en el resultado y en el detalle.
+La huella de idempotencia incluye la base y los minutos por caso: si las horas cambian
+(por ejemplo, una estadía abierta del mes en curso) se genera una nueva versión; si no
+cambian, se reutiliza la existente. Las reglas por actividad conservan su huella anterior.
+
+**Límites.** Las horas del mes en curso son una foto al momento del cálculo (las estadías
+abiertas siguen sumando hasta que se recalcule el reparto); los meses cerrados son estables.
+Las reglas son versionadas e inmutables: para cambiar de base se registra una corrección con
+motivo. En la demo OSTEL, el sanatorio incluye un gasto de Internación del mes anterior con
+casos de 4 h y 8 h para ver el reparto. Código: `services._plan_horas_internacion`,
+`_repartir_proporcional`; pruebas: `test_reparto_horas.py`.
+
 ## Internación por intervalos (base temporal)
 
 Mide cuántas horas estuvo internado cada caso en cada área a partir de las
-estadías en cama (`EstadiaCama`), como base temporal para repartos futuros. Es
-**sólo tiempo**: no genera costos, imputaciones ni asignaciones.
+estadías en cama (`EstadiaCama`), como base temporal; el reparto «Horas de internación» (arriba) la usa para distribuir un
+gasto. Esta medición es
+**sólo tiempo**: no genera costos, imputaciones ni asignaciones por sí sola.
 
 - **Cálculo:** `backend/apps/finanzas/internacion.py`, función pura de los intervalos.
   4 h en un sector + 8 h en otro producen 12 h de base temporal, sin mínimos por sector.
@@ -451,7 +529,7 @@ estadías en cama (`EstadiaCama`), como base temporal para repartos futuros. Es
   8 h a B y 12 h al caso.
 - **Inicio del módulo:** parámetro opcional `desde`; los intervalos anteriores se recortan.
   No se guarda una fecha institucional de inicio (decisión pendiente del titular).
-- **Fuera de este corte:** convertir horas en costos o asignaciones (bases de reparto, #37).
+- **Reparto por horas:** implementado como base de regla (ver «Base del reparto»); el reporte de horas sigue sin costos.
 - Las camas pertenecen a un área: la base se agrupa por el área de la cama.
 
 ## Pagos y cobros
@@ -476,7 +554,11 @@ cuenta, pagado/cobrado neto y pendiente.
    reproduce lo que regía ese día.
 3. **Abrir la cuenta** y registrar importe, fecha real y referencia. Se permiten
    varios parciales, sólo hasta el pendiente: una cuenta de 100 con un pago de 30 deja
-   70 pendientes.
+   70 pendientes. **Excepción:** si la cuenta es un cobro cuya contraparte está
+   identificada (un financiador o un ciudadano de una cobertura), un cobro mayor al
+   pendiente no se rechaza: la diferencia queda como [saldo a favor](#saldo-a-favor).
+   En una cuenta por pagar, o sin contraparte identificada, el exceso se sigue
+   rechazando.
 4. **Para devolver dinero**, elegir el movimiento original, importe y motivo, e
    indicar si se mantiene la cuenta, si se reduce, o si esa reducción ya se registró.
    El resultado se ve antes de confirmar. Cargo de 100 cobrado completo: devolver 30
@@ -563,14 +645,101 @@ Detalle del contrato de las cifras, la API y su verificación:
   automáticamente si se omiten al crear. Una referencia manual sigue siendo opcional y
   los códigos existentes no se reemplazan al editar.
 
+## Saldo a favor
+
+Decisión del dueño (#38, «Guardar un saldo a favor»): un sobrepago o adelanto no se
+rechaza ni se redondea; queda como un crédito auditable de la contraparte, que se
+aplica después a otra cuenta suya.
+
+**Contraparte.** Un saldo pertenece a *(institución, contraparte, dirección)*. La
+contraparte sale sólo de vínculos estructurados de la cuenta: el **financiador** (cargo
+del financiador o aceptación expresa del financiador) o el **ciudadano** (copago o
+aceptación expresa del paciente). **Nunca se interpreta** el nombre ni la referencia
+escritos a mano: dos grafías de un mismo nombre no comparten saldo, y escribir
+«financiador:7» en una referencia no se apropia del saldo del financiador 7. Una cuenta
+por pagar (un gasto) sólo conoce a su proveedor como texto libre, por eso hoy **no
+genera saldo a favor**; un cobro sin vínculo estructurado tampoco.
+
+**Cómo nace.** Al registrar un cobro mayor a lo pendiente, el movimiento guarda sólo lo
+que cancela la cuenta (`importe`) y la diferencia aparte (`excedente`). La pantalla lo
+muestra antes de confirmar («De $ 130,00, $ 100,00 se aplican a esta obligación y
+$ 30,00 quedan como saldo a favor de …»). El excedente se **acredita recién cuando el
+cobro está aprobado**: un cobro por aprobar no crea saldo utilizable, y si se rechaza
+no queda nada. Si la cuenta ya está saldada o su pendiente está reservado por otros
+registros por aprobar, un cobro adicional se rechaza como antes (no hay un adelanto
+sin cuenta; ver límites).
+
+**Libro de asientos** (`MovimientoSaldo`, sólo se agrega; no se edita ni se borra):
+
+| Asiento | Efecto | Vínculos |
+|---|---|---|
+| `origen` | suma | cobro aprobado que generó el excedente (uno por cobro: aprobar dos veces no acredita dos veces) |
+| `aplicacion` | resta | movimiento `aplicacion_saldo` sobre la cuenta destino |
+| `reversion` | suma | la aplicación rechazada que compensa (uno por aplicación) |
+
+Cada asiento guarda quién lo hizo y cuándo. El saldo (`SaldoContraparte.saldo`) es la
+suma de los asientos y **no puede ser negativo**: lo exige la base (`CHECK saldo >= 0`)
+y, antes, la lógica bajo bloqueo de fila. Toda operación bloquea primero la cuenta y
+después la fila del saldo (siempre en ese orden), así que dos aplicaciones simultáneas
+del mismo crédito no lo gastan dos veces: una gana y la otra recibe «El importe supera
+el saldo a favor disponible».
+
+**Cómo se aplica.** En el detalle de una cuenta por cobrar, **Aplicar saldo a favor**
+(permiso `registrar_dinero`, el mismo que para registrar un cobro). El importe llega
+hasta el menor entre el saldo y lo pendiente de la cuenta, con la misma contraparte y
+dirección. Crea un movimiento `aplicacion_saldo`: reduce lo pendiente igual que un
+cobro, aparece en el historial de la cuenta («Saldo a favor aplicado») y **no mueve
+caja**. Sigue el circuito de aprobación de siempre: lo registra sin permiso de aprobar
+queda por aprobar. El saldo se **reserva al pedir la aplicación** (para no gastarlo dos
+veces mientras espera); si se rechaza, un asiento de `reversion` lo devuelve y la
+cuenta queda como estaba. Una aplicación no se devuelve como dinero (no hubo caja).
+
+**Importes.** Siempre ARS, `Decimal(14,2)`, más de dos decimales se rechaza («Ingresá un
+importe positivo de hasta dos decimales»); nunca se redondea en silencio.
+
+**Reportes.** El resumen de dinero agrega `cobros_recibidos` (lo aplicado a cuentas más
+el saldo a favor generado), `saldo_a_favor_generado`, `aplicado_saldo` y
+`saldo_a_favor_por_acreditar` (excedentes de cobros por aprobar). `cobros_brutos` y
+`cobros_netos` conservan su significado (lo aplicado contra cuentas); así concilia:
+**dinero recibido = cobros aplicados a cuentas + saldo a favor generado**, y el saldo a
+favor generado menos lo aplicado es lo que queda disponible. Las aplicaciones no entran
+en cobros ni en pagos porque no mueven caja.
+
+**Visibilidad.** `GET /api/obligaciones-financieras/saldos/` (permiso `ver_dinero`)
+lista los saldos con sus últimos 50 asientos. Cada persona ve sólo los saldos que
+nacieron o se usaron en cuentas de su alcance (institución, área, sensibles), y de cada
+saldo sólo los asientos cuya cuenta está en su alcance. El saldo de una contraparte es
+uno por institución, así que su total sólo se muestra (`saldo`, `saldo_completo: true`)
+a quien alcanza **todas** las cuentas donde nació o se usó; si no, `saldo` sale en
+`null` y `saldo_completo: false`, porque el total revelaría lo cobrado en otra área o
+en cuentas sensibles. Lo mismo vale para `saldo_a_favor` en el detalle de una cuenta, y
+**Aplicar saldo a favor** responde 403 a quien no puede registrar en todas esas cuentas
+(antes de mirar el importe, para que el error no diga cuánto hay). La lectura queda
+auditada.
+
+**Inmutabilidad.** El libro (`MovimientoSaldo`) no se edita ni se borra desde la
+aplicación: el modelo rechaza `save()` sobre un asiento existente y `delete()`, como
+`RegistroDineroInmutable`. Es una protección a nivel de instancia; un `update()` o
+`delete()` masivo sobre el queryset, o SQL directo, no pasa por ella (igual que en el
+resto de los registros de dinero).
+
+**Endpoints nuevos** (sobre `obligaciones-financieras`): `POST {id}/previsualizar-movimiento/`
+(cómo se repartiría un cobro, sin escribir), `POST {id}/aplicar-saldo/`, `GET saldos/`.
+La cuenta devuelve además `admite_saldo`, `contraparte_saldo`, `saldo_a_favor` y `saldo_completo`, y cada
+movimiento su `excedente`.
+
+**Demostración.** El seed de demo (`seed_entorno_demo`) deja un cobro de Mutual del Valle
+liquidado con $ 10.000 de más: queda saldo a favor aprobado y otra cuenta de la misma
+mutual sin cobrar para aplicárselo a mano desde **Pagos y cobros**.
+
 ## Entidades y endpoints
 
 | Bloque | Recursos |
 |---|---|
 | Costos | `hechos-costo`, `reportes-costos` (con `por_fuente` y `farmacia_por_insumo`), `prestaciones-costo`, `componentes-costo`, `valores-componentes`, `ajustes-costo` |
-| Gastos | `gastos`, `ajustes-gasto`, `conceptos-gasto`, `expectativas-gasto` (y su acción `calendario`) |
+| Gastos | `gastos`, `ajustes-gasto`, `conceptos-gasto`, `expectativas-gasto` (y su acción `calendario`), `reportes-finanzas/donaciones` (donaciones, aparte del gasto) |
 | Reparto | `coberturas-actividad`, `reglas-reparto`, `repartos-gasto`, `procesamiento-finanzas` |
-| Dinero | `obligaciones-financieras`, `movimientos-dinero`, `politicas-cobro`, `pendientes-cobro` |
+| Dinero | `obligaciones-financieras` (con `saldos/`, `previsualizar-movimiento/`, `aplicar-saldo/`), `movimientos-dinero`, `politicas-cobro`, `pendientes-cobro` |
 | Reportes | `reportes-finanzas`, `reportes-dinero`, `reportes-costos` |
 | Permisos y auditoría | `concesiones-financieras`, `accesos-financieros` |
 
@@ -686,9 +855,12 @@ Ver [Financiadores, cobertura y copagos](../financiadores-cobertura/README.md).
 
 ## Límites conocidos
 
-Sin anticipos, sobrepagos, movimientos libres, cajas o cuentas bancarias,
-facturación fiscal, conciliación bancaria ni generación retrospectiva automática de
-cargos. Otras bases de reparto distintas de la actividad, la contabilidad general y
+Sin movimientos libres, cajas o cuentas bancarias, facturación fiscal, conciliación
+bancaria ni generación retrospectiva automática de cargos. El **saldo a favor** cubre
+sobrepagos de cobros con contraparte estructurada; quedan fuera: un adelanto sin cuenta
+(un cobro sobre una cuenta ya saldada se rechaza), saldo en cuentas por pagar (el
+proveedor es texto libre), **devolver en efectivo** un saldo a favor, y revertir una
+aplicación ya aprobada (se corrige con una reducción o un cobro, no deshaciendo asientos). Otras bases de reparto distintas de la actividad y las horas de internación, la contabilidad general y
 el costo total institucional siguen fuera del alcance.
 
 ## Validación funcional

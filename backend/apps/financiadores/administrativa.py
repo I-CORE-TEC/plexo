@@ -76,7 +76,6 @@ def resumenes_administrativos(ciudadanos):
             estado = "multiple" if len(afiliaciones) > 1 else "vigente"
         resultado[ciudadano.pk] = {
             "habilitada": habilitada, "estado": estado,
-            "declaracion_legada": ciudadano.obra_social,
             "afiliaciones": afiliaciones,
         }
     return resultado

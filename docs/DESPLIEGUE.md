@@ -221,7 +221,9 @@ quedar en su valor de ejemplo:
       y `ENTORNO=produccion` el backend no arranca), con `RENAPER_URL` (https),
       `RENAPER_USUARIO` y `RENAPER_CLAVE`; sin ellas, validar identidad responde
       «no disponible».
-      El correo es un SMTP genérico provisorio: el proveedor se elige en el #123.
+      El proveedor elegido (#123) es Postmark en un subdominio dedicado: ver
+      [Correo con Postmark](#correo-con-postmark-subdominio-dedicado). Hasta que el
+      dueño cree la cuenta y el DNS, se usa SMTP genérico.
 - [ ] **Nombre del sistema.** `NOMBRE_SISTEMA` en el backend y `VITE_NOMBRE_SISTEMA`
       como variable de *build* del frontend (por defecto, PLEXO). Ver
       [`NOMBRE-DEL-SISTEMA.md`](NOMBRE-DEL-SISTEMA.md).
@@ -382,6 +384,12 @@ Se verificó leyendo `main`. No se verificó ninguna infraestructura en vivo.
   prendido, si no hay PostgreSQL o si hay algún `SEED_*` prendido
   (`backend/config/settings.py:582`). También se niega con la clave de
   desarrollo (`settings.py:56`) y con RENAPER simulado (`settings.py:495`).
+  Desde el tramo 4b (04/12/2026) los procesos de fondo del `docker-compose.yml`
+  base (`tiempos`, `monitor`, `repartos`, `integraciones`, `costos`, `respaldos`,
+  `geografia`) reciben `DJANGO_DEBUG=${DJANGO_DEBUG:-false}` como `backend`:
+  antes no la recibían, Django asumía `DEBUG=true` y con `ENTORNO=produccion`
+  todos se reiniciaban en bucle. En el override de desarrollo esos procesos
+  usan `DJANGO_DEBUG=true` y `ENTORNO=desarrollo`, igual que `backend`.
 - **Respaldo continuo (AUD-017): hecho, apagado.**
   - `docker-compose.respaldo.yml` agrega WAL-G y restic, cifrados en el cliente.
   - La base no arranca si la configuración está a medias
@@ -711,6 +719,64 @@ Conviene tenerlo presente antes de una operación de emergencia:
 - **Borrar una institución.** No se puede: la auditoría clínica y los flujos la
   protegen. La única baja es la de estado.
 - **HSTS**, una vez que el navegador lo recibió.
+
+## Correo con Postmark (subdominio dedicado)
+
+Decisión del dueño (#123): «Postmark en un subdominio dedicado». Aclaró «Aún no
+tenemos nada de esto»: **no hay cuenta de Postmark ni DNS configurado**, así que
+#123, #23 y #24 esperan esos pasos del dueño. El código ya está listo y no
+agrega dependencias: usa el SMTP de Postmark por el backend SMTP de Django.
+
+**Variables** (en el entorno del despliegue, nunca en el repositorio):
+
+| Variable | Qué hace |
+|---|---|
+| `EMAIL_PROVEEDOR=postmark` | Activa Postmark. Vacío: SMTP genérico por `EMAIL_*`, sin cambios. |
+| `POSTMARK_SERVER_TOKEN` | Server API token del *Server* (no el token de cuenta). Es usuario y contraseña SMTP. |
+| `POSTMARK_MESSAGE_STREAM` | Opcional. Flujo de mensajes; por defecto `outbound` (transaccional). |
+| `DEFAULT_FROM_EMAIL` | Remitente del subdominio verificado, p. ej. `PLEXO <no-responder@correo.<dominio>>`. |
+
+Con Postmark activo, el sistema fija `smtp.postmarkapp.com`, puerto 587 con
+STARTTLS y el token como usuario y contraseña (se ignoran `EMAIL_HOST`,
+`EMAIL_PORT`, `EMAIL_HOST_USER` y `EMAIL_HOST_PASSWORD`), y agrega la cabecera
+`X-PM-Message-Stream` a cada correo. Si falta el token: con `ENTORNO=produccion`
+el backend no arranca (mensaje en español); fuera de producción el correo sale por
+la consola con un aviso. El token no se escribe en logs.
+
+**Pasos del dueño**
+
+1. Crear la cuenta en Postmark (<https://postmarkapp.com>).
+2. Crear un *Server* y copiar su *Server API token* al entorno como
+   `POSTMARK_SERVER_TOKEN`.
+3. En *Sender Signatures* agregar el dominio dedicado, p. ej. `correo.<dominio>`
+   (un subdominio aparte protege la reputación del dominio principal).
+4. En el proveedor de DNS, cargar los registros que Postmark muestra en *DNS
+   Settings*:
+   - **DKIM**: un TXT en `<selector>._domainkey.correo.<dominio>`; el selector y el
+     valor los da Postmark.
+   - **Return-Path**: un CNAME `pm-bounces.correo.<dominio>` que apunta a
+     `pm.mtasv.net`. Con él Postmark maneja SPF y los rebotes; no hace falta tocar
+     el SPF del dominio principal (guías de terceros recomiendan además
+     `include:spf.mtasv.net`; no es necesario con el Return-Path propio).
+   - **DMARC**: un TXT en `_dmarc.<dominio>`, empezando en modo observación, p. ej.
+     `v=DMARC1; p=none; rua=mailto:dmarc@<dominio>`. Endurecer la política después
+     de revisar los reportes.
+5. En Postmark, verificar el dominio (DKIM y Return-Path pasan a «Verified»; puede
+   tardar hasta 48 h tras el DNS).
+6. Pedir la aprobación de la cuenta (botón *Request approval*). Hasta entonces
+   está en modo de prueba: sólo se manda a dominios verificados, con tope bajo de
+   envíos.
+7. Cargar `EMAIL_PROVEEDOR`, `POSTMARK_SERVER_TOKEN` y `DEFAULT_FROM_EMAIL` en el
+   despliegue y reiniciar `backend` y `monitor`.
+8. Probar con el flujo del portal (registrarse o «olvidé mi contraseña») hacia una
+   casilla del dominio verificado y revisar la entrega en *Activity* de Postmark.
+
+Fuentes: [SMTP de Postmark](https://postmarkapp.com/developer/user-guide/send-email-with-smtp)
+(host, puertos, token como usuario/contraseña, cabecera de flujo; leído
+directamente), [primeros pasos](https://postmarkapp.com/support/article/1002-getting-started-with-postmark)
+y [verificar un dominio](https://postmarkapp.com/support/article/how-do-i-verify-a-domain)
+(Return-Path, DKIM y aprobación; obtenidos por búsqueda, sin leer la página
+completa: confirmar los valores exactos en el panel de Postmark).
 
 ## Referencias
 

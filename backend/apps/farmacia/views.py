@@ -9,7 +9,7 @@ from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.response import Response
 
 from apps.casos.models import Caso
-from apps.common import BaseModelViewSet, capacidades_de
+from apps.common import BaseModelViewSet, capacidades_de, instituciones_sin_identificar, sin_filas_sin_identificar
 from apps.instituciones.models import Institucion
 
 from . import motor, operaciones
@@ -214,6 +214,11 @@ class MovimientoViewSet(BaseModelViewSet):
             # Filtrar acá y no en el navegador: sobre la página traída, elegir un
             # depósito mostraba «Sin movimientos» habiendo veinte más atrás.
             qs = qs.filter(Q(origen_id=dep) | Q(destino_id=dep))
+        params = self.request.query_params
+        if params.get("caso") not in (None, "") or params.get("search") not in (None, ""):
+            # Ni el filtro por caso ni la búsqueda (que mira el motivo, texto
+            # libre) sirven para sondear consumos donde se lee sin identificar.
+            qs = sin_filas_sin_identificar(qs, self.request.user, "insumo__institucion")
         return qs
 
     def create(self, request, *args, **kwargs):
@@ -407,13 +412,17 @@ class MovimientoViewSet(BaseModelViewSet):
         if lote is None:
             return Response({"detail": "Falta el lote."}, status=status.HTTP_400_BAD_REQUEST)
         movs = motor.trazar_lote(lote)
+        # Con sólo `reportes` en la institución del lote, el retiro se cuenta
+        # sin nombrar a quién le tocó (AUD-039 P1).
+        identifica = lote.insumo.institucion_id not in instituciones_sin_identificar(request.user)
         return Response({
+            "identifica_paciente": identifica,
             "lote": {"id": lote.id, "numero": lote.numero, "insumo": str(lote.insumo),
                      "vencimiento": lote.vencimiento},
             "pacientes": [{
-                "caso": m.caso_id,
+                "caso": m.caso_id if identifica else None,
                 "paciente": f"{m.caso.ciudadano.nombre} {m.caso.ciudadano.apellido}".strip()
-                if m.caso.ciudadano_id else None,
+                if identifica and m.caso.ciudadano_id else None,
                 "cantidad": m.cantidad,
                 "fecha": m.fecha,
                 "deposito": m.origen.nombre if m.origen_id else None,

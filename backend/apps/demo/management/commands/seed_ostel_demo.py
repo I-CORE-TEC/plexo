@@ -5,7 +5,7 @@ devuelve el inventario actual; no restablece claves, permisos ni pendientes.
 Requiere `SEED_DEMO_OSTEL=True`, PostgreSQL y un entorno no productivo.
 """
 import json
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import NAMESPACE_URL, uuid5
 
@@ -35,12 +35,13 @@ from apps.finanzas.cobros import registrar_politica_cobro
 from apps.finanzas.dinero import crear_obligacion_pago, registrar_movimiento
 from apps.finanzas.models import (
     ConceptoGasto, ConcesionFinanciera, DefinicionComponente,
-    HechoAtencionCosteable, Prestacion, ValorComponente,
+    HechoAtencionCosteable, Prestacion, ReglaRepartoActividad, ValorComponente,
 )
-from apps.finanzas.services import procesar_hecho_atencion, registrar_gasto
+from apps.finanzas.procesamiento import procesar_siguiente
+from apps.finanzas.services import procesar_hecho_atencion, registrar_gasto, registrar_regla_reparto
 from apps.flujos.models import Conexion, Flujo, Nodo, VersionFlujo
 from apps.formularios.models import Campo, Formulario
-from apps.instituciones.models import Area, Box, Cama, Grupo, Institucion, Subarea
+from apps.instituciones.models import Area, Box, Cama, EstadiaCama, Grupo, Institucion, Subarea
 from apps.portal.models import CuentaPaciente
 from apps.red import motor as red_motor
 from apps.red.models import Red
@@ -446,6 +447,34 @@ class Command(BaseCommand):
         motor.asignar_cama(caso, Cama.objects.get(area=flujo.area, nombre="101").pk, autor=sede["personal"]["adm"])
         existencia = sede["botiquin"].existencias.filter(cantidad__gt=0).select_related("insumo", "lote").first()
         farmacia_motor.consumir(sede["botiquin"], existencia.insumo, 1, caso=caso, autor=sede["personal"]["enfermeria"], lote=existencia.lote, motivo="Consumo ficticio trazable")
+        self._reparto_internacion(sede, flujo)
+
+    def _reparto_internacion(self, sede, flujo):
+        """Gasto de Internación del mes anterior repartido por horas (4 h y 8 h).
+
+        Con $ 1.000,00 de gasto, el caso de 4 h recibe $ 333,33 y el de 8 h
+        $ 666,67. Los casos y los hechos son ficticios y de un mes ya cerrado,
+        así las horas no cambian con el día de la carga.
+        """
+        admin, area, inst = sede["personal"]["adm"], flujo.area, sede["inst"]
+        periodo = (self.hoy.replace(day=1) - timedelta(days=1)).replace(day=1)
+        concepto = ConceptoGasto.objects.create(institucion=inst, codigo="OSTEL-INT", nombre="Costos de internación · Demo", registrado_por=admin)
+        registrar_regla_reparto(concepto=concepto, institucion=inst, area=area, vigente_desde=periodo,
+                                registrado_por=admin, base=ReglaRepartoActividad.Base.HORAS_INTERNACION)
+        inicio = timezone.make_aware(datetime.combine(periodo.replace(day=10), time(8, 0)))
+        for indice, (cama, horas) in enumerate((("102", 4), ("103", 8))):
+            caso = Caso.objects.create(institucion=inst, area_actual=area, version=flujo.version_publicada,
+                                        ciudadano=sede["pacientes"][13 + indice], asignado_a=sede["personal"]["medico"])
+            EstadiaCama.objects.create(cama=Cama.objects.get(area=area, nombre=cama), caso=caso, desde=inicio,
+                                       hasta=inicio + timedelta(hours=horas), motivo_egreso="alta")
+            HechoAtencionCosteable.objects.create(
+                institucion=inst, area=area, area_origen_id=area.pk, caso=caso, caso_origen_id=caso.pk,
+                evento_origen_id=910000 + inst.pk * 10 + indice, nodo_origen_id=flujo.version_publicada.nodos.first().pk,
+                ocurrida_en=inicio,
+            )
+        registrar_gasto(concepto, inst, area, Decimal("1000.00"), periodo, admin, aprobado=True)
+        while procesar_siguiente():
+            pass
 
     def _finanzas(self, sede):
         admin = sede["personal"]["adm"]

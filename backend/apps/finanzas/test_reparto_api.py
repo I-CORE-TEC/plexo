@@ -234,6 +234,7 @@ class RepartoActividadApiTests(APITestCase):
         self.assertEqual(primera.data["saldo_no_atribuido_centavos"], 0)
         self.assertEqual(set(filas[0]), {
             "id", "atencion", "referencia_atencion", "ocurrida_en", "area", "area_nombre", "importe_centavos", "caso_navegable", "caso_descripcion",
+            "horas_base",
         })
         self.assertIsNone(filas[0]["caso_navegable"])
         acceso = AccesoFinanciero.objects.filter(accion="atribuciones").latest("id")

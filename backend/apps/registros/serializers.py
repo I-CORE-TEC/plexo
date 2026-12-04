@@ -206,7 +206,7 @@ class CiudadanoSerializer(DomicilioSerializerMixin, serializers.ModelSerializer)
         model = Ciudadano
         fields = [
             "id", "institucion", "codigo", "nombre", "apellido", "documento",
-            "fecha_nacimiento", "obra_social", "domicilio", "geografia", "creado",
+            "fecha_nacimiento", "domicilio", "geografia", "creado",
             "condiciones", "alergias", "entradas", "estudios", "recetas_activas", "ultima",
             "consentimiento", "cobertura_administrativa",
         ]
@@ -251,16 +251,6 @@ class CiudadanoSerializer(DomicilioSerializerMixin, serializers.ModelSerializer)
             raise serializers.ValidationError({
                 "institucion": "Un registro de padron no se mueve de institucion por edicion comun."
             })
-
-        anterior = getattr(self.instance, "obra_social", "")
-        if institucion and "obra_social" in datos and datos["obra_social"] != anterior:
-            from apps.financiadores.models import ConfiguracionHospital
-
-            if ConfiguracionHospital.objects.filter(institucion=institucion, activo=True).exists():
-                raise serializers.ValidationError({
-                    "obra_social": "La cobertura se consulta en el padrón del financiador y se elige "
-                                   "en cada caso. El dato declarado anterior se conserva sin editar."
-                })
 
         if not documento.strip() or institucion is None:
             return datos

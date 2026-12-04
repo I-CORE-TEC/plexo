@@ -10,9 +10,11 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.accounts.models import Membresia
+from apps.instituciones.models import EstadiaCama
 from apps.simulacion.contexto import autor_real
 
 from .models import AjusteCosto, AjusteGasto, AtribucionReparto, CoberturaActividadCosteable, ComponenteEsperadoHecho, ConceptoGasto, ConcesionFinanciera, CorreccionSnapshotCosteo, DefinicionComponente, EstadoAprobacion, ExpectativaGasto, Gasto, HechoAtencionCosteable, ImputacionCosto, IndicacionCargaGasto, PendienteCosteo, Prestacion, ReglaRepartoActividad, RepartoGasto, ValorComponente
+from .internacion import Intervalo, calcular_horas, limites_mes
 from .permisos import concesiones_financieras_en_alcance, tiene_concesion_financiera
 from .procesamiento import solicitar_en_area, solicitar_reparto
 
@@ -703,7 +705,7 @@ def registrar_cobertura_actividad(
 
 
 def registrar_regla_reparto(*, concepto, institucion, area, vigente_desde, registrado_por, **datos):
-    """Registra una versión de la única regla inicial de reparto por atención."""
+    """Registra una versión de regla de reparto (por atenciones o por horas de internación)."""
     with transaction.atomic():
         concepto = ConceptoGasto.objects.select_for_update().get(pk=concepto.pk)
         if not tiene_concesion_financiera(
@@ -778,7 +780,7 @@ def resumen_actividad_reparto(
     }
 
 
-def _huella_reparto(*, gasto, regla, cobertura, hechos, importe_ajustes, estado, motivo=""):
+def _huella_reparto(*, gasto, regla, cobertura, hechos, importe_ajustes, estado, motivo="", minutos_por_caso=None):
     insumos = {
         "gasto": gasto.id,
         "importe": str(gasto.importe),
@@ -790,16 +792,69 @@ def _huella_reparto(*, gasto, regla, cobertura, hechos, importe_ajustes, estado,
         "estado": estado,
         "motivo": motivo,
     }
+    if regla is not None and regla.base != ReglaRepartoActividad.Base.ACTIVIDAD:
+        # Las reglas por actividad conservan su huella histórica sin estos campos.
+        insumos["base"] = regla.base
+        insumos["minutos"] = sorted((minutos_por_caso or {}).items())
     return hashlib.sha256(json.dumps(insumos, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
 
 
-def _crear_reparto(*, gasto, regla, cobertura, hechos, estado, motivo=""):
+def _repartir_proporcional(saldo, pesos):
+    """Mayor resto en centavos enteros: la suma da exactamente el saldo.
+
+    `pesos` es {clave: peso}; los empates se resuelven por clave ascendente.
+    """
+    total = sum(pesos.values())
+    magnitud = abs(saldo)
+    signo = -1 if saldo < 0 else 1
+    base = {clave: magnitud * peso // total for clave, peso in pesos.items()}
+    sobrante = magnitud - sum(base.values())
+    orden = sorted(pesos, key=lambda clave: (-(magnitud * pesos[clave] % total), clave))
+    for clave in orden[:sobrante]:
+        base[clave] += 1
+    return {clave: signo * valor for clave, valor in base.items()}
+
+
+def _plan_horas_internacion(*, gasto, hechos_area, saldo):
+    """Distribución por horas: minutos por caso del área en el mes, sin inventar atenciones.
+
+    Devuelve (distribucion, minutos_por_caso, motivo_no_atribuido) donde
+    distribucion es una lista de (hecho, centavos, minutos del caso).
+    """
+    periodo = gasto.periodo_economico
+    inicio, fin = limites_mes(periodo)
+    ahora = timezone.now()
+    estadias = EstadiaCama.objects.filter(
+        cama__area_id=gasto.area_id, desde__lt=min(ahora, fin),
+    ).filter(Q(hasta__isnull=True) | Q(hasta__gt=inicio)).values_list("cama__area_id", "caso_id", "desde", "hasta")
+    minutos_por_caso = calcular_horas([Intervalo(*fila) for fila in estadias], inicio, fin, ahora).por_caso
+    if not minutos_por_caso:
+        return [], {}, RepartoGasto.MotivoNoAtribuido.SIN_HORAS
+    por_caso = {}
+    for hecho in hechos_area:
+        if hecho.caso_origen_id in minutos_por_caso:
+            por_caso.setdefault(hecho.caso_origen_id, []).append(hecho)
+    partes = _repartir_proporcional(saldo, minutos_por_caso)
+    distribucion = []
+    for caso_id in sorted(por_caso):
+        hechos_caso = por_caso[caso_id]
+        magnitud, residual = divmod(abs(partes[caso_id]), len(hechos_caso))
+        signo = -1 if partes[caso_id] < 0 else 1
+        for indice, hecho in enumerate(hechos_caso):
+            distribucion.append((hecho, signo * (magnitud + (indice < residual)), minutos_por_caso[caso_id]))
+    sin_atencion = set(minutos_por_caso) - set(por_caso)
+    motivo = RepartoGasto.MotivoNoAtribuido.CASO_SIN_ATENCION if sin_atencion else ""
+    return distribucion, minutos_por_caso, motivo
+
+
+def _crear_reparto(*, gasto, regla, cobertura, hechos, estado, motivo="", distribucion=None,
+                   minutos_por_caso=None, motivo_no_atribuido=""):
     importe_fuente = _centavos(gasto.importe)
     importe_ajustes = sum(_centavos(ajuste.importe) for ajuste in gasto.ajustes.all() if ajuste.estado == EstadoAprobacion.APROBADO)
     saldo = importe_fuente + importe_ajustes
     huella = _huella_reparto(
         gasto=gasto, regla=regla, cobertura=cobertura, hechos=hechos,
-        importe_ajustes=importe_ajustes, estado=estado, motivo=motivo,
+        importe_ajustes=importe_ajustes, estado=estado, motivo=motivo, minutos_por_caso=minutos_por_caso,
     )
     anterior = RepartoGasto.objects.filter(gasto=gasto).order_by("-version").first()
     if anterior:
@@ -821,12 +876,23 @@ def _crear_reparto(*, gasto, regla, cobertura, hechos, estado, motivo=""):
         importe_fuente_centavos=importe_fuente,
         importe_ajustes_centavos=importe_ajustes,
         saldo_centavos=saldo,
-        saldo_no_atribuido_centavos=saldo if estado == RepartoGasto.Estado.SIN_ACTIVIDAD else 0,
+        saldo_no_atribuido_centavos=(
+            saldo if estado == RepartoGasto.Estado.SIN_ACTIVIDAD
+            else saldo - sum(importe for _, importe, _ in distribucion) if distribucion is not None else 0
+        ),
         estado=estado,
         motivo=motivo,
+        motivo_no_atribuido=motivo_no_atribuido,
+        minutos_base_total=sum(minutos_por_caso.values()) if minutos_por_caso is not None else None,
         reemplaza=anterior,
     )
     if estado != RepartoGasto.Estado.DISTRIBUIDO:
+        return reparto
+    if distribucion is not None:
+        AtribucionReparto.objects.bulk_create([
+            AtribucionReparto(reparto=reparto, hecho=hecho, importe_centavos=importe, minutos_base=minutos)
+            for hecho, importe, minutos in distribucion
+        ])
         return reparto
     divisor = len(hechos)
     magnitud, residual = divmod(abs(saldo), divisor)
@@ -892,6 +958,27 @@ def procesar_reparto_gasto(gasto_id):
         if gasto.area_id is not None:
             hechos_qs = hechos_qs.filter(area_origen_id=gasto.area_id)
         hechos = list(hechos_qs.order_by("id"))
+        if regla.base == ReglaRepartoActividad.Base.HORAS_INTERNACION:
+            saldo = _centavos(gasto.importe) + sum(
+                _centavos(ajuste.importe) for ajuste in gasto.ajustes.all() if ajuste.estado == EstadoAprobacion.APROBADO
+            )
+            distribucion, minutos, motivo_no_atribuido = _plan_horas_internacion(
+                gasto=gasto, hechos_area=hechos, saldo=saldo,
+            )
+            atribuidos = [hecho for hecho, _, _ in distribucion]
+            if not minutos:
+                estado, motivo = RepartoGasto.Estado.SIN_ACTIVIDAD, ""
+            elif not distribucion:
+                estado, motivo, motivo_no_atribuido = (
+                    RepartoGasto.Estado.PENDIENTE, RepartoGasto.Motivo.SIN_ATENCIONES_PARA_ATRIBUIR, "",
+                )
+            else:
+                estado, motivo = RepartoGasto.Estado.DISTRIBUIDO, ""
+            return _crear_reparto(
+                gasto=gasto, regla=regla, cobertura=cobertura, hechos=atribuidos, estado=estado, motivo=motivo,
+                distribucion=distribucion if estado == RepartoGasto.Estado.DISTRIBUIDO else None,
+                minutos_por_caso=minutos, motivo_no_atribuido=motivo_no_atribuido,
+            )
         estado = RepartoGasto.Estado.DISTRIBUIDO if hechos else RepartoGasto.Estado.SIN_ACTIVIDAD
         return _crear_reparto(
             gasto=gasto, regla=regla, cobertura=cobertura, hechos=hechos, estado=estado,

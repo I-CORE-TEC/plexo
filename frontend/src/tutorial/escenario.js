@@ -285,7 +285,6 @@ async function prepararCasos(ctx) {
       nombre,
       apellido,
       documento,
-      obra_social: "Publica",
       domicilio: "Escenario de capacitacion",
     });
   };

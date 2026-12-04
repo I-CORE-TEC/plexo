@@ -216,6 +216,16 @@ Nuevo módulo: `backend/apps/test_matriz_cobertura_aud039_auditoria172.py` (54 p
 - **Decisión del dueño pendiente: lectura de `traslados` y `estadias-cama` sin capacidad.** Ninguno de los dos viewsets declara `protege_lectura`, así que cualquier miembro (incluido reportes) lee de todas sus instituciones. En traslados el detalle trae paciente, documento y resumen clínico; en estadías, caso, cama y motivo de egreso. Las pruebas documentan el comportamiento actual (`backend/apps/red/views.py` y `backend/apps/red/motor.py` `visibles_para`; `backend/apps/instituciones/views.py` `EstadiaCamaViewSet`). Si se protege la lectura, hay que invertir esas celdas.
 - **Decisión del dueño pendiente: legajo profesional de una persona compartida.** El admin de A edita matrícula y especialidad de alguien que también es de B, mientras que nombre y apellido sí son del titular.
 - **Decisión del dueño pendiente: `/api/estado/`** lo lee cualquier persona con sesión, incluso sin membresía.
+
+## Actualización 04/12/2026 (tramo 4b, decisiones del dueño P1-P5)
+
+Pruebas: `apps.test_matriz_cobertura_aud039_auditoria172` (u2, u10-u10d, s2, comentarios de e1, e2, t1, t2) y `apps.test_reportes_sin_paciente_tramo4b`.
+
+- **P1, traslados y estadías:** «Ocultar datos del paciente a reportes, como en turnos». Se mantiene la lectura para cualquier miembro, pero donde el rol es solo `reportes` la fila sale sin identificar al paciente (`identifica_paciente: false`); la búsqueda por paciente no la devuelve. Lo mismo para la lista de camas y su CSV. Helper compartido: `apps.common.instituciones_sin_identificar` (lo usan turnos, traslados, camas y estadías).
+- **P2, `/api/usuarios/`:** «Solo administradores ven la lista completa». Lista y detalle: quien no es superusuario ni gobierno de plataforma ve las personas de las instituciones donde tiene `config_institucional`, y siempre su propia ficha. Un médico, reportes o configurador solo se ve a sí mismo. Los selectores de personas del frontend (áreas, legajos, directorio, usuarios) son pantallas de administración y siguen andando.
+- **P3, legajo compartido:** «Solo puede editarlo un superusuario o ambas instituciones». Alta, edición y baja del legajo (matrícula, especialidad) de una persona con membresía activa en una institución que quien edita no administra: 403. Pueden el superusuario, el gobierno de plataforma y quien administra todas las instituciones de la persona («ambas»). Una membresía global de la persona cuenta como otra institución.
+- **P4, `/api/estado/`:** «Limitarlo a administradores y operación». Administradores: `config_institucional` en alguna institución. Operación: superusuario o gobierno de plataforma. El resto recibe 403. El tablero solo lo consulta si quien mira puede verlo. El monitor `vigilar_estado` lee `latidos.estado()` directo y no cambia.
+- **P5, turnos para el auditor:** «Dejarlo». Sin cambios.
 - **Observaciones menores:** `estadias-cama` no aplica `filter_fields` (los filtros `?cama=` y `?caso=` se ignoran); `traslados/no-llego` resuelve primero el lado de origen, así que un admin del destino con solo reportes en el origen recibe 403.
 
 ## Actualización 03/12/2026 (AUD-042, lecturas del Admin y operador excepcional)

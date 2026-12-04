@@ -99,6 +99,6 @@ class ReporteDineroViewSet(AuditaLecturaFinanciera, viewsets.GenericViewSet):
             institucion=institucion, area=ctx.get('area'), fecha_desde=ctx['fecha_desde'],
             fecha_hasta=ctx['fecha_hasta'], moneda='ARS',
             agrupaciones=resumir_dinero_por_area(filas, institucion),
-            alcance='Dinero aprobado por fecha efectiva y según tu acceso; lo pendiente se muestra aparte. La diferencia no es saldo disponible ni rentabilidad.',
+            alcance='Dinero aprobado por fecha efectiva y según tu acceso; lo pendiente se muestra aparte. La diferencia no es saldo disponible ni rentabilidad. Los cobros recibidos suman lo aplicado a cuentas y el saldo a favor generado; aplicar saldo no mueve caja.',
         )
         return self.auditar_respuesta(Response(respuesta), grupos=grupos)

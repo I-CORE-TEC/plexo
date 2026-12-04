@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('casos', '0015_entrega_integracion'),
-        ('finanzas', '0029_gasto_identidad_reintento'),
+        ('finanzas', '0032_saldo_a_favor'),
         ('instituciones', '0012_institucion_geografia'),
     ]
 
