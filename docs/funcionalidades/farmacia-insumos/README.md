@@ -40,6 +40,7 @@ Gestionar stock sanitario por institucion y deposito, con trazabilidad por lote 
 - Los insumos con lote obligatorio deben operar con lote.
 - Un lote vencido o proximo a vencer debe ser visible para resolucion operativa.
 - La entrega de pedido puede ser parcial; lo pendiente queda visible.
+- Todo movimiento de stock y toda entrega de pedido llevan una clave de operacion (UUID, #172): sin ella el servidor responde 400. La pantalla genera una clave por operacion y la reutiliza al reintentar la misma operacion (misma ruta y mismo contenido), de modo que una respuesta incierta nunca mueve el stock dos veces; si cambia el contenido, usa una clave nueva, y la memoria se limpia tras cada exito. El helper es `frontend/src/lib/claveOperacion.js`.
 - Un pedido puede marcarse como `preparado` solo si el deposito destino tiene stock usable para cubrir lo pendiente.
 - Preparar no mueve stock ni cierra el pedido; la transferencia auditable ocurre al entregar.
 - Los depositos y el insumo deben pertenecer a la misma institucion.
