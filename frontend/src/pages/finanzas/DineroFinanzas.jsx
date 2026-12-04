@@ -86,6 +86,15 @@ export function MovimientosPeriodo({ filtros, institucion, permisos, onCuenta })
   ]} /></section>;
 }
 
+const nombreAsiento = { origen: "Excedente acreditado", aplicacion: "Aplicado a una cuenta", reversion: "Aplicación revertida" };
+
+function LibroSaldo({ fila, institucion, permisos }) {
+  const consulta = useQuery({ ...opcionesConsulta(permisos, institucion, "saldos", fila.id), queryFn: () => api.get(`/obligaciones-financieras/saldos/?institucion=${institucion.id}`) });
+  const saldo = (consulta.data?.results || consulta.data || []).find((s) => s.direccion === fila.tipo && s.tipo_contraparte === fila.contraparte_saldo?.tipo && s.contraparte_id === fila.contraparte_saldo?.id);
+  if (!saldo?.asientos?.length) return null;
+  return <details className="pt-2"><summary className="cursor-pointer text-sm font-medium">Ver movimientos del saldo a favor</summary><ul className="mt-2 space-y-1 text-sm">{saldo.asientos.map((a) => <li key={a.id} className="flex flex-wrap justify-between gap-2"><span>{nombreAsiento[a.tipo] || a.tipo}{a.obligacion ? ` · cuenta #${a.obligacion}` : ""} · {String(a.registrado).slice(0, 10)}</span><span className="tabular-nums">{a.tipo === "aplicacion" ? "-" : "+"}{importeARS(a.importe)}</span></li>)}</ul></details>;
+}
+
 export function DetalleCuenta({ id, institucion, permisos, onClose }) {
   const qc = useQueryClient();
   const [accion, setAccion] = useState(null);
@@ -113,7 +122,7 @@ export function DetalleCuenta({ id, institucion, permisos, onClose }) {
       <p className="text-sm text-texto-debil">Importe original: {importeARS(fila.importe_original)}. Los pagos y las devoluciones se conservan en el historial.</p>
       {["por_aprobar", "reintegros_por_aprobar", "ajustes_por_aprobar"].some((campo) => importeValido(fila[campo])) ? <section aria-label="Reservas por aprobar" className="space-y-3 border-t border-division pt-3"><p className="text-sm text-texto-debil">El saldo y el dinero neto anteriores incluyen sólo lo aprobado. Los registros pendientes reservan importes para evitar cargarlos dos veces.</p><dl className="grid gap-3 sm:grid-cols-3">{[["Pagos / cobros por aprobar", "por_aprobar"], ["Devoluciones por aprobar", "reintegros_por_aprobar"], ["Reducciones por aprobar", "ajustes_por_aprobar"]].map(([label, campo]) => <div key={campo}><dt className="text-sm text-texto-debil">{label}</dt><dd className="tabular-nums">{importeARS(fila[campo])}</dd></div>)}</dl></section> : <p className="border-t border-division pt-3 text-sm text-texto-debil">Sin reservas por aprobar.</p>}
       <p className="text-sm">Disponible para registrar otro {fila.tipo === "pagar" ? "pago" : "cobro"}: <strong>{importeARS(fila.disponible_registro)}</strong></p>
-      {fila.admite_saldo && <section aria-label="Saldo a favor" className="space-y-1 border-t border-division pt-3"><p className="text-sm">Saldo a favor de <strong>{fila.contraparte_saldo?.nombre}</strong>: <strong className="tabular-nums">{importeARS(fila.saldo_a_favor)}</strong></p><p className="text-sm text-texto-debil">Nace cuando un cobro aprobado supera lo pendiente de una cuenta. Se puede aplicar a otra cuenta de la misma contraparte; no mueve caja.</p></section>}
+      {fila.admite_saldo && <section aria-label="Saldo a favor" className="space-y-1 border-t border-division pt-3"><p className="text-sm">Saldo a favor de <strong>{fila.contraparte_saldo?.nombre}</strong>: <strong className="tabular-nums">{importeARS(fila.saldo_a_favor)}</strong></p><p className="text-sm text-texto-debil">Nace cuando un cobro aprobado supera lo pendiente de una cuenta. Se puede aplicar a otra cuenta de la misma contraparte; no mueve caja.</p><LibroSaldo fila={fila} institucion={institucion} permisos={permisos} /></section>}
       {fila.discrepancia_gasto && <p role="status" className="border-l-2 border-badge-amber-fg pl-3 text-sm">El gasto y la cuenta difieren. Revisá ambos: no se ajustan automáticamente y corregirlos no registra una devolución de dinero.</p>}
       {importeValido(fila.saldo_a_devolver) && <p role="status" className="text-sm">Saldo a devolver: {importeARS(fila.saldo_a_devolver)}.</p>}
       <div className="flex flex-wrap gap-2">{puede("registrar_dinero") && importeValido(fila.disponible_registro) && <Button onClick={() => setAccion({ tipo: "movimiento" })}>{fila.tipo === "pagar" ? "Registrar pago" : "Registrar cobro"}</Button>}{puede("registrar_dinero") && fila.admite_saldo && importeValido(fila.saldo_a_favor) && importeValido(fila.disponible_registro) && <Button variant="secondary" onClick={() => setAccion({ tipo: "aplicar_saldo" })}>Aplicar saldo a favor</Button>}{puede("corregir_dinero") && importeValido(fila.disponible_reducir) && <Button variant="secondary" onClick={() => setAccion({ tipo: "reducir" })}>Reducir o cancelar cuenta</Button>}</div>
