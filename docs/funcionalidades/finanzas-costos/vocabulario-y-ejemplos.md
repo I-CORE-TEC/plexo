@@ -14,6 +14,7 @@ y se verificaron cargando la semilla; no son tarifas reales.
 | **Cargo** | Lo que alguien debe por una prestación realizada: nace de aplicar el arancel a una atención. | No es un cobro. |
 | **Gasto** | Una erogación del hospital en un área y un mes (electricidad, limpieza, mantenimiento), asociada a un concepto de gasto. | No es el costo de una atención hasta que se reparte. |
 | **Reparto** | La regla que distribuye por igual un gasto aprobado entre las atenciones del área y el mes. Se calcula en centavos; el resto sobrante va a las primeras atenciones. | No toca el costo directo. |
+| **Donación** | Algo recibido sin pago (una camilla, equipamiento), registrado con un **valor de referencia** para dimensionarlo. Se informa aparte, en «Donaciones (valor de referencia)». | No es un gasto ni dinero movido: no suma en gastos, repartos ni costos. |
 | **Movimiento de dinero** | Un pago efectuado o un cobro registrado contra una cuenta (obligación). Puede quedar pendiente de aprobación. | No cambia el gasto ni el costo: son magnitudes aparte. |
 
 Regla de oro: un mismo recurso es **componente directo** o **gasto compartido**, nunca

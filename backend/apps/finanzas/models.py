@@ -783,6 +783,53 @@ class AjusteGasto(RegistroFinancieroAprobable):
         raise ValidationError("Un ajuste de gasto no se elimina.")
 
 
+class Donacion(models.Model):
+    """Donación recibida en especie, registrada con un valor de referencia.
+
+    Es un registro aparte de Gasto, a propósito: ningún total de gasto aprobado,
+    por aprobar, control mensual, reparto o costo por atención puede incluirla, y
+    no genera obligaciones ni movimientos de dinero. El valor es una referencia
+    para dimensionar lo recibido; no es plata gastada. No requiere aprobación
+    porque no mueve dinero ni afecta ningún costo.
+    """
+
+    institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT, related_name="donaciones")
+    area = models.ForeignKey("instituciones.Area", on_delete=models.PROTECT, null=True, blank=True, related_name="donaciones")
+    periodo_economico = models.DateField()
+    valor_referencia = models.DecimalField(max_digits=14, decimal_places=2)
+    moneda = models.CharField(max_length=3, default="ARS", editable=False)
+    donante = models.CharField(max_length=160)
+    descripcion = models.CharField(max_length=255, blank=True, default="")
+    registrado_por = models.ForeignKey("accounts.Usuario", on_delete=models.SET_NULL, null=True, blank=True, related_name="donaciones_registradas")
+    registrado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["periodo_economico", "institucion_id", "area_id", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(valor_referencia__gt=0), name="donacion_valor_referencia_positivo"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.periodo_economico and self.periodo_economico.day != 1:
+            raise ValidationError("El período económico de una donación empieza el primer día del mes.")
+        if self.valor_referencia is not None and self.valor_referencia <= 0:
+            raise ValidationError({"valor_referencia": "El valor de referencia debe ser mayor que cero."})
+        if self.area_id and self.institucion_id and self.area.institucion_id != self.institucion_id:
+            raise ValidationError("El área debe pertenecer a la institución de la donación.")
+        if not (self.donante or "").strip():
+            raise ValidationError({"donante": "Indicá quién donó."})
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Una donación no se edita; registrá una nueva.")
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Una donación no se elimina.")
+
+
 class HechoAtencionCosteable(models.Model):
     """Atención completada: origen durable, sin narrativa clínica."""
     institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT, related_name="hechos_atencion_costeables")

@@ -58,7 +58,7 @@ from apps.finanzas.dinero import (
 )
 from apps.finanzas.models import (
     AjusteGasto, AtribucionReparto, ConceptoGasto, ConcesionFinanciera,
-    DefinicionComponente, Gasto, HechoAtencionCosteable, ImputacionCosto,
+    DefinicionComponente, Donacion, Gasto, HechoAtencionCosteable, ImputacionCosto,
     MovimientoDinero, ObligacionFinanciera, PendienteCosteo, Prestacion,
     RepartoGasto, TrabajoReparto, ValorComponente,
 )
@@ -149,6 +149,7 @@ class EscenarioEconomico(BaseCommand):
                 )
             self._configurar(clave_demo())
             self._historia()
+            self._donacion()
             self._pendientes_y_recorrido()
             with self.cal.sintetica(self.cal.dia(ACTUAL, 15), 8):
                 for hecho in HechoAtencionCosteable.objects.filter(area__in=self.areas.values()).order_by("id"):
@@ -452,6 +453,14 @@ class EscenarioEconomico(BaseCommand):
         for indice, codigo in enumerate(self.areas):
             caso = self._atencion(codigo, self.pacientes[15 + indice], self.cal.dia(ACTUAL, 15), cerrar=False)
             self.casos_abiertos.append({"id": caso.pk, "area": self.areas[codigo].nombre, "paciente": str(caso.ciudadano), "profesional": self.medicos[codigo].email})
+
+    def _donacion(self):
+        # Categoría aparte: valor de referencia, nunca suma en los totales de gasto.
+        Donacion.objects.create(
+            institucion=self.institucion, area=self.areas["CM"], periodo_economico=self.cal.mes(ACTUAL),
+            valor_referencia=dinero(180000), donante="Cooperadora del hospital (ficticia)",
+            descripcion="Equipamiento donado en especie (dato ficticio)", registrado_por=self.admin,
+        )
 
     def _verificar_y_resumir(self):
         inst = self.institucion
