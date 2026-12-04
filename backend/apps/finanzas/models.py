@@ -665,10 +665,18 @@ class Gasto(models.Model):
         related_name="reemplazado_por",
     )
 
+    clave_reintento = models.UUIDField(null=True, blank=True, editable=False)
+    referencia_documento = models.CharField(max_length=120, blank=True)
+
     class Meta:
         ordering = ["periodo_economico", "institucion_id", "area_id", "id"]
         constraints = [
             models.CheckConstraint(condition=Q(importe__gt=0), name="gasto_importe_positivo"),
+            models.UniqueConstraint(
+                fields=["institucion", "clave_reintento"],
+                condition=Q(clave_reintento__isnull=False),
+                name="gasto_clave_reintento_unica",
+            ),
         ]
 
     def clean(self):
@@ -710,6 +718,7 @@ class Gasto(models.Model):
                 "concepto_id", "concepto_codigo", "concepto_nombre", "institucion_id",
                 "area_id", "importe", "moneda", "periodo_economico", "origen",
                 "sensible", "registrado_por_id", "registrado", "reemplaza_id",
+                "clave_reintento", "referencia_documento",
             )
             if any(getattr(self, campo) != getattr(original, campo) for campo in campos_inmutables):
                 raise ValidationError("Un gasto no edita su carga original; registrá un reemplazo o ajuste.")
