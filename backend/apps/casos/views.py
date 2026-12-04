@@ -11,7 +11,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.views import APIView
 
 from apps.auditoria.mixins import AuditaDetalleClinico
-from apps.common import BaseModelViewSet, tiene_capacidad
+from apps.common import BaseModelViewSet, sin_filas_sin_identificar, tiene_capacidad
 from apps.flujos.models import Conexion, Nodo, VersionFlujo
 from apps.instituciones.models import Box, Grupo
 from apps.financiadores.api_clinica import CoberturaCasoMixin
@@ -206,6 +206,9 @@ class CasoViewSet(AuditaDetalleClinico, CoberturaCasoMixin, BaseModelViewSet):
 
         Solo puede tomarlo quien integre alguno de los grupos responsables del
         paso actual (si el paso no declara grupos, queda abierto a todos).
+        Un caso que ya es de otra persona responde 409: reasignarlo es `asignar`,
+        exclusivo del jefe del área. Repetir la propia toma responde 200 sin
+        registrar otro evento.
         """
         caso = self.get_object()
         if not motor.usuario_puede_tomar(request.user, caso):
@@ -213,15 +216,10 @@ class CasoViewSet(AuditaDetalleClinico, CoberturaCasoMixin, BaseModelViewSet):
                 {"detail": "No integrás ningún grupo responsable de este paso."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        caso.asignado_a = request.user
-        caso.save(update_fields=["asignado_a", "actualizado"])
-        EventoCaso.objects.create(
-            caso=caso,
-            titulo="Caso tomado",
-            detalle=f"Asignado a {request.user.nombre_completo}",
-            autor=request.user,
-            nodo=caso.nodo_actual,
-        )
+        try:
+            motor.tomar_caso(caso, request.user)
+        except motor.CasoYaAsignado as e:
+            return Response({"detail": str(e)}, status=status.HTTP_409_CONFLICT)
         # Re-consulta para refrescar el prefetch de eventos/valores.
         caso = self.get_queryset().get(pk=caso.pk)
         return Response(CasoDetalleSerializer(caso).data)
@@ -1175,6 +1173,10 @@ class ItemFilaViewSet(BaseModelViewSet):
         # La pantalla de Fila reordenaba por su cuenta con una regla distinta a
         # la de «Mi trabajo», así que «el siguiente» era otra persona según
         # dónde se mirara. El orden es del dominio: lo pone el servidor.
+        if self.request.query_params.get("caso") not in (None, ""):
+            # Filtrar por caso no sirve para sondear la cola donde se lee sin
+            # identificar (AUD-039 P1).
+            qs = sin_filas_sin_identificar(qs, self.request.user, "caso__institucion")
         if not self.request.query_params.get("ordering"):
             qs = motor.cola_ordenada(qs)
         return qs
@@ -1234,7 +1236,9 @@ class ItemFilaViewSet(BaseModelViewSet):
             item = motor.mover_en_fila(item, posicion, autor=request.user)
         except motor.ErrorMotor as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(self.get_serializer(item).data)
+        # `movido` dice si el orden cambió: la pantalla solo avisa «se adelantó»
+        # cuando es verdad (#272).
+        return Response({**self.get_serializer(item).data, "movido": bool(getattr(item, "movido", True))})
 
 
 class EventoCasoViewSet(AuditaDetalleClinico, BaseModelViewSet):

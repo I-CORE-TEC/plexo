@@ -228,6 +228,37 @@ del paciente.
 - Hay un tope de espera (6 s por defecto). El motor llama en línea, así que un
   servicio lento colgaría el avance del caso.
 
+### Envío (POST): «enviar y seguir»
+
+Un nodo de integración con método **POST** nunca hace esperar al caso (Refs #172
+AUD-006, #31). Los GET siguen siendo sincrónicos.
+
+- La intención de envío se guarda **dentro de la transacción** del caso (modelo
+  `EntregaIntegracion`) y se despacha **después del commit**. Un envío inmediato
+  (`SALUD_INTEGRACIONES_ENTREGA_INMEDIATA`, por defecto `true`) corre una vez; el
+  resto lo hace el worker `procesar_integraciones`.
+- Cada entrega lleva una `clave_idempotencia` (UUID) que se envía en el header
+  **`Idempotency-Key`** y es **idéntica en todos los reintentos**. **El destino debe
+  deduplicar por esa clave**: es parte del contrato con el proveedor.
+- Estados: `pendiente` (esperando envío), `enviado` (pedido emitido, resultado aún
+  sin confirmar o ambiguo; se reintenta con la misma clave), `confirmado` (el destino
+  respondió 2xx) y `fallido` (rechazo permanente 4xx/3xx, destino deshabilitado,
+  intentos agotados o plazo vencido).
+- Son **transitorios** (reintento con backoff exponencial): sin respuesta, timeout o
+  error de red, 5xx, 408, 409, 425 y 429. Son **permanentes**: el resto de los 4xx y
+  los 3xx (las redirecciones nunca se siguen).
+- La traza del caso (`EventoCaso`) registra «envío programado» y luego «Integración
+  confirmada: <título>» o «Integración fallida: <título>» con un código; **nunca el
+  cuerpo de la respuesta**.
+- El POST no guarda la respuesta ni detiene el caso: la publicación rechaza
+  `guardar_en` y `obligatorio` en un nodo POST («Envío con respuesta o detención»).
+- El ensayo del diseñador sigue sin salir a la red y no crea entregas.
+- Todo método distinto de GET sigue este camino (hoy el editor sólo ofrece GET y POST).
+- **Conciliación**: `python manage.py procesar_integraciones --estado` muestra
+  conteos por estado (JSON, sin payloads). Si una respuesta se perdió y la entrega
+  quedó `fallido`, `--reintentar <id>` la vuelve a `pendiente` con un plazo nuevo y la
+  **misma clave**, así el destino deduplica.
+
 ## 10. Antes de pedir una integración
 
 Cosas que no existen y conviene no asumir:
@@ -236,8 +267,16 @@ Cosas que no existen y conviene no asumir:
   hoy es por consulta.
 - **No hay versionado de la API.** No hay `/api/v1/`. Un cambio incompatible se
   coordina, no se descubre.
-- **No hay límite de tasa** configurado. Eso no es una licencia para hacer polling
-  agresivo contra un sistema hospitalario.
+- **Solo las acciones caras tienen límite de tasa** (#172, AUD-010), por cuenta y no
+  por IP: exportaciones (CSV y XLSX), importaciones de padrón y búsquedas FHIR
+  (`/fhir/Patient`, `/fhir/Encounter`, `/fhir/Organization`). Pasado el cupo la API responde
+  429 con `Retry-After` (en FHIR, un `OperationOutcome` con código `throttled`).
+  Valores por defecto: 60 exportaciones por hora, 30 importaciones por hora y 120
+  búsquedas FHIR por minuto, ajustables con `SALUD_TASA_EXPORTACION`,
+  `SALUD_TASA_IMPORTACION` y `SALUD_TASA_FHIR_BUSQUEDA` (formato `cantidad/hour`,
+  `/minute`, `/day`; un valor mal escrito frena el arranque). Las lecturas puntuales
+  y el resto de la API no tienen límite; no es licencia para hacer polling agresivo
+  contra un sistema hospitalario.
 - **No hay conector a ningún sistema concreto.** La API está construida; el conector
   se define en el relevamiento.
 

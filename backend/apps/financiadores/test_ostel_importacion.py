@@ -236,9 +236,11 @@ class ImportacionAdministrativaTests(TestCase):
         self.assertEqual(res.data["resumen"]["valida"], 1)
         self.assertEqual(res.data["filas"][0]["original"]["CUIL"], "123")
         self.assertEqual(len(res.data["filas"][0]["correcciones"]), 1)
-        self.assertEqual(self.corregir(r, datos=d).status_code, 400)
+        vieja = self.corregir(r, datos=d)
+        self.assertEqual(vieja.status_code, 409)
+        self.assertEqual(vieja.data["detail"], "La fila cambió o ya fue aplicada. Recargá el lote.")
         self.aplicar(res.data)
-        self.assertEqual(self.corregir(res.data, datos=d).status_code, 400)
+        self.assertEqual(self.corregir(res.data, datos=d).status_code, 409)
 
     def test_codpar_conserva_tipo_y_literal_sin_crear_familias(self):
         codigos = ("0007", " ZZ ", 7, None)
@@ -304,6 +306,33 @@ class ImportacionAdministrativaTests(TestCase):
         self.assertTrue(afiliado.cobertura_habilitada)
         self.assertEqual(Importacion.objects.get(pk=lote.data["id"]).filas[0]["original"]["CODPAR"],
                          "SIN-DICCIONARIO")
+
+    def test_tipodoc_numerico_se_homologa_al_aplicar(self):
+        r = self.preview([_persona(1, NUMERO="000001", TIPODOC="2")])
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertFalse([a for a in r.data["filas"][0]["advertencias"] if "TIPODOC" in a])
+        self.assertEqual(r.data["filas"][0]["ficha"]["tipo_documento"], "LE")
+        aplicada = self.aplicar(r.data)
+        self.assertEqual(aplicada.data["resumen"]["aplicada"], 1, aplicada.data)
+        afiliado = Afiliado.objects.get(numero_interno="000001")
+        self.assertEqual(afiliado.tipo_documento, "LE")
+        cambios = HistorialAfiliacion.objects.filter(afiliado=afiliado, origen="importacion").last().cambios
+        self.assertEqual(cambios["tipo_documento"]["nuevo"], "LE")
+        self.assertEqual(Importacion.objects.get(pk=r.data["id"]).filas[0]["original"]["TIPODOC"], "2")
+
+    def test_tipodoc_desconocido_advierte_y_conserva_el_valor(self):
+        existente = Afiliado.objects.create(
+            financiador=self.org, numero="FIC185-0001-AAA", numero_interno="000001",
+            documento="99018501", nombre="PERSONA FICTICIA OSTEL 0001", desde=timezone.localdate(),
+            tipo_documento="PAS")
+        r = self.preview([_persona(1, NUMERO="000001", TIPODOC="TIPO-FICTICIO")])
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertIn("TIPODOC sin equivalencia; no se actualiza el tipo de documento.",
+                      r.data["filas"][0]["advertencias"])
+        self.assertNotIn("tipo_documento", r.data["filas"][0]["ficha"])
+        self.assertEqual(self.aplicar(r.data).data["resumen"]["aplicada"], 1)
+        existente.refresh_from_db()
+        self.assertEqual(existente.tipo_documento, "PAS")
 
     def test_cuiltit_y_datos_crudos_se_conservan_sin_crear_familia(self):
         """Entrega del 26/10/2026: CUILTIT es evidencia; las familias se arman en #181."""

@@ -6,6 +6,7 @@ import { Icon } from "../../components/icons";
 import { estadoCaso, estadoVersion } from "../../lib/dominio";
 import { TIPOS_NODO, catDe } from "@/lib/nodos";
 import { useToast } from "@/components/ui/toast";
+import { configAlCambiarMetodo, mostrarGuardarRespuesta, mostrarObligatorio } from "./FlujoEditorIntegracion.js";
 
 const NODO_W = 200;
 // Alto del nodo. Es FIJO, no un mínimo: las conexiones salen y entran a media
@@ -3210,37 +3211,51 @@ function PanelNodo({ nodo, version, soloLectura, enVentana, flujoInstId, flujoAr
             ) : (
               <>
                 <Field label="Método">
-                  <Select value={(nodo.config || {}).metodo || "GET"} onChange={(e) => setConfig({ metodo: e.target.value })}>
+                  <Select value={(nodo.config || {}).metodo || "GET"} onChange={(e) => {
+                    // POST no espera ni guarda la respuesta: se limpian las opciones que no aplican.
+                    setConfig(configAlCambiarMetodo(e.target.value));
+                  }}>
                     <option value="GET">GET (consultar)</option>
                     <option value="POST">POST (enviar)</option>
                   </Select>
                 </Field>
-                <Field label="Guardar la respuesta en" hint="El dato queda cargado en el caso y se puede usar en una Decisión.">
-                  <Select value={(nodo.config || {}).guardar_en || ""} onChange={(e) => setConfig({ guardar_en: e.target.value ? Number(e.target.value) : null })}>
-                    <option value="">— No guardar nada —</option>
-                    {campos.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-                  </Select>
-                </Field>
-                {(nodo.config || {}).guardar_en && (
-                  <Field label="Qué parte de la respuesta" hint="Ruta dentro del JSON, por ejemplo: afiliado.plan">
-                    <CampoDiferido
-                      valor={(nodo.config || {}).ruta || ""}
-                      onGuardar={(v) => setConfig({ ruta: v })}
-                      placeholder="afiliado.plan"
-                    />
+                {!mostrarGuardarRespuesta(nodo.config) ? (
+                  <div style={{ fontSize: "var(--text-xs)", color: "var(--color-texto-debil)", lineHeight: 1.5 }}>
+                    El envío sale después de guardar el paso, con una clave que evita duplicados.
+                    El caso no espera la respuesta.
+                  </div>
+                ) : (
+                  <>
+                  <Field label="Guardar la respuesta en" hint="El dato queda cargado en el caso y se puede usar en una Decisión.">
+                    <Select value={(nodo.config || {}).guardar_en || ""} onChange={(e) => setConfig({ guardar_en: e.target.value ? Number(e.target.value) : null })}>
+                      <option value="">— No guardar nada —</option>
+                      {campos.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                    </Select>
                   </Field>
+                  {(nodo.config || {}).guardar_en && (
+                    <Field label="Qué parte de la respuesta" hint="Ruta dentro del JSON, por ejemplo: afiliado.plan">
+                      <CampoDiferido
+                        valor={(nodo.config || {}).ruta || ""}
+                        onGuardar={(v) => setConfig({ ruta: v })}
+                        placeholder="afiliado.plan"
+                      />
+                    </Field>
+                  )}
+                  </>
                 )}
               </>
             )}
-            <Checkbox
-              checked={!!(nodo.config || {}).obligatorio}
-              onChange={(e) => setConfig({ obligatorio: e.target.checked })}
-              label={
-                (nodo.config || {}).fhir
-                  ? "Detener el caso si este paso no completa los datos"
-                  : "Detener el caso si el servicio no responde"
-              }
-            />
+            {mostrarObligatorio(nodo.config) && (
+              <Checkbox
+                checked={!!(nodo.config || {}).obligatorio}
+                onChange={(e) => setConfig({ obligatorio: e.target.checked })}
+                label={
+                  (nodo.config || {}).fhir
+                    ? "Detener el caso si este paso no completa los datos"
+                    : "Detener el caso si el servicio no responde"
+                }
+              />
+            )}
             <div style={{ fontSize: "var(--text-xs)", color: "var(--color-texto-debil)", lineHeight: 1.5, marginTop: 4 }}>
               {(nodo.config || {}).fhir ? (
                 <>

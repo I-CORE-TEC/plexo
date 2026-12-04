@@ -9,6 +9,7 @@ from rest_framework import serializers
 
 from apps.finanzas.auditoria import AuditaLecturaFinanciera
 from apps.finanzas.saldos import CAMPOS_SALDO
+from apps.limites_acciones import exigir_cupo
 from .csv import texto_csv_seguro
 from .seguimiento import fila_seguimiento
 
@@ -72,6 +73,7 @@ def celda_seguimiento(campo, valor):
 
 
 def exportar_seguimiento(view, qs, *, institucion, vista, generado_en):
+    exigir_cupo(view.request, "exportacion")
     objetos = list(qs[:LIMITE_EXPORTACION + 1])
     if len(objetos) > LIMITE_EXPORTACION:
         raise serializers.ValidationError(f"La exportación admite hasta {LIMITE_EXPORTACION} registros. Acotá las fechas u otros filtros.")

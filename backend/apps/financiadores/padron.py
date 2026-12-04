@@ -41,6 +41,12 @@ class ConflictoPadron(APIException):
         self.detail["revision"] = revision
 
 
+class RevisionObsoleta(APIException):
+    """La revisión enviada ya no es la vigente: el cliente debe recargar (409)."""
+    status_code = 409
+    default_code = "revision_obsoleta"
+
+
 def comprobar_revision(objeto, revision):
     if objeto.revision != revision:
         raise ConflictoPadron(objeto.revision)

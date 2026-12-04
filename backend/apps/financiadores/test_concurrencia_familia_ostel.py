@@ -29,7 +29,8 @@ class ConcurrenciaFamiliaOstelTests(FamiliaOstelFixture, TransactionTestCase):
             cliente.force_authenticate(self.user)
             if barrera is not None:
                 barrera.wait(timeout=10)
-            return cliente.post(self.url, {**self.fuente, **propuesta}, format="json").status_code
+            cuerpo = {k: v for k, v in propuesta.items() if k not in ("parentesco", "observaciones")}
+            return cliente.post(self.url, {**self.fuente, **cuerpo}, format="json").status_code
         finally:
             connection.close()
 

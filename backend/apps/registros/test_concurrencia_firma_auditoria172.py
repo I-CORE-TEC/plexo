@@ -14,6 +14,7 @@ from rest_framework.test import APIClient, APITestCase
 from apps.accounts.models import LegajoProfesional, Membresia, Usuario
 from apps.instituciones.models import Institucion
 from apps.simulacion.models import CuentaReferencia, SesionSimulacion
+from apps.admin_lecturas_pruebas import MotivoDeclaradoAlEntrar
 
 from . import integridad
 from .models import Ciudadano, EntradaHistoria, HistoriaClinica
@@ -100,6 +101,53 @@ class ConcurrenciaFirmaAuditoria172Tests(TransactionTestCase):
         self.assertEqual(self.entrada.autor_id, self.usuario.pk)
         self.assertEqual(self.entrada.contenido, "Edición del autor")
         self.assertFalse(self.entrada.firmada)
+
+    def test_firma_de_una_entrada_con_edicion_concurrente_de_otro_asiento_de_la_historia(self):
+        # #172, AUD-041: editar otro borrador de la misma historia mientras se
+        # firma este no bloquea, no desfirma ni rompe la cadena de sellos.
+        otra = EntradaHistoria.objects.create(
+            historia=self.historia, autor=self.usuario, titulo="Otro borrador", contenido="Otro inicial",
+        )
+        revision_firma = revision_de_entrada(self.entrada)
+        revision_otra = revision_de_entrada(otra)
+        preparados = Barrier(2)
+
+        def solicitar(entrada, datos):
+            connections.close_all()
+            try:
+                cliente = APIClient()
+                cliente.force_authenticate(Usuario.objects.get(pk=self.usuario.pk))
+                respuesta = cliente.patch(f"/api/entradas-historia/{entrada.pk}/", datos, format="json")
+                return respuesta.status_code, respuesta.data
+            finally:
+                connections.close_all()
+
+        original = EntradaHistoriaViewSet.perform_update
+
+        def sincronizar(view, serializer):
+            # Ambas solicitudes ya validaron su borrador antes de que cualquiera escriba.
+            preparados.wait(timeout=10)
+            return original(view, serializer)
+
+        with patch.object(EntradaHistoriaViewSet, "perform_update", sincronizar):
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix="clinica") as pool:
+                firma = pool.submit(solicitar, self.entrada, {
+                    "firmada": True, "revision_esperada": revision_firma})
+                edicion = pool.submit(solicitar, otra, {
+                    "contenido": "Otro editado", "revision_esperada": revision_otra})
+                resultado_firma = firma.result(timeout=20)
+                resultado_edicion = edicion.result(timeout=20)
+
+        self.assertEqual(resultado_firma[0], 200, resultado_firma)
+        self.assertEqual(resultado_edicion[0], 200, resultado_edicion)
+        self.entrada.refresh_from_db()
+        otra.refresh_from_db()
+        self.assertTrue(self.entrada.firmada)
+        self.assertEqual(self.entrada.sello, resultado_firma[1]["sello"])
+        self.assertEqual(otra.contenido, "Otro editado")
+        self.assertFalse(otra.firmada)
+        self.assertTrue(integridad.verificar(self.entrada)["ok"])
+        self.assertTrue(integridad.verificar_historia(self.historia)["ok"])
 
     def test_historia_borrada_despues_de_leer_borrador_devuelve_404(self):
         root = Usuario.objects.create_superuser("autor-borrado-concurrente@example.test", "x")
@@ -210,7 +258,7 @@ class ConcurrenciaFirmaAuditoria172Tests(TransactionTestCase):
         self.assertTrue(integridad.verificar(self.entrada)["ok"])
 
 
-class AdminFirmaAuditoria172Tests(TestCase):
+class AdminFirmaAuditoria172Tests(MotivoDeclaradoAlEntrar, TestCase):
     def setUp(self):
         self.institucion = Institucion.objects.create(nombre="Admin clínico sintético")
         self.root = Usuario.objects.create_superuser("admin-firma@example.test", "x")

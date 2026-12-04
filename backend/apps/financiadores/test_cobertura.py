@@ -185,6 +185,27 @@ class EvaluacionCoberturaTests(CoberturaSetup, TestCase):
         seleccionar_afiliacion(caso=self.caso, usuario=self.admin, afiliado=self.afiliado, motivo="Regreso a cobertura anterior")
         self.assertEqual(self.evaluar()["disponibles"], 2)
 
+    def test_la_seleccion_entre_dos_afiliaciones_conserva_el_motivo_escrito(self):
+        """#14, criterio 3: la afiliación se elige por caso y el motivo queda tal cual."""
+        from apps.casos.models import EventoCaso
+        otro = Financiador.objects.create(nombre="Mutual", tipo="mutual")
+        plan = Plan.objects.create(financiador=otro, codigo="BASE", nombre="Base")
+        afiliado = registrar_afiliado(financiador=otro, usuario=self.admin, numero="00001",
+                                     documento=self.paciente.documento, nombre="Ana Paz", plan=plan, desde=self.hoy)
+        Convenio.objects.create(financiador=otro, institucion=self.institucion, estado="activo",
+                                propuesto_por="plataforma", creado_por=self.admin)
+        elegida = seleccionar_afiliacion(caso=self.caso, usuario=self.admin, afiliado=afiliado,
+                                         motivo="Presenta la credencial de la mutual")
+        self.assertEqual((elegida.afiliado_id, elegida.estado, elegida.motivo),
+                         (afiliado.pk, "verificada", "Presenta la credencial de la mutual"))
+        corregida = seleccionar_afiliacion(caso=self.caso, usuario=self.admin, afiliado=self.afiliado,
+                                           motivo="La mutual no cubre esta internación")
+        self.assertEqual(corregida.motivo, "La mutual no cubre esta internación")
+        detalles = list(EventoCaso.objects.filter(caso=self.caso, titulo="Afiliación del caso registrada")
+                        .order_by("id").values_list("detalle", flat=True))
+        self.assertIn("Presenta la credencial de la mutual", detalles[-2])
+        self.assertIn("La mutual no cubre esta internación", detalles[-1])
+
     def test_regla_especifica_prevalece_sobre_default_mas_reciente(self):
         self.nueva_regla(plan=None, porcentaje=Decimal("100"), cupo=20)
         self.assertEqual(self.evaluar()["importe_paciente"], "20.00")

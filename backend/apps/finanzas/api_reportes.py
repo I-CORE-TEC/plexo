@@ -15,7 +15,8 @@ from apps.auditoria.latidos import Latido
 from apps.instituciones.models import Area
 from .auditoria import AuditaLecturaFinanciera
 from .calendario import calendario_mensual
-from .reportes import resumir_gastos
+from .api_donaciones import DonacionesReporteMixin, donaciones_del_contexto
+from .reportes import resumir_donaciones, resumir_gastos
 from .comparativas import ContextoComparativa, periodos_comparados, comparar
 from .models import ConcesionFinanciera, ExpectativaGasto, Gasto, IndicacionCargaGasto, TrabajoReparto
 from .permisos import concesiones_financieras_de, gastos_en_alcance_financiero, instituciones_admin_financiero, tiene_concesion_financiera
@@ -45,7 +46,7 @@ class ConsultaReporte(AuditaLecturaFinanciera, viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     queryset = Gasto.objects.none()
     serializer_class = ContextoReporte
-    http_method_names = ["get", "head", "options"]
+    http_method_names = ["get", "head", "options", "post"]
 
     def expectativas(self, usuario, ctx):
         fuentes = gastos_en_alcance_financiero(ExpectativaGasto.objects.all(), usuario).filter(institucion_id=ctx["institucion"])
@@ -90,7 +91,7 @@ class ConsultaReporte(AuditaLecturaFinanciera, viewsets.GenericViewSet):
         return self.auditar_respuesta(Response(datos), grupos=grupos)
 
 
-class ReporteFinanzasViewSet(ConsultaReporte):
+class ReporteFinanzasViewSet(DonacionesReporteMixin, ConsultaReporte):
     @action(detail=False, methods=["get"], serializer_class=ContextoComparativa)
     def comparativa(self, request):
         actual, anterior, serie = periodos_comparados(request.query_params)
@@ -99,6 +100,7 @@ class ReporteFinanzasViewSet(ConsultaReporte):
             ctx, fuentes = self.fuentes(request, periodo=mes)
             fuentes = fuentes.exclude(estado=Gasto.Estado.RECHAZADO)
             datos = resumir_gastos(fuentes)
+            datos["donaciones"] = resumir_donaciones(donaciones_del_contexto(request.user, ctx, mes))
             datos["periodo_economico"] = mes.isoformat()
             datos["mes_abierto"] = mes >= timezone.localdate().replace(day=1)
             controles = list(calendario_mensual(self.expectativas(request.user, ctx), request.user, mes).values("area_id", "sensible", "estado_carga"))
@@ -111,7 +113,7 @@ class ReporteFinanzasViewSet(ConsultaReporte):
             for fila in fuentes.order_by().values("area_id", "sensible").annotate(cantidad=Count("pk")):
                 auditoria[(ctx["institucion"], fila["area_id"], fila["sensible"], mes)] += fila["cantidad"]
         presente, previo = resultados[actual], resultados[anterior]
-        campos = ("aprobados", "pendientes_aprobacion", "distribuido", "sin_distribuir")
+        campos = ("aprobados", "pendientes_aprobacion", "distribuido", "disponibilidad", "sin_distribuir")
         indices = [{(g["area"], g["concepto"]): g for g in d["agrupaciones"]} for d in (presente, previo)]
         grupos = []
         for clave in sorted(indices[0].keys() | indices[1].keys(), key=lambda k: (k[0] or 0, k[1])):
@@ -191,6 +193,7 @@ class ReporteFinanzasViewSet(ConsultaReporte):
         ctx, qs = self.fuentes(request)
         sensible = qs.filter(sensible=True).exists()
         datos = resumir_gastos(qs)
+        datos["donaciones"] = resumir_donaciones(donaciones_del_contexto(request.user, ctx))
         datos["incluye_sensibles"] = sensible
         return self.responder(ctx, datos, sensible, qs)
 

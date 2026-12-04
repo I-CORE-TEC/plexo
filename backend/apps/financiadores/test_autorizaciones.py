@@ -20,6 +20,7 @@ from apps.instituciones.models import Area
 from apps.registros.models import Ciudadano
 from . import autorizaciones as a, models as m
 from .cobertura import liberar, seleccionar_afiliacion
+from .padron import RevisionObsoleta
 from .test_cobertura import CoberturaSetup
 
 
@@ -113,11 +114,27 @@ class AutorizacionApiTests(AutorizacionSetup, APITestCase):
         obj = self.solicitud()
         datos = {"revision": 1, "decision": "rechazar", "motivo": "No corresponde", "clave": str(uuid4())}
         self.assertEqual(self.resolver_http(obj, datos).status_code, 200)
-        self.assertEqual(self.resolver_http(obj).status_code, 400)
+        vieja = self.resolver_http(obj)
+        self.assertEqual(vieja.status_code, 409)
+        self.assertEqual(vieja.data["detail"], "La solicitud cambió. Actualizá la pantalla antes de resolver.")
         self.assertEqual(self.resolver_http(obj, self.aprobacion(revision=2)).status_code, 400)
         obj.refresh_from_db()
         self.assertEqual(obj.estado, "rechazada")
         self.assertEqual(obj.historial.count(), 2)
+
+    def test_reenviar_y_anular_con_revision_vieja_son_409_y_estado_incorrecto_400(self):
+        obj = self.solicitud()
+        a.resolver(solicitud=obj, usuario=self.operador, revision=1, decision="observar", motivo="Precisar orden", clave=uuid4())
+        for operacion, extra in (("reenviar", {"justificacion": "Orden aclarada"}), ("anular", {"motivo": "Orden desistida"})):
+            with self.subTest(operacion=operacion):
+                with self.assertRaises(RevisionObsoleta) as error:
+                    getattr(a, operacion)(solicitud=obj, usuario=self.usuario, revision=1, clave=uuid4(), **extra)
+                self.assertEqual(error.exception.status_code, 409)
+        a.anular(solicitud=obj, usuario=self.usuario, revision=2, motivo="Orden desistida", clave=uuid4())
+        with self.assertRaises(ValidationError):
+            a.reenviar(solicitud=obj, usuario=self.usuario, revision=3, justificacion="Tarde", clave=uuid4())
+        with self.assertRaises(ValidationError):
+            a.anular(solicitud=obj, usuario=self.usuario, revision=3, motivo="Otra vez", clave=uuid4())
 
     def test_nueva_solicitud_enlaza_ultima_terminal_sin_reabrir_ni_duplicar(self):
         primera = self.solicitud()
@@ -424,7 +441,7 @@ class AutorizacionConcurrenciaTests(AutorizacionSetup, TransactionTestCase):
             try:
                 a.resolver(solicitud=obj, usuario=self.operador, **self.aprobacion())
                 return "aprobada"
-            except ValidationError:
+            except (ValidationError, RevisionObsoleta):
                 return "conflicto"
 
         self.assertCountEqual(self.competir([resolver, resolver]), ["aprobada", "conflicto"])
@@ -446,7 +463,7 @@ class AutorizacionConcurrenciaTests(AutorizacionSetup, TransactionTestCase):
         def operar(funcion):
             try:
                 return funcion().estado
-            except ValidationError:
+            except (ValidationError, RevisionObsoleta):
                 return "conflicto"
 
         resultados = self.competir([

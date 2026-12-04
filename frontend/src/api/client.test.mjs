@@ -424,3 +424,28 @@ test("con Web Locks, un refresh revocado sin renovación ajena sigue cerrando la
   assert.equal(a.tokens.refresh, null);
   assert.equal(compartido.getItem("salud.refresh"), null);
 });
+
+test("errorDeRespuesta conserva el detail del 429 de una exportación", async () => {
+  const detail = "Alcanzaste el máximo de solicitudes para esta acción. Volvé a intentar en 30 segundos.";
+  const c = await cliente();
+  const err = await c.errorDeRespuesta(new Response(JSON.stringify({ detail }), { status: 429 }));
+  assert.equal(err.status, 429);
+  assert.equal(err.message, detail);
+  assert.equal(c.mensajeError(err, "No se pudo descargar la planilla."), detail);
+});
+
+test("errorDeRespuesta mantiene el texto genérico en 5xx", async () => {
+  const c = await cliente();
+  const err = await c.errorDeRespuesta(new Response(JSON.stringify({ detail: "traceback interno" }), { status: 500 }));
+  assert.equal(err.status, 500);
+  assert.equal(err.message, "El servicio no está disponible en este momento. Reintentá más tarde.");
+});
+
+test("errorDeRespuesta tolera cuerpos que no son JSON ni existen", async () => {
+  const c = await cliente();
+  const html = await c.errorDeRespuesta(new Response("<html>Too Many</html>", { status: 429 }));
+  assert.equal(html.status, 429);
+  assert.equal(html.message, "No se pudo completar la operación. Reintentá o consultá a soporte.");
+  const vacio = await c.errorDeRespuesta(new Response("", { status: 401 }));
+  assert.equal(vacio.message, "Tu sesión venció o las credenciales no son válidas. Ingresá nuevamente.");
+});

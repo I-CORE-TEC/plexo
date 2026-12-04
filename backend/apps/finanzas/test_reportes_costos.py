@@ -5,7 +5,9 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import Membresia, Usuario
-from apps.instituciones.models import Area, Institucion
+from apps.flujos.models import Flujo, Nodo, VersionFlujo
+from apps.casos.models import Caso
+from apps.instituciones.models import Area, Cama, EstadiaCama, Institucion
 
 from .models import (
     AccesoFinanciero,
@@ -15,9 +17,11 @@ from .models import (
     ConceptoGasto,
     ConcesionFinanciera,
     DefinicionComponente,
+    ExpectativaGasto,
     Gasto,
     HechoAtencionCosteable,
     ImputacionCosto,
+    IndicacionCargaGasto,
     PendienteCosteo,
     Prestacion,
     RepartoGasto,
@@ -53,13 +57,19 @@ class ReporteCostosTests(APITestCase):
         )
         return prestacion, componente, valor
 
-    def hecho(self, area=None, momento=None):
+    def hecho(self, area=None, momento=None, nodo=None, autor=None):
         self.secuencia += 1
         return HechoAtencionCosteable.objects.create(
             institucion=self.institucion, area=area, area_origen_id=area.pk if area else None,
-            evento_origen_id=self.secuencia, caso_origen_id=self.secuencia, nodo_origen_id=self.secuencia,
-            ocurrida_en=momento or self.momento,
+            evento_origen_id=self.secuencia, caso_origen_id=self.secuencia,
+            nodo=nodo, nodo_origen_id=nodo.pk if nodo else self.secuencia,
+            autor=autor, ocurrida_en=momento or self.momento,
         )
+
+    def nodo(self, titulo="Consulta"):
+        flujo = Flujo.objects.create(institucion=self.institucion, area=self.area, titulo=titulo)
+        version = VersionFlujo.objects.create(flujo=flujo, numero=1)
+        return flujo, Nodo.objects.create(version=version, tipo=Nodo.Tipo.ATENCION, titulo=titulo)
 
     def costear(self, hecho, componente, valor, importe="100.00"):
         ComponenteEsperadoHecho.objects.create(hecho=hecho, componente=componente, sensible=componente.sensible)
@@ -199,3 +209,117 @@ class ReporteCostosTests(APITestCase):
         self.assertEqual(self.client.get("/api/reportes-costos/", {
             "institucion": self.institucion.pk, "periodo_economico": str(self.mes.replace(day=2)),
         }).status_code, 400)
+
+    def test_dimension_flujo_agrupa_directo_y_compartido_con_grupo_sin_flujo(self):
+        _, componente, valor = self.prestacion()
+        flujo, nodo = self.nodo("Consulta externa")
+        uno, dos, tres = self.hecho(self.area, nodo=nodo), self.hecho(self.area, nodo=nodo), self.hecho(self.area)
+        for hecho in (uno, dos, tres):
+            self.costear(hecho, componente, valor)
+        self.atribuir(uno, 2500)
+        por_flujo = {f["flujo"]: f for f in self.consultar().data["agrupaciones"]["flujo"]}
+        fila = por_flujo[flujo.pk]
+        self.assertEqual(
+            (fila["nombre"], fila["atenciones"], fila["directo_conocido"], fila["compartido_conocido"]),
+            ("Consulta externa", 2, "200.00", "25.00"),
+        )
+        self.assertEqual(por_flujo[None]["nombre"], "Sin flujo registrado")
+        self.assertEqual((por_flujo[None]["atenciones"], por_flujo[None]["directo_conocido"]), (1, "100.00"))
+
+    def test_dimension_profesional_usa_el_autor_y_no_existe_dimension_de_paciente(self):
+        _, componente, valor = self.prestacion()
+        otro = Usuario.objects.create_user("medico@demo.local", "x", nombre="Ana", apellido="Medina")
+        uno, dos = self.hecho(self.area, autor=otro), self.hecho(self.area)
+        self.costear(uno, componente, valor)
+        self.costear(dos, componente, valor, "40.00")
+        datos = self.consultar().data
+        por_prof = {f["profesional"]: f for f in datos["agrupaciones"]["profesional"]}
+        self.assertEqual((por_prof[otro.pk]["nombre"], por_prof[otro.pk]["directo_conocido"]), ("Ana Medina", "100.00"))
+        self.assertEqual((por_prof[None]["nombre"], por_prof[None]["directo_conocido"]), ("Sin profesional registrado", "40.00"))
+        self.assertEqual(set(datos["agrupaciones"]), {"area", "prestacion", "flujo", "profesional"})
+
+    def test_dimensiones_respetan_el_alcance_de_sensibles(self):
+        _, componente, valor = self.prestacion(sensible=True)
+        _, nodo = self.nodo()
+        self.costear(self.hecho(self.area, nodo=nodo, autor=self.usuario), componente, valor)
+        limitado = Usuario.objects.create_user("limitado2@demo.local", "x")
+        membresia = Membresia.objects.create(usuario=limitado, institucion=self.institucion, rol=Membresia.Rol.ADMINISTRATIVO)
+        ConcesionFinanciera.objects.create(
+            membresia=membresia, accion=ConcesionFinanciera.Accion.VER_COSTOS, todas_las_areas=True, permite_sensibles=False,
+        )
+        self.client.force_authenticate(limitado)
+        datos = self.consultar().data
+        self.assertEqual((datos["agrupaciones"]["flujo"], datos["agrupaciones"]["profesional"]), ([], []))
+
+    def test_pendientes_junto_al_resultado_incluye_gastos_esperados_sin_cargar(self):
+        ExpectativaGasto.objects.create(
+            concepto=ConceptoGasto.objects.create(institucion=self.institucion, codigo="AGUA", nombre="Agua"),
+            institucion=self.institucion, area=self.area, vigente_desde=self.mes,
+        )
+        cargada = ExpectativaGasto.objects.create(
+            concepto=ConceptoGasto.objects.create(institucion=self.institucion, codigo="GAS", nombre="Gas"),
+            institucion=self.institucion, area=self.area, vigente_desde=self.mes,
+        )
+        IndicacionCargaGasto.objects.create(
+            expectativa=cargada, periodo_economico=self.mes, estado=IndicacionCargaGasto.Estado.CARGA_COMPLETA,
+        )
+        pendientes = self.consultar().data["datos_pendientes"]["gastos_esperados_sin_cargar"]
+        self.assertTrue(pendientes["visible"])
+        self.assertEqual(pendientes["cantidad"], 1)
+        self.assertEqual([f["concepto_nombre"] for f in pendientes["detalle"]], ["Agua"])
+        self.assertEqual(pendientes["detalle"][0]["area"], self.area.pk)
+        otra = self.consultar(area=self.otra.pk).data["datos_pendientes"]["gastos_esperados_sin_cargar"]
+        self.assertEqual(otra["cantidad"], 0)
+
+    def test_pendientes_no_se_presentan_como_cero_sin_permiso_de_gastos(self):
+        ExpectativaGasto.objects.create(
+            concepto=ConceptoGasto.objects.create(institucion=self.institucion, codigo="AGUA", nombre="Agua"),
+            institucion=self.institucion, area=self.area, vigente_desde=self.mes,
+        )
+        solo_costos = Usuario.objects.create_user("solo-costos@demo.local", "x")
+        membresia = Membresia.objects.create(usuario=solo_costos, institucion=self.institucion, rol=Membresia.Rol.ADMINISTRATIVO)
+        ConcesionFinanciera.objects.create(
+            membresia=membresia, accion=ConcesionFinanciera.Accion.VER_COSTOS, todas_las_areas=True,
+        )
+        self.client.force_authenticate(solo_costos)
+        r = self.consultar()
+        self.assertEqual(r.status_code, 200, r.data)
+        pendientes = r.data["datos_pendientes"]["gastos_esperados_sin_cargar"]
+        self.assertIsNone(pendientes["cantidad"])
+        self.assertFalse(pendientes["visible"])
+
+
+    def estadia(self, area, caso, desde, hasta):
+        cama, _ = Cama.objects.get_or_create(area=area, nombre="C1")
+        return EstadiaCama.objects.create(cama=cama, caso=caso, desde=desde, hasta=hasta)
+
+    def test_horas_de_internacion_por_area_son_base_temporal_sin_dimension_de_paciente(self):
+        flujo, nodo = self.nodo()
+        caso = Caso.objects.create(institucion=self.institucion, version=nodo.version)
+        inicio = self.momento
+        self.estadia(self.area, caso, inicio, inicio + timezone.timedelta(hours=4))
+        self.estadia(self.otra, caso, inicio + timezone.timedelta(hours=4), inicio + timezone.timedelta(hours=12))
+        datos = self.consultar().data["horas_internacion"]
+        por_area = {f["nombre"]: f["horas"] for f in datos["por_area"]}
+        self.assertEqual(por_area, {"Consultorios": "4.00", "Guardia": "8.00"})
+        self.assertEqual(datos["total_horas"], "12.00")
+        self.assertNotIn("caso", str(datos["por_area"]))
+        self.assertEqual(self.consultar(area=self.otra.pk).data["horas_internacion"]["total_horas"], "8.00")
+
+    def test_horas_de_internacion_respetan_el_alcance_por_area(self):
+        _, nodo = self.nodo()
+        caso = Caso.objects.create(institucion=self.institucion, version=nodo.version)
+        self.estadia(self.area, caso, self.momento, self.momento + timezone.timedelta(hours=3))
+        self.estadia(self.otra, caso, self.momento + timezone.timedelta(hours=3), self.momento + timezone.timedelta(hours=5))
+        limitado = Usuario.objects.create_user("limitado2@demo.local", "x")
+        membresia = Membresia.objects.create(
+            usuario=limitado, institucion=self.institucion, rol=Membresia.Rol.ADMINISTRATIVO,
+        )
+        concesion = ConcesionFinanciera.objects.create(
+            membresia=membresia, accion=ConcesionFinanciera.Accion.VER_COSTOS, todas_las_areas=False,
+        )
+        concesion.areas.add(self.otra)
+        self.client.force_authenticate(limitado)
+        datos = self.consultar().data["horas_internacion"]
+        self.assertEqual([(f["nombre"], f["horas"]) for f in datos["por_area"]], [("Guardia", "2.00")])
+        self.assertEqual(datos["total_horas"], "2.00")

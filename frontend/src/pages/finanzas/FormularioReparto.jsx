@@ -19,8 +19,10 @@ export default function FormularioReparto({ tipo, fila, mes, institucion, permis
   const [concepto, setConcepto] = useState(fila?.concepto ? String(fila.concepto) : "");
   const [desde, setDesde] = useState(fila?.vigente_desde?.slice(0, 7) || mes);
   const [motivo, setMotivo] = useState("");
+  const [baseReparto, setBaseReparto] = useState(fila?.base || "actividad");
   const [confirmacionOperativa, setConfirmacionOperativa] = useState(false);
   const [error, setError] = useState("");
+  const [advertencias, setAdvertencias] = useState([]);
   const [guardando, setGuardando] = useState(false);
   const areasPermitidas = areas.filter((item) => permisos.permite(ACCION, item.id));
   const areaElegida = areas.find((item) => String(item.id) === area);
@@ -40,7 +42,9 @@ export default function FormularioReparto({ tipo, fila, mes, institucion, permis
     staleTime: 0,
     gcTime: 0,
   });
+  const horasSinArea = !esCobertura && baseReparto === "horas_internacion" && area === "null";
   const puedeGuardar = datosCompletos
+    && !horasSinArea
     && permisos.permite(ACCION, Number(area), conceptoElegido?.sensible)
     && verificacion.data?.integridad_tecnica
     && !verificacion.error
@@ -66,14 +70,17 @@ export default function FormularioReparto({ tipo, fila, mes, institucion, permis
             : {}),
         } : {}),
       };
-      await api.post(esCobertura ? "/coberturas-actividad/" : "/reglas-reparto/", {
+      const creado = await api.post(esCobertura ? "/coberturas-actividad/" : "/reglas-reparto/", {
         ...base,
         ...(esCobertura
           ? { confirmacion_operativa: confirmacionOperativa }
-          : { concepto: Number(concepto) }),
+          : { concepto: Number(concepto), base: baseReparto }),
       });
       await qc.invalidateQueries({ queryKey: ["finanzas"] });
       toast.ok(esCobertura ? "Actividad verificada para repartir." : "Regla de reparto registrada.");
+      // La regla ya está guardada: si hay un posible doble conteo, se muestra
+      // antes de cerrar para que quien configura lo revise (no bloquea).
+      if (creado?.advertencias?.length) { setAdvertencias(creado.advertencias); return; }
       onClose();
     } catch (err) {
       setError(typeof err.data === "object"
@@ -92,6 +99,15 @@ export default function FormularioReparto({ tipo, fila, mes, institucion, permis
       ? "Actividad verificada"
       : "Integridad técnica verificada";
 
+  if (advertencias.length) return <Modal title="Regla registrada: revisá un posible doble conteo" onClose={onClose} width={640}
+    footer={<Button onClick={onClose}>Entendido</Button>}>
+    <div role="status" className="space-y-3 text-md">
+      <p>La regla se guardó. Detectamos que el concepto podría representar el mismo recurso que un costo directo ya configurado:</p>
+      <ul className="list-disc space-y-2 pl-5">{advertencias.map((item) => <li key={item.componente}>{item.mensaje}</li>)}</ul>
+      <p className="text-sm text-texto-debil">Es un aviso por coincidencia de código o nombre; no bloquea ni cambia el reparto.</p>
+    </div>
+  </Modal>;
+
   return <Modal title={esCorreccion
     ? `Corregir ${esCobertura ? "cobertura" : "regla"}`
     : esCobertura ? "Habilitar actividad para reparto" : "Agregar regla de reparto"}
@@ -108,6 +124,16 @@ export default function FormularioReparto({ tipo, fila, mes, institucion, permis
         <option value="">Elegí un concepto</option>
         {conceptos.filter((item) => item.activo && permisos.permite(ACCION, Number(area), item.sensible)).map((item) => <option key={item.id} value={item.id}>{item.nombre}{item.sensible ? " · Sensible" : ""}</option>)}
       </Select></Field>}
+      {!esCobertura && <Field label="Repartir según">
+        <Select value={baseReparto} onChange={(e) => setBaseReparto(e.target.value)}>
+          <option value="actividad">Cantidad de atenciones</option>
+          <option value="horas_internacion">Horas de internación</option>
+        </Select>
+        <p className="mt-1 text-sm text-texto-debil">{baseReparto === "horas_internacion"
+          ? "Cada caso recibe una parte proporcional a las horas que estuvo internado en el área durante el mes. Si un caso no tiene una atención a la que atribuirla, su parte queda sin distribuir y se explica el motivo."
+          : "El gasto se divide en partes iguales entre las atenciones completadas del área en el mes."}</p>
+        {horasSinArea && <p role="alert" className="mt-1 text-sm text-danger">El reparto por horas de internación requiere elegir un área.</p>}
+      </Field>}
       <Field label="Desde el mes"><Input type="month" required value={desde} onChange={(e) => setDesde(e.target.value)} /></Field>
 
       {verificacion.isLoading && <p className="text-sm text-texto-debil">Verificando actividad y totales…</p>}

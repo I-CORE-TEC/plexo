@@ -12,6 +12,7 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from rest_framework import serializers
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes
+from apps.limites_acciones import exigir_cupo
 
 from .padron_consulta import COLUMNAS_PADRON, consultar_padron, validar_columnas_padron, valor_columna_padron
 from .services import auditar
@@ -64,6 +65,7 @@ def celda_padron(hoja, valor):
 
 
 def exportar_padron(request, org):
+    exigir_cupo(request, "exportacion")
     if request.query_params.get("formato", "xlsx") != "xlsx":
         raise serializers.ValidationError("El formato admitido es XLSX.")
     columnas = validar_columnas_padron(request.query_params.get("columnas"))

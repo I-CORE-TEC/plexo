@@ -31,7 +31,7 @@ class FhirTestCase(APITestCase):
 
         self.paciente = Ciudadano.objects.create(
             institucion=self.inst, nombre="Juan", apellido="Pérez", documento="30111222",
-            fecha_nacimiento="1980-05-14", obra_social="OSDE", domicilio="Av. Siempreviva 742",
+            fecha_nacimiento="1980-05-14", domicilio="Av. Siempreviva 742",
         )
         self.ajeno = Ciudadano.objects.create(
             institucion=self.otra, nombre="Elena", apellido="Acosta", documento="27418305",
@@ -116,13 +116,13 @@ class PatientTests(FhirTestCase):
         _, d = self.get(f"/fhir/Patient/{self.paciente.id}")
         self.assertNotIn("gender", d)
 
-    def test_la_obra_social_no_se_disfraza_de_dato_codificado(self):
+    def test_el_paciente_no_trae_cobertura_ni_texto_de_obra_social(self):
         """
-        Es texto escrito a mano. Bajo un `system` de cobertura parecería
-        codificado y del otro lado alguien lo procesaría como si lo estuviera.
+        #13 (tramo 4b): el texto libre de obra social se eliminó. La cobertura
+        sólo sale como Coverage desde una afiliación estructurada.
         """
         _, d = self.get(f"/fhir/Patient/{self.paciente.id}")
-        self.assertEqual(d["extension"][0]["valueString"], "OSDE")
+        self.assertNotIn("extension", d)
         self.assertNotIn("Coverage", json.dumps(d))
 
     def test_se_busca_por_documento_con_el_formato_de_fhir(self):

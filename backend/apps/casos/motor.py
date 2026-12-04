@@ -53,11 +53,17 @@ from apps.flujos.models import Conexion, Nodo, VersionFlujo
 from apps.instituciones.models import Area, Cama, EstadiaCama, Grupo
 from apps.registros.models import EntradaHistoria, HistoriaClinica
 
+from .efectos import historia_clinica as _efecto_hc
+from .efectos.historia_clinica import asegurar_historia  # noqa: F401  (fachada pública)
 from .models import Caso, EventoCaso, ItemFila, Notificacion, ValorCampo
 
 
 class ErrorMotor(Exception):
     """Error de negocio del motor (estado inválido, datos faltantes, etc.)."""
+
+
+class CasoYaAsignado(ErrorMotor):
+    """Otra persona ya tomó el caso: cambiarle el dueño es reasignar (supervisión)."""
 
 
 ORIGENES_DERIVADOS = {"derivado", "ambos"}
@@ -691,8 +697,10 @@ def _host_permitido(url: str) -> bool:
     interno que no está expuesto a internet y guardar la respuesta en un campo
     del caso, que después se lee desde la pantalla.
 
-    Es lista blanca y no «bloquear rangos privados» porque el DNS puede cambiar
-    de respuesta entre la validación y la petición. Y la lista vive en settings,
+    Es lista blanca porque «bloquear rangos privados» por sí solo no alcanza: el
+    DNS puede cambiar de respuesta entre la validación y la petición. El
+    transporte (`apps.http_seguro`) suma esa segunda capa resolviendo una vez,
+    validando la IP y conectando a ella (AUD-005). Y la lista vive en settings,
     no en el flujo: habilitar un destino es una decisión de infraestructura, no
     de quien dibuja el diagrama.
     """
@@ -820,7 +828,16 @@ def _llamar_externo(caso: Caso, nodo: Nodo, autor=None):
 
     metodo = (cfg.get("metodo") or "GET").upper()
     cuerpo = cfg.get("cuerpo")
-    datos = json.dumps(cuerpo).encode() if (cuerpo and metodo != "GET") else None
+    if metodo != "GET":
+        # «Enviar y seguir» (#172 AUD-006): un POST nunca hace esperar al caso ni
+        # se emite antes del commit. Sólo se guarda la intención; la respuesta no
+        # se lee, así que `guardar_en` y `obligatorio` no aplican (la publicación
+        # los rechaza; una versión vieja que los traiga los ve ignorados).
+        from .entregas import programar
+
+        programar(caso, nodo, url, metodo, cuerpo)
+        return
+    datos = None
     pedido = Request(url, data=datos, method=metodo)
     pedido.add_header("Content-Type", "application/json")
     pedido.add_header("Accept", "application/json")
@@ -1038,6 +1055,44 @@ def _bloquear_caso(caso: Caso):
     orden tampoco aporta cuando se busca por id.
     """
     Caso.objects.order_by().select_for_update().filter(pk=caso.pk).first()
+
+
+@transaction.atomic
+def tomar_caso(caso: Caso, usuario) -> bool:
+    """Asigna el caso a `usuario` si está libre. Devuelve si hubo toma nueva.
+
+    Bloquea la fila del caso y relee `asignado_a` dentro de la transacción: dos
+    operadores que tocan «Tomar» a la vez quedan en fila y el segundo ve al
+    primero, en vez de pisarlo con un segundo evento «Caso tomado».
+
+    - Libre: lo asigna y registra el evento.
+    - Ya es de `usuario`: no hace nada (repetir la toma es idempotente).
+    - Es de otra persona: `CasoYaAsignado`. Cambiar de dueño es reasignar, y
+      eso es exclusivo del jefe del área (acción `asignar`).
+
+    Quién PUEDE tomar (grupos responsables) lo decide quien llama, con
+    `usuario_puede_tomar`, igual que en el resto de las acciones del paso.
+    """
+    asignado_id = (
+        Caso.objects.order_by().select_for_update()
+        .filter(pk=caso.pk).values_list("asignado_a_id", flat=True).first()
+    )
+    if asignado_id == usuario.id:
+        caso.asignado_a_id = asignado_id
+        return False
+    if asignado_id is not None:
+        from apps.accounts.models import Usuario
+
+        actual = Usuario.objects.filter(pk=asignado_id).first()
+        quien = f" a {actual.nombre_completo}" if actual else ""
+        raise CasoYaAsignado(
+            f"El caso ya está asignado{quien}. Solo el jefe del área puede reasignarlo."
+        )
+    caso.asignado_a = usuario
+    caso.save(update_fields=["asignado_a", "actualizado"])
+    _registrar(caso, "Caso tomado", f"Asignado a {usuario.nombre_completo}",
+               autor=usuario, nodo=caso.nodo_actual)
+    return True
 
 
 def _liberar_camas_del_caso(caso: Caso, motivo: str, autor=None, hasta=None) -> int:
@@ -1329,43 +1384,26 @@ def _correr_automaticos(caso: Caso, autor=None):
     return caso
 
 
-def asegurar_historia(caso: Caso):
-    """Garantiza que el paciente del caso tenga su historia clínica (ingreso = HC)."""
-    if caso.ciudadano_id:
-        HistoriaClinica.objects.get_or_create(ciudadano=caso.ciudadano)
-
-
 def _hc_del_caso(caso: Caso) -> HistoriaClinica:
     if not caso.ciudadano_id:
         raise ErrorMotor("El caso no tiene un paciente asociado.")
-    asegurar_historia(caso)
-    return caso.ciudadano.historia_clinica
+    return _efecto_hc.historia_de(caso)
 
 
 def agregar_receta(caso: Caso, detalle: str, autor=None):
     """El médico o enfermería emite una receta que queda en la historia clínica."""
-    from apps.registros.models import Receta
-
     _exigir_clinico(caso, autor)
     hc = _hc_del_caso(caso)
-    r = Receta.objects.create(historia=hc, detalle=detalle, autor=autor if (autor and autor.is_authenticated) else None)
+    r = _efecto_hc.emitir_receta(hc, detalle, autor=autor)
     _registrar(caso, "Receta emitida", detalle=detalle[:120], autor=autor, nodo=caso.nodo_actual)
     return r
 
 
 def agregar_estudio(caso: Caso, tipo: str, autor=None):
     """El médico o enfermería solicita un estudio (queda pendiente en la HC)."""
-    from apps.registros.models import Estudio
-    from apps.simulacion.contexto import autor_real
-
     _exigir_clinico(caso, autor)
     hc = _hc_del_caso(caso)
-    # `Estudio.autor` es texto: `pre_save` no lo corrige si se simula un perfil.
-    firmante = autor_real(autor)
-    e = Estudio.objects.create(
-        historia=hc, tipo=tipo, fecha=timezone.now().date(),
-        autor=(firmante.nombre_completo if (firmante and firmante.is_authenticated) else ""),
-    )
+    e = _efecto_hc.solicitar_estudio(hc, tipo, autor=autor)
     _registrar(caso, "Estudio solicitado", detalle=tipo, autor=autor, nodo=caso.nodo_actual)
     return e
 
@@ -1524,7 +1562,11 @@ def llamar(caso: Caso, box_id=None, autor=None) -> Caso:
             f"primero hay que devolverlo a la cola."
         )
 
-    box = Box.objects.filter(pk=box_id).first() if box_id else None
+    # El box se bloquea antes de mirar si está ocupado (#6): sin candado, dos
+    # llamados simultáneos de pacientes distintos al mismo box leían «libre» los
+    # dos y quedaban dos pacientes adentro. Orden: primero la fila del caso
+    # (arriba), después el box; ningún otro camino toma el box y luego la fila.
+    box = Box.objects.select_for_update().filter(pk=box_id).first() if box_id else None
     box_nombre = box.nombre if box else ""
 
     # Un consultorio tiene UN paciente adentro.
@@ -1621,15 +1663,55 @@ def cola_ordenada(qs):
     ).order_by("_rango", "orden", "ingreso", "id")
 
 
+def _area_de_la_cola(nodo):
+    """El área cuya fila ordena a este nodo, o None si el flujo no tiene área."""
+    return nodo.version.flujo.area_id
+
+
+def _bloquear_cola(nodo):
+    """Serializa a quien toca el orden de la fila de este nodo.
+
+    El orden manual es UNO SOLO por área (cruza los nodos), así que el candado
+    es la fila del ÁREA: dos «Adelantar» o un «Adelantar» y una llegada en la
+    misma guardia se esperan en vez de pisarse. Si el flujo no tiene área, la
+    fila es la del nodo y el candado es el propio nodo.
+
+    Orden de candados (siempre el mismo, para no abrir un deadlock): el caso
+    (si se va a tocar), después este, después las filas de ítems. Debe llamarse
+    dentro de una transacción.
+    """
+    area_id = _area_de_la_cola(nodo)
+    if area_id is not None:
+        list(Area.objects.select_for_update().filter(pk=area_id).values_list("pk", flat=True))
+    else:
+        list(Nodo.objects.select_for_update().filter(pk=nodo.pk).values_list("pk", flat=True))
+
+
+def _items_de_la_cola(nodo):
+    """Los ítems vivos de la fila a la que pertenece este nodo (el área, o el
+    nodo si el flujo no tiene área)."""
+    area_id = _area_de_la_cola(nodo)
+    if area_id is not None:
+        return ItemFila.objects.filter(nodo__version__flujo__area=area_id)
+    return ItemFila.objects.filter(nodo=nodo)
+
+
+@transaction.atomic
 def _proximo_orden(nodo) -> int:
-    """Último lugar de la cola del nodo.
+    """Último lugar de la fila del ÁREA del nodo.
 
     Se usaba `count()` de los que esperan, pero eso no es una secuencia: si
     alguien sale de la cola el contador BAJA y el siguiente que llega repite un
     número ya usado. Con el orden solo como desempate no se notaba; desde que se
     puede reordenar a mano, dos personas en la misma posición sí se notan.
+
+    El orden manual cruza los nodos del área (#272): el que llega a otro nodo
+    tiene que quedar detrás de los que ya esperaban en cualquiera de ellos. El
+    candado del área hace que dos llegadas, o una llegada y un «Adelantar»,
+    no lean el mismo máximo.
     """
-    ultimo = ItemFila.objects.filter(nodo=nodo, atendido=False).aggregate(m=Max("orden"))["m"]
+    _bloquear_cola(nodo)
+    ultimo = _items_de_la_cola(nodo).filter(atendido=False).aggregate(m=Max("orden"))["m"]
     return 0 if ultimo is None else ultimo + 1
 
 
@@ -1742,17 +1824,30 @@ def mover_en_fila(item: ItemFila, posicion: int, autor=None) -> ItemFila:
     # Solo los que ESPERAN: quien ya está en un box sigue con `atendido=False`
     # pero no está en la cola, y meterlo acá correría las posiciones respecto de
     # las que muestra la pantalla.
+    # Candados en el orden de `avanzar`: caso → área → ítems. Tomar el área
+    # antes que el caso abría un deadlock con un avance del mismo paciente
+    # (avanzar tiene el caso y pide el área al encolar en el nodo siguiente).
+    _bloquear_caso(item.caso)
+    _bloquear_cola(item.nodo)
     cola = list(
         cola_ordenada(
-            ItemFila.objects.select_for_update()
-            .filter(nodo=item.nodo_id, atendido=False, box__isnull=True)
+            _items_de_la_cola(item.nodo)
+            .select_for_update(of=("self",))
+            .filter(atendido=False, box__isnull=True)
+            .order_by()
         )
     )
     ids = [i.id for i in cola]
     if item.id not in ids:
         raise ErrorMotor("El ítem no está en la cola.")
+    actual = ids.index(item.id)
     destino = max(0, min(int(posicion), len(cola) - 1))
-    cola.insert(destino, cola.pop(ids.index(item.id)))
+    if destino == actual:
+        # Nada que mover: ni se renumera ni queda un evento que mienta.
+        resultado = ItemFila.objects.get(pk=item.pk)
+        resultado.movido = False
+        return resultado
+    cola.insert(destino, cola.pop(actual))
     for n, it in enumerate(cola):
         if it.orden != n:
             it.orden = n
@@ -1762,7 +1857,9 @@ def mover_en_fila(item: ItemFila, posicion: int, autor=None) -> ItemFila:
         detalle=f"pasa al puesto {destino + 1} de {len(cola)}",
         autor=autor, nodo=item.nodo,
     )
-    return ItemFila.objects.get(pk=item.pk)
+    resultado = ItemFila.objects.get(pk=item.pk)
+    resultado.movido = True
+    return resultado
 
 
 @transaction.atomic
@@ -2633,7 +2730,16 @@ def validar_version(version) -> list[dict]:
         #    habilitó. Avisarlo al publicar es mucho mejor que descubrirlo con un
         #    paciente esperando: el flujo se dibuja hoy y se ejecuta mañana.
         if n.tipo == Nodo.Tipo.INTEGRACION:
-            url = ((n.config or {}).get("url") or "").strip()
+            cfg_i = n.config or {}
+            if (str(cfg_i.get("metodo") or "GET").upper() != "GET" and cfg_i.get("fhir") != "Patient"
+                    and (cfg_i.get("guardar_en") or cfg_i.get("obligatorio"))):
+                problemas.append({"sev": "error", "nodo_id": n.pk,
+                                  "titulo": "Envío con respuesta o detención",
+                                  "detalle": f"«{n.titulo}» es un POST: se envía después de guardar el paso y "
+                                             "el caso no espera la respuesta, así que no puede guardarla "
+                                             "(guardar_en) ni detener el caso (obligatorio). Usá un GET si "
+                                             "necesitás el dato."})
+            url = (cfg_i.get("url") or "").strip()
             if not url:
                 problemas.append({"sev": "error", "nodo_id": n.pk,
                                   "titulo": f"«{n.titulo}» no tiene URL",

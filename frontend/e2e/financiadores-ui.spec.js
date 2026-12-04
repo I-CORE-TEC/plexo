@@ -1608,6 +1608,21 @@ test("historial vacío permanece entre formatos sin paginación", async ({ page 
   }
 });
 
+test("historial distingue la mañana de la tarde en formato de 24 horas (#231)", async ({ page }) => {
+  await escenario(page);
+  const lote = { tipo: "padron", estado: "aplicada", resumen: {}, filas: [] };
+  await page.route("**/api/financiadores/21/importaciones/**", (route) => route.fulfill({ json: lista([
+    { ...lote, id: 16, creado: "2026-11-25T18:02:32Z" },
+    { ...lote, id: 15, creado: "2026-11-25T06:02:32Z" },
+  ]) }));
+  await page.goto("/financiadores/padron?financiador=21");
+  await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
+  await page.getByRole("button", { name: "Importaciones registradas", exact: true }).press("Enter");
+  const historial = page.getByRole("region", { name: "Importaciones registradas" });
+  await expect(historial.getByRole("button", { name: /Importación 16/ })).toContainText("15:02:32");
+  await expect(historial.getByRole("button", { name: /Importación 15/ })).toContainText("03:02:32");
+});
+
 test("historial permite retomar lote desde OSTEL sin cambiar preferencia guardada", async ({ page }) => {
   await escenario(page);
   const lote = { id: 99, tipo: "padron", estado: "preview", resumen: { total: 1, valida: 1, aplicada: 0, rechazada: 0 }, filas: [] };
@@ -1708,6 +1723,42 @@ test("OSTEL aplica válidas y subsana pendientes sin habilitar cobertura", async
   await expect(page.getByRole("button", { name: "Aplicar altas (0)", exact: true })).toBeDisabled();
   expect(aplicados).toHaveLength(2);
   expect(confirmaciones).toBe(0);
+});
+
+
+test("OSTEL: una fila desactualizada responde 409 y ofrece recargar el lote", async ({ page }) => {
+  await escenario(page);
+  const conflicto = { fila: 1, fila_excel: 2, hoja: "afimotook", revision: 1, estado: "revision", grupo: "conflicto", diferencias: [], errores: ["Documento y CUIL no concuerdan"], bloqueo_fuente: "", datos: { numero_interno: "1", numero: "FAMILIA", documento: "99018501", cuil: "123", nombre: "PERSONA FICTICIA 1" }, original: { CUIL: "123" }, correcciones: [] };
+  let lote = { id: 190, tipo: "padron", version: 3, estado: "preview", filas: [conflicto], resumen: resumenMensual([conflicto]) };
+  let envios = 0;
+  await page.route("**/api/financiadores/21/importaciones/**", (route) => route.fulfill({ json: lista([lote]) }));
+  await page.route("**/api/financiadores/21/previsualizar-ostel/**", (route) => route.fulfill({ json: lote }));
+  await page.route("**/api/financiadores/21/subsanar-ostel/**", (route) => {
+    envios += 1;
+    // Otra persona ya aplicó la fila: el lote vigente la trae aplicada.
+    const aplicada = { ...conflicto, estado: "aplicada", revision: 2, errores: [] };
+    lote = { ...lote, filas: [aplicada], resumen: resumenMensual([aplicada]) };
+    return route.fulfill({ status: 409, json: { detail: "La fila cambió o ya fue aplicada. Recargá el lote." } });
+  });
+  await page.goto("/financiadores/padron?financiador=21");
+  await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
+  await page.getByLabel("Formato del archivo", { exact: true }).selectOption("ostel");
+  await page.getByLabel("Archivo Excel (.xlsx)", { exact: true }).setInputFiles({ name: "base-ficticia.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("ficticio") });
+  await page.getByRole("button", { name: "Revisar archivo", exact: true }).click();
+  await page.getByRole("tab", { name: /^Conflictos/ }).click();
+  await page.getByRole("button", { name: "Revisar fila", exact: true }).click();
+  await page.getByLabel("Motivo de la revisión", { exact: true }).fill("Verificado contra fuente ficticia");
+  await page.getByRole("button", { name: "Guardar y revalidar", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "La fila cambió o ya fue aplicada. Recargá el lote." })).toBeVisible();
+  // El botón es accesible por teclado: se activa con Enter.
+  const recargar = page.getByRole("button", { name: "Recargar lote", exact: true });
+  await recargar.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "Subsanar fila", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Recargar lote", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Ver detalle", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Revisar fila", exact: true })).toHaveCount(0);
+  expect(envios).toBe(1);
 });
 
 

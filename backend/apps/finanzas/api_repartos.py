@@ -1,4 +1,6 @@
 """API mínima de configuración y explicación del reparto por actividad."""
+import unicodedata
+
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.db.models import Count, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
@@ -18,12 +20,14 @@ from .models import (
     CoberturaActividadCosteable,
     ConceptoGasto,
     ConcesionFinanciera,
+    DefinicionComponente,
     Gasto,
     HechoAtencionCosteable,
     ReglaRepartoActividad,
     RepartoGasto,
 )
 from .permisos import concesiones_financieras_de, hechos_en_alcance_financiero, tiene_concesion_financiera, tiene_accion_financiera, alcance_financiero_q
+from .internacion import a_horas
 from .filtros import filtrar_rangos, filtrar_tabla
 from .services import registrar_cobertura_actividad, registrar_regla_reparto, resumen_actividad_reparto
 
@@ -121,12 +125,13 @@ class CoberturaActividadSerializer(serializers.ModelSerializer):
 class ReglaRepartoSerializer(serializers.ModelSerializer):
     concepto_nombre = serializers.CharField(source="concepto.nombre", read_only=True)
     area_nombre = serializers.CharField(source="area.nombre", read_only=True)
+    base_nombre = serializers.CharField(source="get_base_display", read_only=True)
 
     class Meta:
         model = ReglaRepartoActividad
         fields = [
             "id", "concepto", "concepto_nombre", "institucion", "area", "area_nombre",
-            "vigente_desde", "vigente_hasta",
+            "base", "base_nombre", "vigente_desde", "vigente_hasta",
             "sensible", "reemplaza", "motivo_correccion", "registrado_por", "registrado",
         ]
         read_only_fields = ["id", "sensible", "registrado_por", "registrado"]
@@ -154,6 +159,18 @@ class RepartoGastoSerializer(serializers.ModelSerializer):
     vigente = serializers.SerializerMethodField()
     actualizando = serializers.SerializerMethodField()
     saldo_no_atribuido_centavos = serializers.IntegerField(source="saldo_sin_distribuir", read_only=True)
+    base = serializers.SerializerMethodField()
+    horas_base = serializers.SerializerMethodField()
+    motivo_no_atribuido_nombre = serializers.CharField(source="get_motivo_no_atribuido_display", read_only=True)
+
+    @staticmethod
+    def get_base(obj) -> str:
+        return obj.regla.base if obj.regla_id else ReglaRepartoActividad.Base.ACTIVIDAD
+
+    @staticmethod
+    def get_horas_base(obj) -> str | None:
+        """Horas de internación del área usadas como base; None si la regla no las usa."""
+        return None if obj.minutos_base_total is None else str(a_horas(obj.minutos_base_total))
 
     class Meta:
         model = RepartoGasto
@@ -162,7 +179,8 @@ class RepartoGastoSerializer(serializers.ModelSerializer):
             "periodo_economico",
             "sensible", "regla", "cobertura", "version", "estado", "motivo",
             "importe_fuente_centavos", "importe_ajustes_centavos", "saldo_centavos",
-            "saldo_no_atribuido_centavos", "atribuciones", "reemplaza", "vigente", "calculado", "actualizando",
+            "saldo_no_atribuido_centavos", "base", "horas_base", "motivo_no_atribuido",
+            "motivo_no_atribuido_nombre", "atribuciones", "reemplaza", "vigente", "calculado", "actualizando",
         ]
         read_only_fields = fields
 
@@ -241,6 +259,41 @@ class CoberturaActividadViewSet(AuditaLecturaFinanciera, BaseModelViewSet):
         return self.auditar_respuesta(Response(resumen))
 
 
+def _normalizar(texto):
+    """Minúsculas, sin tildes y con espacios colapsados, para comparar nombres y códigos."""
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFKD", texto or "") if not unicodedata.combining(c))
+    return " ".join(sin_tildes.casefold().split())
+
+
+def advertencias_doble_conteo(concepto):
+    """Componentes directos activos que parecen ser el mismo recurso que el concepto.
+
+    Heurística deliberadamente simple, sólo con campos existentes: el código o el
+    nombre del concepto de gasto es igual (normalizado) al código o al nombre de un
+    componente directo activo, de una prestación activa de la misma institución.
+    No detecta sinónimos ("Luz" vs "Energía eléctrica") ni recursos con nombres
+    distintos, y puede marcar homónimos que no se solapan. Es sólo un aviso: no
+    bloquea ni cambia el reparto; la decisión sigue siendo de quien configura.
+    """
+    claves = {_normalizar(concepto.codigo), _normalizar(concepto.nombre)} - {""}
+    componentes = DefinicionComponente.objects.filter(
+        activo=True, prestacion__activo=True, prestacion__institucion_id=concepto.institucion_id,
+    ).select_related("prestacion").order_by("prestacion_id", "orden", "id")
+    return [
+        {
+            "tipo": "posible_doble_conteo",
+            "componente": componente.pk,
+            "mensaje": (
+                f"El concepto «{concepto.nombre}» podría ser el mismo recurso que el componente directo "
+                f"«{componente.nombre}» de la prestación «{componente.prestacion.nombre}». "
+                "Si ambos se cargan, el costo se contaría dos veces. Revisá la configuración; la regla se registró igual."
+            ),
+        }
+        for componente in componentes
+        if claves & {_normalizar(componente.codigo), _normalizar(componente.nombre)}
+    ]
+
+
 class ReglaRepartoViewSet(AuditaLecturaFinanciera, BaseModelViewSet):
     queryset = ReglaRepartoActividad.objects.select_related(
         "concepto", "institucion", "area", "reemplaza",
@@ -263,6 +316,13 @@ class ReglaRepartoViewSet(AuditaLecturaFinanciera, BaseModelViewSet):
             self.request.query_params.get("vigente"),
             relacion_sucesora="reemplazada_por",
         )
+
+    def create(self, request, *args, **kwargs):
+        respuesta = super().create(request, *args, **kwargs)
+        if respuesta.status_code == 201:
+            concepto = ConceptoGasto.objects.get(pk=respuesta.data["concepto"])
+            respuesta.data["advertencias"] = advertencias_doble_conteo(concepto)
+        return respuesta
 
 
 class OrdenRepartos(OrdenEstable):
@@ -382,6 +442,11 @@ class AtribucionRepartoSerializer(serializers.ModelSerializer):
     area_nombre = serializers.CharField(source="hecho.area.nombre", read_only=True, default=None)
     caso_navegable = serializers.SerializerMethodField()
     caso_descripcion = serializers.SerializerMethodField()
+    horas_base = serializers.SerializerMethodField()
+
+    @staticmethod
+    def get_horas_base(obj) -> str | None:
+        return None if obj.minutos_base is None else str(a_horas(obj.minutos_base))
 
     def get_caso_navegable(self, obj):
         # El permiso financiero nunca concede navegación clínica. No usar el
@@ -408,5 +473,5 @@ class AtribucionRepartoSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AtribucionReparto
-        fields = ["id", "atencion", "referencia_atencion", "ocurrida_en", "area", "area_nombre", "importe_centavos", "caso_navegable", "caso_descripcion"]
+        fields = ["id", "atencion", "referencia_atencion", "ocurrida_en", "area", "area_nombre", "importe_centavos", "horas_base", "caso_navegable", "caso_descripcion"]
         read_only_fields = fields

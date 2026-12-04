@@ -15,6 +15,7 @@ Dar senales simples y verificables sobre el estado tecnico del sistema para desp
 
 - Endpoint publico de salud de aplicacion y base de datos.
 - Endpoint autenticado de estado interno/procesos periodicos.
+- Monitor `vigilar_estado` (servicio `monitor`): evalua la condicion de `/api/estado/` y el health del backend, y avisa por log, correo o webhook al fallar, mientras siga y al recuperarse. Detalle y variables en `docs/DESPLIEGUE.md`.
 - Pruebas de respaldo para configuracion segura de produccion.
 - Referencias de uso en setup de pruebas end-to-end.
 
@@ -23,6 +24,7 @@ Dar senales simples y verificables sobre el estado tecnico del sistema para desp
 - `/api/health/` debe contestar si la aplicacion puede atender y si llega a la base.
 - Un fallo de base debe responder con estado de error para que el monitor lo detecte.
 - `/api/estado/` no debe quedar abierto como `health`, porque expone informacion interna.
+- El monitor no se vigila a si mismo: su caida se detecta con un chequeo externo sobre `/api/health/`. Quien recibe las alertas es una decision pendiente del dueño; por defecto solo hay log.
 - El monitoreo no reemplaza auditoria funcional ni trazabilidad clinica.
 
 ## Rutas

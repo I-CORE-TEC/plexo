@@ -7,11 +7,18 @@ historial dejaría de explicar el stock y la farmacia perdería la única cosa q
 le pide a un sistema — que el número coincida con el estante y se pueda mostrar
 por qué—.
 """
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
 from django.db import transaction
 from django.db.models import F, Sum
 from django.utils import timezone
 
-from .models import Deposito, Existencia, LineaPedido, Lote, Movimiento, Pedido
+from .models import CostoPromedioInsumo, Deposito, Existencia, LineaPedido, Lote, Movimiento, Pedido
+
+# Los precios se guardan con 4 decimales (Decimal(14, 4)). Un precio con más
+# decimales se rechaza en vez de redondearlo en silencio; el promedio, que sí es
+# un cociente, se redondea una vez, con ROUND_HALF_UP.
+DECIMALES_COSTO = Decimal("0.0001")
 
 
 class ErrorStock(Exception):
@@ -123,9 +130,61 @@ def lotes_para_sacar(deposito, insumo, cantidad):
     return _repartir(usables, cantidad)
 
 
+def validar_costo_unitario(costo, motivo_cero=""):
+    """Devuelve el costo como Decimal exacto, o None si no se informó.
+
+    No negativo y con a lo sumo 4 decimales. $0 sólo con un motivo (insumo
+    donado o provisto por un programa), igual que `ValorComponente`.
+    """
+    if costo is None or (isinstance(costo, str) and not costo.strip()):
+        return None
+    try:
+        valor = Decimal(str(costo).strip())
+    except InvalidOperation:
+        raise ErrorStock("El costo unitario no es un número válido.") from None
+    if not valor.is_finite() or valor < 0:
+        raise ErrorStock("El costo unitario no puede ser negativo.")
+    if valor != valor.quantize(DECIMALES_COSTO, rounding=ROUND_HALF_UP) or valor >= Decimal(10) ** 10:
+        raise ErrorStock("El costo unitario admite hasta 4 decimales y 10 enteros.")
+    if valor == 0 and not (motivo_cero or "").strip():
+        raise ErrorStock(
+            "Un costo de $0 requiere un motivo (por ejemplo, insumo donado o provisto por un programa)."
+        )
+    return valor.quantize(DECIMALES_COSTO)
+
+
+def costo_promedio_vigente(insumo):
+    """Promedio ponderado actual, o None si todavía no hubo un ingreso con precio."""
+    fila = CostoPromedioInsumo.objects.filter(insumo=insumo).first()
+    return fila.costo_unitario if fila else None
+
+
+def _actualizar_promedio(insumo, cantidad, costo):
+    """Promedio ponderado tras entrar `cantidad` a `costo`. Va tras `_bloquear_depositos`.
+
+    El orden de candados es siempre depósito y después promedio, también en
+    `consumir`, para que no haya espera circular. Con el promedio bloqueado, el
+    stock que se lee no puede cambiar por un consumo de otro depósito.
+    """
+    CostoPromedioInsumo.objects.get_or_create(insumo=insumo, defaults={"costo_unitario": costo})
+    fila = CostoPromedioInsumo.objects.select_for_update().get(insumo=insumo)
+    # Stock de antes del ingreso, en todos los depósitos de la institución.
+    en_mano = Existencia.objects.filter(insumo=insumo).aggregate(t=Sum("cantidad"))["t"] or 0
+    if en_mano <= 0:
+        nuevo = costo
+    else:
+        nuevo = ((en_mano * fila.costo_unitario + cantidad * costo) / (en_mano + cantidad)).quantize(
+            DECIMALES_COSTO, rounding=ROUND_HALF_UP,
+        )
+    fila.costo_unitario = nuevo
+    fila.save(update_fields=["costo_unitario", "actualizado"])
+
+
 @transaction.atomic
-def ingresar(deposito, insumo, cantidad, lote=None, autor=None, motivo="") -> Movimiento:
-    """Entra stock: una compra, una donación."""
+def ingresar(deposito, insumo, cantidad, lote=None, autor=None, motivo="",
+             costo_unitario=None, motivo_costo_cero="") -> Movimiento:
+    """Entra stock: una compra, una donación. Con `costo_unitario` actualiza el promedio ponderado."""
+    costo = validar_costo_unitario(costo_unitario, motivo_costo_cero)
     if cantidad <= 0:
         raise ErrorStock("La cantidad tiene que ser mayor que cero.")
     if insumo.requiere_lote and lote is None:
@@ -136,12 +195,16 @@ def ingresar(deposito, insumo, cantidad, lote=None, autor=None, motivo="") -> Mo
         _validar_lote_explicito(insumo, lote, "ingresar")
 
     _bloquear_depositos(deposito)
+    if costo is not None:
+        _actualizar_promedio(insumo, cantidad, costo)
     e = _existencia(deposito, insumo, lote)
     e.cantidad = F("cantidad") + cantidad
     e.save(update_fields=["cantidad", "actualizado"])
     return Movimiento.objects.create(
         tipo=Movimiento.Tipo.INGRESO, insumo=insumo, lote=lote, destino=deposito,
         cantidad=cantidad, autor=autor, motivo=motivo[:200],
+        costo_unitario=costo,
+        motivo_costo_cero=(motivo_costo_cero or "").strip()[:255] if costo == 0 else "",
     )
 
 
@@ -182,6 +245,11 @@ def consumir(deposito, insumo, cantidad, caso=None, autor=None, lote=None, motiv
     else:
         plan = lotes_para_sacar(deposito, insumo, cantidad)
 
+    # Promedio vigente al consumir (#9), leído con candado: un ingreso en curso
+    # termina antes y el consumo se valúa con su resultado.
+    fila_costo = CostoPromedioInsumo.objects.select_for_update().filter(insumo=insumo).first()
+    costo_vigente = fila_costo.costo_unitario if fila_costo else None
+
     movimientos = []
     for l, cant in plan:
         e = _existencia(deposito, insumo, l, crear=False)
@@ -192,11 +260,26 @@ def consumir(deposito, insumo, cantidad, caso=None, autor=None, lote=None, motiv
             raise ErrorStock(f"El stock de {insumo} cambió mientras se registraba. Reintentá.")
         e.cantidad = F("cantidad") - cant
         e.save(update_fields=["cantidad", "actualizado"])
-        movimientos.append(Movimiento.objects.create(
+        mov = Movimiento.objects.create(
             tipo=Movimiento.Tipo.CONSUMO, insumo=insumo, lote=l, origen=deposito,
             cantidad=cant, caso=caso, autor=autor, motivo=motivo[:200],
-        ))
+        )
+        _registrar_hecho_consumo(mov, deposito, insumo, costo_vigente)
+        movimientos.append(mov)
     return movimientos
+
+
+def _registrar_hecho_consumo(mov, deposito, insumo, costo_vigente):
+    """Un hecho costeable por movimiento de consumo, en la misma transacción (#11)."""
+    from apps.finanzas.models import HechoCosteableOperativo
+    from apps.finanzas.operativos import registrar_hecho_operativo
+
+    registrar_hecho_operativo(
+        fuente=HechoCosteableOperativo.Fuente.FARMACIA, origen_id=mov.pk,
+        institucion=insumo.institucion, ocurrida_en=mov.fecha, area=deposito.area, caso=mov.caso,
+        descripcion=str(insumo), referencia_id=insumo.pk, cantidad=mov.cantidad,
+        costo_unitario=costo_vigente,
+    )
 
 
 @transaction.atomic

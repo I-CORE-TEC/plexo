@@ -543,6 +543,8 @@ Este tramo #185 no añade dependencias, persistencia, permisos ni frontend.
 
 ## Uso reproducible
 
+Actualizado 01/12/2026: contadores alineados con el generador vigente (40 columnas con CUILTIT, 32 escenarios, 37 lotes; 02/12/2026: se suma `reingreso_demo`).
+
 Desde `backend`, ejecutar únicamente las pruebas propias:
 
 ```powershell
@@ -553,13 +555,13 @@ API local de fixtures en `apps.financiadores.ostel_synthetic`:
 
 - `COLUMNAS`: encabezado ordenado, idéntico al esquema solicitado.
 - `generar_escenarios()`: tupla de `Escenario(codigo, lotes)`.
-- Cada `Lote(nombre, filas)` contiene tuplas de 39 celdas en ese orden.
+- Cada `Lote(nombre, filas)` contiene tuplas de 40 celdas en ese orden.
 - `generar_xlsx(lote, hoja="Hoja1")`: bytes XLSX; admite también `afimotook`.
   No escribe en disco. Se puede usar `BytesIO` o un directorio temporal.
-- `exportar_temporales()`: escribe 64 XLSX y `manifiesto.json` en una carpeta temporal nueva y
+- `exportar_temporales()`: escribe 74 XLSX y `manifiesto.json` en una carpeta temporal nueva y
   devuelve su ruta. No sobrescribe archivos; no modifica el repositorio.
 
-El manifiesto enumera los 27 escenarios y sus 32 lotes en ambas hojas:
+El manifiesto enumera los 32 escenarios y sus 37 lotes en ambas hojas:
 ruta relativa, orden de lote dentro de cada escenario, hoja, SHA-256 de los
 bytes exportados, cantidad de filas físicas sin encabezado y coordenadas Excel
 de filas con datos. Es un inventario de **entradas esperadas**, no un informe
@@ -593,7 +595,7 @@ No publicar ese servidor ni apuntarlo a una carpeta con datos reales.
 
 Recorrido sugerido:
 
-1. Elegir `Hoja1` y abrir `base/entrada.xlsx`: ver 39 columnas y una persona
+1. Elegir `Hoja1` y abrir `base/entrada.xlsx`: ver 40 columnas y una persona
    marcada como ficticia.
 2. Abrir `numero_compartido/entrada.xlsx`: comparar ambas identidades.
 3. Abrir `filas_vacias/entrada.xlsx`: datos en filas 3 y 5, vacías 2, 4 y 6.
@@ -618,7 +620,7 @@ casos = {caso.codigo: caso for caso in generar_escenarios()}
 lote = casos["numero_compartido"].lotes[0]
 libro = load_workbook(BytesIO(generar_xlsx(lote, hoja="afimotook")))
 try:
-    assert libro.active.max_column == 39
+    assert libro.active.max_column == 40
 finally:
     libro.close()
 ```
@@ -656,7 +658,7 @@ los datos generados; no son resultados ya obtenidos de #180 ni del importador.
 
 | Escenario | Datos y expectativa técnica comprobable hoy | Decisión pendiente de OSTEL |
 |---|---|---|
-| `base` | Una fila, 39 columnas, CUIL de 11 dígitos con checksum correcto y documento coincidente | Obligatoriedad y homologación de todos los códigos |
+| `base` | Una fila, 40 columnas, CUIL de 11 dígitos con checksum correcto y documento coincidente | Obligatoriedad y homologación de todos los códigos |
 | `numero_compartido` | Filas 2–3: mismo NROAFI; APENOM, documento y CUIL distintos | Clave de identidad, alcance del número y tratamiento de coincidencias |
 | `referencia_presente` | Fila 3 referencia textualmente NROAFI de fila 2, terminado en AAA | Significado de NROREF y vínculo familiar |
 | `referencia_ausente` | Fila 2 tiene referencia no presente en el archivo | Búsqueda en padrón previo, revisión o rechazo; no inferir inexistencia global |
@@ -696,7 +698,7 @@ La revisión estática de calidad y especificación no encontró otros bloqueant
 
 | Criterio del tramo autorizado | Evidencia |
 |---|---|
-| 39 columnas en orden y catálogo completo | `test_esquema_exacto_y_cobertura` |
+| 40 columnas en orden y catálogo completo | `test_esquema_exacto_y_cobertura` |
 | Repetibilidad y aislamiento de cambios accidentales | `test_determinismo_e_inmutabilidad` |
 | Identidades marcadas y contactos no operativos | `test_identidades_marcadas_y_sin_contactos_operativos`; procedencia revisable en `_persona` |
 | Número compartido y referencias excepcionales | `test_numero_compartido_con_personas_distintas`, `test_referencias` |
@@ -2212,3 +2214,172 @@ ambas, la pantalla mostró la clasificación respectiva y `Habilitada` por
 separado, sin escritura de cobertura al navegar.
 
 No se afirma aceptación humana, despliegue ni homologación OSTEL.
+
+## Reingreso válido en la demo y revisiones obsoletas — 02/12/2026
+
+Decisiones de producto de #185 (aceptación interna tras QA).
+
+### Reingreso válido en la demo
+
+`seed_ostel_demo` carga un afiliado ficticio más: documento `99019025`, número
+`OSTEL-REING-001`, plan `DEMO-BASE`, vigente desde el 01/01/2026 y finalizado el
+31/10/2026 (cierre del día, hora local). El padrón de la demo pasa de 24 a 25
+afiliados; los 24 anteriores no cambian y el nuevo no participa de casos ni de
+actividad clínica.
+
+El archivo que lo trae de vuelta es el escenario `reingreso_demo` del generador:
+una sola fila con el mismo documento, número, CUIL y nombre, `FECING` 15/11/2026
+(posterior a la baja y no futura), sin `FECBAJ` y con `ESTADO` distinto de `B`.
+Para obtenerlo, desde `backend`:
+
+```powershell
+$carpetaOstel = python -B -m apps.financiadores.ostel_synthetic
+```
+
+y tomar el XLSX de `reingreso_demo` listado en `manifiesto.json`.
+
+Recorrido en la UI, con el usuario `admin` de OSTEL:
+
+1. **Importar Excel**, formato **OSTEL**, subir el archivo y **Revisar archivo**.
+2. La fila aparece en el grupo **Reingreso**: "Reingresa el 15/11/2026 con su
+   plan anterior: Base · Ejemplo".
+3. Escribir el motivo del lote y **Aplicar reingresos (1)**.
+4. En el padrón, el afiliado figura vigente con el mismo plan y vigencia desde el
+   15/11/2026.
+
+La prueba `test_reingreso_valido_de_la_demo_se_previsualiza_y_se_aplica`
+(`apps.demo.test_ostel`) recorre este camino por la API real: siembra,
+previsualiza, aplica el grupo `reingreso` y comprueba que la afiliación vuelve a
+estar vigente. Limitación: el escenario depende de que la fecha de la demo sea
+posterior al 15/11/2026 (`FECING` no puede ser futura). La validación en
+navegador queda registrada por quien cierre el tramo.
+
+### Revisión obsoleta responde 409
+
+Cuando la revisión enviada ya no es la vigente, la API responde `409 Conflict`
+con `{"detail": "<mensaje>"}` en lugar de `400`. Los mensajes no cambiaron:
+
+- Corrección de fila del lote (`subsanar-ostel` y `subsanar-importacion`): "La
+  fila cambió o ya fue aplicada. Recargá el lote."
+- Autorizaciones (`resolver`, `reenviar`, `anular`): "La solicitud cambió.
+  Actualizá la pantalla antes de resolver." en `resolver`; los otros dos conservan
+  su texto actual.
+
+Un estado incorrecto con revisión vigente (por ejemplo, anular una solicitud ya
+resuelta) sigue siendo `400`. En la pantalla de corrección de filas, el error
+muestra el botón **Recargar lote**, que vuelve a leer el lote y cierra la
+edición; la pantalla de autorizaciones ya trataba el `409` como conflicto y
+ofrece actualizar la solicitud.
+
+## Tramo 2 — homologación interna de identidad y familias (#223/#142) — 02/12/2026
+
+Estado: implementado y verificado localmente; sin respuesta de OSTEL. Regla del
+tramo: "OSTEL no esta dando mucha respuesta, asi que tenemos que empezar a
+pensar nosotros como si fuesemos ostel y resolver para no quedarnos trabados".
+Cada punto siguiente es una **Decisión interna en nombre de OSTEL**: es nuestra
+interpretación, queda versionada y se puede revisar sin migrar datos (el
+original de cada fila sigue guardado en el lote).
+
+### Decisiones internas
+
+| # | Decisión interna en nombre de OSTEL | Por qué | Cómo revisarla |
+|---|---|---|---|
+| DI-1 | El número visible es NROAFI, guardado en `Afiliado.numero` y compartido por el grupo familiar. El identificador individual estable es NUMERO, en `Afiliado.numero_interno`. Sin sufijos sintéticos y sin renumerar afiliados existentes. | Es lo que el importador ya guarda y la búsqueda ya cubre ambos. | Cambiar el mapeo en `ostel_importacion.py`; requiere migración de datos, por eso hoy no se hace. |
+| DI-2 | TIPODOC: `1`=DNI, `2`=LE, `3`=LC, `4`=CI, `5`=PAS, más los valores literales del modelo. Todo lo demás conserva el dato anterior y avisa. | Es el catálogo clásico de documentos argentinos y coincide con las opciones del modelo. | Editar `TIPOS_DOCUMENTO` en `equivalencias_ostel.py` y subir `VERSION_EQUIVALENCIAS`. |
+| DI-3 | CODPAR se traduce a la clase genérica `parentesco` según el diccionario de OSTEL del 20/10 y el catálogo 00-05 de #142. Hijo/hija sólo se resuelve con SEXO. Código o sexo desconocido: queda sin clasificar. | La clase genérica no revela discapacidad; CODPAR sigue sólo en el bloque protegido de salud. | Editar las tablas de `equivalencias_ostel.py` y subir la versión. |
+| DI-4 | CUILTIT identifica al titular y NROREF lo corrobora. Si discrepan o NROREF es ambiguo, revisión humana. NROREF vacío o ausente del lote: gobierna CUILTIT con una nota visible. | Es la regla más conservadora: no elige, corrige ni fusiona nada sin evidencia. | `familia_ostel._resolver`; las pruebas de `test_familia_ostel.py` fijan cada caso. |
+| DI-5 | Un legajo está completo cuando una persona del financiador marca `estado_tramite=completo` tras verificar los documentos como referencias. El padrón no guarda archivos binarios. La credencial es un registro externo (tipo y fecha); no se emite una propia en esta fase. | Mantiene el padrón administrativo y evita almacenar documentos sensibles. | Si OSTEL exige emisión propia o binarios, se abre una brecha separada con formato, canal y validación. |
+| DI-6 | Geografía: se mantiene la letra ISO de CODPROV y el catálogo Georef; PROVIN/LOCALIDA no son requisito. Planes: se conserva el COD_PLAN original en la evidencia de la fila, sin recodificar. | Ya hay un supuesto documentado y funcionando; recodificar perdería procedencia. | Si OSTEL entrega los DBF, mapear provincia y localidad por clave y subir versión. |
+
+### Equivalencias vigentes (versión `2026-12-02-interna`)
+
+TIPODOC (acepta número de Excel como `1.0`; se ignoran mayúsculas y espacios):
+
+| Origen | Modelo |
+|---|---|
+| `1` | DNI |
+| `2` | LE |
+| `3` | LC |
+| `4` | CI |
+| `5` | PAS |
+| `DNI`, `LE`, `LC`, `CI`, `PAS`, `OTRO` | el mismo valor |
+| cualquier otro | sin equivalencia: advertencia "TIPODOC sin equivalencia; no se actualiza el tipo de documento." y se conserva el tipo anterior |
+
+TIPODOC se aplica como el resto de la ficha (queda en el historial como
+`tipo_documento`) y no se puede corregir desde la revisión de la fila.
+
+CODPAR a `Afiliado.parentesco` (se usan los dos primeros caracteres del código,
+con numeración opcional como `H01` o `XD1`; texto libre como `PAR-FICTICIO` no
+coincide):
+
+| CODPAR | Clase genérica |
+|---|---|
+| `AAA`, `00` | titular (no se clasifica) |
+| `CO`, `XC`, `01` | conyuge |
+| `CC`, `XQ` | conviviente |
+| `H0x`, `H1x` (H01-H15), `HJ`, `ME`, `IN`, `MD`, `XH`, `XJ`, `XI`, `XM`, `XD`, `02`, `03`, `04` | hija si SEXO=F, hijo si SEXO=M; con otro valor queda sin clasificar |
+| `MG`, `PA`, `PP`, `HE`, `TI`, `SO`, `AB`, `NI`, `MF`, `OT`, `XG`, `XE`, `XP`, `XN`, `XO`, `05` | otro |
+| cualquier otro | sin clasificar |
+
+Nunca se deduce el sexo del código. Un parentesco ya cargado no se reemplaza.
+
+### NROREF y CUILTIT al vincular una familia
+
+CUILTIT sigue siendo obligatorio y es quien identifica al titular. NROREF se
+compara, como texto literal y con ceros, contra NUMERO de las filas del mismo lote:
+
+| Caso | Resultado |
+|---|---|
+| NROREF coincide con el titular de CUILTIT | Propuesta sin observaciones |
+| NROREF vacío | Propuesta con la nota "NROREF sin informar: se usa CUILTIT." |
+| NROREF sin NUMERO en el lote | Propuesta con la nota "NROREF no coincide con ningún NUMERO del lote (excepción histórica o titular fuera del lote): se usa CUILTIT." |
+| NROREF coincide con más de una fila | Error 400 "NROREF es ambiguo en el lote; requiere revisión." |
+| NROREF coincide con otra fila distinta de la de CUILTIT (incluido el propio NUMERO del integrante) | Error 400 "NROREF y CUILTIT identifican titulares distintos; requiere revisión. No se elige uno automáticamente." |
+| La fila del titular tiene un NROREF distinto de su NUMERO | Error 400 "La referencia no identifica una raíz familiar de un nivel; requiere revisión." |
+
+La propuesta devuelve además `parentesco` (clase propuesta o el valor ya
+cargado) y `observaciones`; nunca CODPAR, CUIL ni NROREF. Al confirmar, si el
+parentesco está vacío y la clase propuesta no, se guarda junto con el titular y
+el motivo del historial agrega "Parentesco por equivalencia interna CODPAR
+v2026-12-02-interna.". La confirmación sólo acepta `titular`, `revision` y
+`revision_titular`: parentesco y observaciones se recalculan en el servidor.
+El diálogo "Vincular familia OSTEL" muestra el parentesco propuesto (o "queda
+sin clasificar") y las observaciones.
+
+Verificación local: pruebas unitarias de ambas tablas
+(`test_equivalencias_ostel.py`), de la vinculación (`test_familia_ostel.py`,
+clase `FamiliaOstelNrorefTests`) y de importación (`test_ostel_importacion.py`).
+Sin cambios de migraciones, permisos ni dependencias.
+
+### Matriz campo/requisito (#142)
+
+Estado: disponible, parcial o pendiente. Los ejemplos son ficticios.
+
+| Área | Estado | Evidencia | Ejemplo ficticio |
+|---|---|---|---|
+| Identidad: número visible e interno | Disponible | `Afiliado.numero` (NROAFI) y `numero_interno` (NUMERO); búsqueda en `padron_consulta.py` | Visible `FIC-0001`, interno `000002` |
+| Identidad: tipo y documento | Disponible | `tipo_documento` en `padron.CAMPOS_GENERALES`; TIPODOC por `equivalencias_ostel.py` | `2` pasa a LE, documento `99000002` |
+| Identidad: CUIL | Disponible | `padron.validar_cuit`; coherencia con DNI en `validar_generales` | CUIL de 11 dígitos con verificador válido |
+| Identidad: nombres y apellidos | Parcial | OSTEL envía APENOM en una columna: se guarda `nombre`; `nombres` y `apellidos` se completan a mano | APENOM `PEREZ ANA` |
+| Identidad: sexo | Parcial | SEXO F/M se aplica; otro valor avisa y no actualiza | `X` queda sin dato |
+| Identidad: nacimiento | Disponible | FEC_NAC válida y no futura (`ostel_importacion._ficha`) | 1990-01-01 |
+| Identidad: nacionalidad y estado civil | Parcial | Campos del modelo con carga manual; CODNAC y CODEST de OSTEL no tienen catálogo | Nacionalidad "Argentina" cargada a mano |
+| Domicilio y contacto | Disponible | `FICHA` en `ostel_importacion.py` (calle, altura, piso, depto, CP, localidad, teléfonos, email); provincia por letra ISO supuesta (DI-6) | Calle Ficticia 123 |
+| Grupo familiar: catálogo 00-05 y CODPAR | Disponible (interno) | `equivalencias_ostel.parentesco`; vínculo en `familia_ostel.py`; CODPAR sólo en `SaludPadron.codpar_ostel` | `H01` con SEXO F: hija |
+| Grupo familiar: casos ambiguos | Parcial | Se frenan para revisión humana (NROREF/CUILTIT); la resolución es manual | NROREF y CUILTIT a titulares distintos |
+| Régimen laboral y empleador | Parcial | `regimen`, `empleador`, `cuit_empleador`, `actividad_laboral` en `padron.py`; el archivo OSTEL no los trae, se cargan a mano | Régimen `monotributo` |
+| Alta, delegación, plan, trámite, credencial | Parcial | `alta_administrativa`, `delegacion`, `estado_tramite`, `credencial_tipo/fecha`; plan original en la evidencia de la fila (DI-6); credencial externa sin emisión propia (DI-5) | Trámite `en_revision`, credencial externa `fisica` |
+| Legajo: documentos | Parcial | `DocumentoLegajo` (dni, cuil, domicilio, laboral, estudio, matrimonio, nacimiento) como referencias; `/padron/{id}/legajo` | Documento `dni` verificado, referencia `LEG-0001` |
+| Legajo: CUD, estudios, DBT | Parcial | CUD, DBT y crónicas en el bloque protegido `SaludPadron`; sin archivos binarios | CUD informado con vencimiento ficticio |
+| Estado visible (semáforo) | Parcial | No existe un semáforo con ese nombre: se usa `estado_administrativo` (activo, en_tramite, baja_programada, baja_administrativa) y el derecho vigente | Estado `en_tramite` |
+| Búsqueda | Disponible | `search` por número, documento, nombre o CUIL (`padron_consulta.py`); el alcance histórico de las claves no está verificado con OSTEL | Buscar `000002` |
+| Histórico y filtros | Disponible | `/padron/{id}/historial`, filtros `flt_*` y columnas (`padronColumnas.json`) | Filtro por régimen y fechas de alta |
+| Importación | Disponible | `previsualizar-ostel` y `confirmar-importacion`; el lote conserva las 40 columnas originales | Lote de 2 filas ficticias |
+| Edición y auditoría | Disponible | `PATCH /padron/{id}` con revisión, historial por campo y 409 ante cambios concurrentes | Cambio de teléfono con motivo |
+| Exportación | Disponible | `/padron/exportar` (hasta 5000 filas, sin recursos protegidos) | Exportación de 2 filas ficticias |
+
+Datos heredados incompletos identificados, sin inventar: nombres y apellidos
+sin separar, sexo `X` o vacío, CODNAC/CODEST/CODLOCA sin catálogo, régimen y
+empleador ausentes del archivo, claves PROVIN/LOCALIDA no recibidas, y planes
+con igual CC e importe (se conserva el COD_PLAN original). Ninguno se completa
+por inferencia: quedan pendientes de la fuente o de carga manual.

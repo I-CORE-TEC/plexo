@@ -104,6 +104,35 @@ class OperacionesStockAuditoria172Tests(EscenarioOperaciones, APITestCase):
         linea.refresh_from_db()
         self.assertEqual((linea.entregado, self.stock(self.botiquin)), (20, 20))
 
+    def test_toda_operacion_de_stock_exige_clave_y_sin_ella_no_mueve_nada(self):
+        # La clave se valida dentro de `_operar`, después de los campos: cada
+        # cuerpo es válido salvo por la falta de `clave`.
+        motor.ingresar(self.central, self.insumo, 10, autor=self.usuario)
+        pedido = Pedido.objects.create(origen=self.botiquin, destino=self.central, creado_por=self.usuario)
+        linea = LineaPedido.objects.create(pedido=pedido, insumo=self.insumo, pedido_cant=5)
+        base = {"deposito": self.central.pk, "insumo": self.insumo.pk}
+        casos = {
+            "/api/movimientos-stock/ingreso/": {**base, "cantidad": 3},
+            "/api/movimientos-stock/consumo/": {**base, "cantidad": 3},
+            "/api/movimientos-stock/transferencia/": {
+                "origen": self.central.pk, "destino": self.botiquin.pk, "insumo": self.insumo.pk, "cantidad": 3},
+            "/api/movimientos-stock/ajuste/": {**base, "contado": 4, "motivo": "Recuento sintético"},
+            "/api/movimientos-stock/baja/": {**base, "cantidad": 3, "motivo": "Rotura sintética"},
+            f"/api/pedidos-stock/{pedido.pk}/entregar/": {"entregas": {str(linea.pk): 3}},
+        }
+        antes = (Movimiento.objects.count(), OperacionStock.objects.count(),
+                 self.stock(), self.stock(self.botiquin))
+        for url, cuerpo in casos.items():
+            with self.subTest(url=url):
+                respuesta = self.cliente().post(url, cuerpo, format="json")
+                self.assertEqual(respuesta.status_code, 400, respuesta.data)
+                self.assertIn("Indicá una clave de operación", str(respuesta.json()["clave"]))
+        self.assertEqual(
+            (Movimiento.objects.count(), OperacionStock.objects.count(),
+             self.stock(), self.stock(self.botiquin)), antes)
+        linea.refresh_from_db()
+        self.assertEqual(linea.entregado, 0)
+
     def test_la_clave_es_por_institucion(self):
         clave = str(uuid4())
         self.ingreso(clave)

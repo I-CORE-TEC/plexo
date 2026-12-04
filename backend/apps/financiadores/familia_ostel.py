@@ -1,9 +1,19 @@
-"""Vinculación explícita desde evidencia OSTEL aplicada, sin clasificar CODPAR."""
+"""Vinculación explícita desde evidencia OSTEL aplicada.
+
+Decisión interna en nombre de OSTEL (DI-4): CUILTIT identifica al titular y
+NROREF lo corrobora contra NUMERO de las filas del mismo lote. Si ambos señalan
+filas distintas, o NROREF es ambiguo, no se propone nada y se pide revisión
+humana; nunca se elige uno automáticamente. NROREF vacío o sin NUMERO en el
+lote (excepción histórica o titular fuera del lote) deja gobernar a CUILTIT y
+se informa como observación. La propuesta incluye además la clase genérica de
+parentesco derivada de CODPAR y del sexo ya informado (equivalencias_ostel);
+CODPAR, CUIL y NROREF no se devuelven. Un parentesco ya clasificado se conserva.
+"""
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 
-from . import models as m, padron
+from . import equivalencias_ostel as equivalencias, models as m, padron
 from .ostel_importacion import VERSION, _texto
 from .permisos import requerir_financiador
 
@@ -30,6 +40,20 @@ def _identidad(lote, fila):
     return obj
 
 
+def _numero_fuente(fila):
+    try:
+        return _texto(fila.get("original", {}).get("NUMERO"))
+    except ValidationError:
+        return ""
+
+
+def _nroref_fuente(fila):
+    try:
+        return _texto(fila.get("original", {}).get("NROREF"))
+    except ValidationError:
+        raise ValidationError("NROREF tiene un tipo no admitido; requiere revisión.") from None
+
+
 def _resolver(lote, afiliado, fila):
     if lote.version != VERSION or lote.tipo != "padron":
         raise ValidationError("Se requiere un lote de padrón OSTEL.")
@@ -46,24 +70,43 @@ def _resolver(lote, afiliado, fila):
     padron.validar_cuit(referencia, "CUILTIT")
     if referencia == obj.cuil:
         raise ValidationError("La fila se identifica como titular; no requiere vinculación.")
+    nroref = _nroref_fuente(fuente)
     propias = [f for f in lote.filas if _cuil_fuente(f) == obj.cuil]
     candidatas = [f for f in lote.filas if _cuil_fuente(f) == referencia]
     if len(propias) != 1 or len(candidatas) != 1:
         raise ValidationError("La referencia familiar está ausente o es ambigua en el lote; requiere revisión.")
     fuente_titular = candidatas[0]
+    observaciones = []
+    if not nroref:
+        observaciones.append("NROREF sin informar: se usa CUILTIT.")
+    else:
+        coincidencias = [f for f in lote.filas if _numero_fuente(f) == nroref]
+        if len(coincidencias) > 1:
+            raise ValidationError("NROREF es ambiguo en el lote; requiere revisión.")
+        if not coincidencias:
+            observaciones.append("NROREF no coincide con ningún NUMERO del lote (excepción histórica o titular "
+                                 "fuera del lote): se usa CUILTIT.")
+        elif coincidencias[0] is not fuente_titular:
+            raise ValidationError("NROREF y CUILTIT identifican titulares distintos; requiere revisión. "
+                                  "No se elige uno automáticamente.")
     titular = _identidad(lote, fuente_titular)
-    if _texto(fuente_titular["original"].get("CUILTIT")) != titular.cuil or titular.titular_id or obj.familiares.exists():
+    nroref_titular = _nroref_fuente(fuente_titular)
+    if (_texto(fuente_titular["original"].get("CUILTIT")) != titular.cuil
+            or nroref_titular not in ("", _numero_fuente(fuente_titular))
+            or titular.titular_id or obj.familiares.exists()):
         raise ValidationError("La referencia no identifica una raíz familiar de un nivel; requiere revisión.")
     if obj.titular_id not in (None, titular.pk):
         raise ValidationError("Existe otro titular registrado; no se reemplaza desde el lote.")
-    return obj, titular, fuente_titular
+    clase = obj.parentesco or equivalencias.parentesco(fuente["original"].get("CODPAR"), obj.sexo)
+    return obj, titular, fuente_titular, clase, observaciones
 
 
 def proponer(*, afiliado, usuario, importacion_id, fila):
     requerir_financiador(usuario, afiliado.financiador_id)
     lote = get_object_or_404(m.Importacion, pk=importacion_id, financiador_id=afiliado.financiador_id)
-    obj, titular, _ = _resolver(lote, afiliado, fila)
-    return {"titular": titular.pk, "revision": obj.revision, "revision_titular": titular.revision}
+    obj, titular, _, clase, observaciones = _resolver(lote, afiliado, fila)
+    return {"titular": titular.pk, "revision": obj.revision, "revision_titular": titular.revision,
+            "parentesco": clase, "observaciones": observaciones}
 
 
 @transaction.atomic
@@ -72,17 +115,19 @@ def confirmar(*, afiliado, usuario, importacion_id, fila, titular, revision, rev
     lote = get_object_or_404(m.Importacion.objects.select_for_update(), pk=importacion_id,
                             financiador_id=afiliado.financiador_id)
     m.Financiador.objects.select_for_update(no_key=True).get(pk=lote.financiador_id)
-    obj, raiz, _ = _resolver(lote, afiliado, fila)
+    obj, raiz, *_ = _resolver(lote, afiliado, fila)
     list(m.Afiliado.objects.select_for_update().filter(pk__in=[obj.pk, raiz.pk]).order_by("pk"))
     # Una edición de identidad puede preceder a estos locks: releer, no confiar
     # en la propuesta ni en la consulta previa a bloquear ambas personas.
-    obj, raiz, fuente_raiz = _resolver(lote, afiliado, fila)
+    obj, raiz, fuente_raiz, clase, _ = _resolver(lote, afiliado, fila)
     if raiz.pk != titular:
         raise ValidationError("El titular esperado no coincide; consulte nuevamente la propuesta.")
     padron.comprobar_revision(obj, revision)
     padron.comprobar_revision(raiz, revision_titular)
-    return padron.editar_ficha(
-        afiliado=obj, usuario=usuario, origen="importacion", lote=lote,
-        entrada={"revision": revision, "titular": raiz.pk,
-                 "motivo": f"Vínculo OSTEL: lote {lote.pk}, fila {fila}, titular en fila {fuente_raiz['fila']}."},
-    )
+    motivo = f"Vínculo OSTEL: lote {lote.pk}, fila {fila}, titular en fila {fuente_raiz['fila']}."
+    entrada = {"revision": revision, "titular": raiz.pk}
+    if not obj.parentesco and clase:
+        entrada["parentesco"] = clase
+        motivo += f" Parentesco por equivalencia interna CODPAR v{equivalencias.VERSION_EQUIVALENCIAS}."
+    return padron.editar_ficha(afiliado=obj, usuario=usuario, origen="importacion", lote=lote,
+                               entrada={**entrada, "motivo": motivo})

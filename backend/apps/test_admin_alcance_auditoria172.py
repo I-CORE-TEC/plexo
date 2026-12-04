@@ -8,27 +8,31 @@ credenciales) no cambian: acá solo se prueba el alcance.
 
 Requiere el manifest de estáticos (`manage.py collectstatic`) para renderizar.
 """
+from datetime import timedelta
+
 from django.contrib import admin
 from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.accounts.models import LegajoProfesional, Membresia, Usuario
-from apps.admin_alcance import AlcanceInstitucionalAdmin, AlcanceInstitucionalInline
+from apps.admin_alcance import RUTA_INSTITUCION, AlcanceInstitucionalAdmin, AlcanceInstitucionalInline
 from apps.auditoria.models import FalloAuditoria
-from apps.casos.models import Caso, EventoCaso
+from apps.casos.models import Caso, EntregaIntegracion, EventoCaso
 from apps.flujos.models import Flujo, VersionFlujo
 from apps.formularios.models import Campo, Formulario
 from apps.instituciones.models import Area, Institucion
 from apps.registros.models import Ciudadano, HistoriaClinica
 from apps.simulacion.perfiles import DOMINIO
+from apps.admin_lecturas_pruebas import MotivoDeclaradoAlEntrar
 
 # Admins registrados sin institución propia ni derivable. Quedan fuera del
 # alcance a propósito y figuran como hueco en la matriz de permisos.
 SIN_INSTITUCION = {
     "auth.group": "Grupos de permisos de Django: son globales, no institucionales.",
-    "portal.cuentapaciente": "La cuenta del portal es del paciente, no de una institución (decisión pendiente).",
-    "portal.eventoportal": "Eventos de la cuenta del portal: misma situación que la cuenta.",
+    "portal.cuentapaciente": "La cuenta del portal es del paciente: solo superusuario, con motivo y lectura registrada (AUD-042).",
+    "portal.eventoportal": "Eventos de la cuenta del portal: misma regla que la cuenta.",
     "financiadores.codigofinanciador": "Diccionario de un financiador, no de una institución: sólo superusuario.",
 }
 
@@ -38,7 +42,7 @@ def url(modelo, accion="changelist", pk=None):
                    args=[pk] if pk is not None else [])
 
 
-class AdminAlcanceInstitucionalAuditoria172Tests(TestCase):
+class AdminAlcanceInstitucionalAuditoria172Tests(MotivoDeclaradoAlEntrar, TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.a = Institucion.objects.create(nombre="Hospital Alfa sintetico")
@@ -77,6 +81,14 @@ class AdminAlcanceInstitucionalAuditoria172Tests(TestCase):
         cls.evento_b = EventoCaso.objects.create(caso=cls.caso_b, titulo="Evento Beta")
         cls.fallo_a = FalloAuditoria.objects.create(tipo="detalle", recurso="ciudadano", institucion=cls.a, error="X")
         cls.fallo_b = FalloAuditoria.objects.create(tipo="detalle", recurso="ciudadano", institucion=cls.b, error="X")
+        ahora = timezone.now()
+        entrega = dict(metodo="POST", vence=ahora + timedelta(hours=1), disponible_en=ahora)
+        cls.entrega_a = EntregaIntegracion.objects.create(
+            caso=cls.caso_a, titulo="Envio Alfa", url="https://receptor.example.test/secreto-alfa",
+            cuerpo={"dni": "cuerpo-alfa-oculto"}, **entrega)
+        cls.entrega_b = EntregaIntegracion.objects.create(
+            caso=cls.caso_b, titulo="Envio Beta", url="https://receptor.example.test/secreto-beta",
+            cuerpo={"dni": "cuerpo-beta-oculto"}, **entrega)
 
     def pares(self):
         return [
@@ -87,6 +99,7 @@ class AdminAlcanceInstitucionalAuditoria172Tests(TestCase):
             (Caso, self.caso_a, self.caso_b), (EventoCaso, self.evento_a, self.evento_b),
             (Membresia, self.memb_a, self.memb_b), (Usuario, self.medico_a, self.medico_b),
             (FalloAuditoria, self.fallo_a, self.fallo_b),
+            (EntregaIntegracion, self.entrega_a, self.entrega_b),
         ]
 
     def lista(self, modelo):
@@ -142,6 +155,34 @@ class AdminAlcanceInstitucionalAuditoria172Tests(TestCase):
         for modelo, de_a, de_b in self.pares():
             with self.subTest(modelo=modelo._meta.label):
                 self.assertLessEqual({de_a.pk, de_b.pk}, self.lista(modelo))
+
+    # --- Entregas de integración (AUD-006) ---------------------------------------
+
+    def test_entrega_propia_se_ve_en_solo_lectura_sin_url_ni_cuerpo(self):
+        self.client.force_login(self.staff)
+        respuesta = self.client.get(url(EntregaIntegracion, "change", self.entrega_a.pk))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertFalse(respuesta.context["has_change_permission"])
+        self.assertFalse(respuesta.context["has_delete_permission"])
+        self.assertContains(respuesta, "Envio Alfa")
+        for oculto in ("secreto-alfa", "cuerpo-alfa-oculto", "Envio Beta"):
+            self.assertNotContains(respuesta, oculto)
+        lista = self.client.get(url(EntregaIntegracion))
+        self.assertContains(lista, "Envio Alfa")
+        for oculto in ("Envio Beta", "secreto-", "-oculto"):
+            self.assertNotContains(lista, oculto)
+
+    def test_entrega_de_b_no_se_abre_ni_por_busqueda(self):
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url(EntregaIntegracion, "change", self.entrega_b.pk)).status_code, 302)
+        busqueda = self.client.get(url(EntregaIntegracion), {"q": str(self.entrega_b.clave_idempotencia)})
+        self.assertEqual(set(busqueda.context["cl"].queryset.values_list("pk", flat=True)), set())
+
+    def test_entregas_no_se_modifican_desde_el_admin(self):
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url(EntregaIntegracion, "add")).status_code, 403)
+        self.client.post(url(EntregaIntegracion, "delete", self.entrega_a.pk), {"post": "yes"})
+        self.assertTrue(EntregaIntegracion.objects.filter(pk=self.entrega_a.pk).exists())
 
     # --- Cambio y borrado de objetos de B --------------------------------------
 
@@ -279,3 +320,13 @@ class AdminAlcanceCoberturaAuditoria172Tests(TestCase):
                 if not issubclass(inline, AlcanceInstitucionalInline):
                     sin_alcance.append(f"{etiqueta} inline {inline.__name__}")
         self.assertEqual(sin_alcance, [])
+
+    def test_todo_admin_con_alcance_tiene_ruta_a_su_institucion(self):
+        # Sin ruta, `filtrar_por_alcance` devuelve un queryset vacío: el staff
+        # no superusuario no ve nada del modelo (le pasó a las entregas, AUD-006).
+        sin_ruta = sorted(
+            modelo._meta.label_lower for modelo, model_admin in admin.site._registry.items()
+            if isinstance(model_admin, AlcanceInstitucionalAdmin)
+            and modelo._meta.label_lower not in RUTA_INSTITUCION
+        )
+        self.assertEqual(sin_ruta, [])

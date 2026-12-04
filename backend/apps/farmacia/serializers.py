@@ -1,6 +1,8 @@
 from django.db import transaction
 from rest_framework import serializers
 
+from apps.common import identifica_paciente
+
 from .models import Deposito, Existencia, Insumo, LineaPedido, Lote, Movimiento, Pedido
 
 
@@ -9,13 +11,19 @@ class InsumoSerializer(serializers.ModelSerializer):
     # Cuánto hay en toda la institución. Para decidir si falta hay que mirar por
     # depósito (`/stock/`), pero para el catálogo alcanza con el total.
     total = serializers.IntegerField(read_only=True, default=0)
+    # Precio promedio ponderado vigente (#9); nulo hasta el primer ingreso con precio.
+    costo_promedio = serializers.SerializerMethodField()
+
+    def get_costo_promedio(self, obj) -> str | None:
+        fila = getattr(obj, "costo_promedio", None)
+        return str(fila.costo_unitario) if fila is not None else None
 
     class Meta:
         model = Insumo
         fields = [
             "id", "institucion", "codigo", "nombre", "generico", "tipo", "tipo_display",
             "presentacion", "unidad", "requiere_lote", "controlado", "stock_minimo",
-            "activo", "creado", "total",
+            "activo", "creado", "total", "costo_promedio",
         ]
         read_only_fields = ["creado"]
 
@@ -102,17 +110,33 @@ class MovimientoSerializer(serializers.ModelSerializer):
     # de la Ley 19.303; sin el campo, hay que saberlos de memoria (y el CSV
     # tampoco los distinguía).
     controlado = serializers.BooleanField(source="insumo.controlado", read_only=True)
+    identifica_paciente = serializers.SerializerMethodField()
 
     class Meta:
         model = Movimiento
         fields = [
             "id", "tipo", "tipo_display", "insumo", "insumo_nombre", "controlado",
             "lote", "lote_numero", "origen", "origen_nombre", "destino", "destino_nombre",
-            "cantidad", "caso", "paciente", "motivo", "autor_nombre", "fecha",
+            "cantidad", "caso", "paciente", "motivo", "costo_unitario", "motivo_costo_cero",
+            "autor_nombre", "fecha", "identifica_paciente",
         ]
         # Un movimiento no se edita: un error se corrige con otro movimiento. Un
         # historial reescribible no sirve para auditar.
         read_only_fields = fields
+
+    def get_identifica_paciente(self, obj) -> bool:
+        return identifica_paciente(self, obj.insumo.institucion_id)
+
+    def to_representation(self, obj):
+        # AUD-039 P1 (tramo 4b): el consumo se cuenta sin el paciente para quien
+        # sólo tiene `reportes`. El motivo de un consumo es texto libre y suele
+        # nombrarlo; el de un ingreso o una baja no habla de pacientes.
+        datos = super().to_representation(obj)
+        if not datos["identifica_paciente"]:
+            datos.update({"caso": None, "paciente": None})
+            if obj.caso_id:
+                datos["motivo"] = ""
+        return datos
 
     def get_paciente(self, obj) -> str | None:
         c = getattr(obj.caso, "ciudadano", None) if obj.caso_id else None

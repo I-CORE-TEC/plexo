@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { api, tokens } from "@/api/client";
+import { api, errorDeRespuesta, mensajeError, tokens } from "@/api/client";
 import { query, useAccion, useLista } from "@/api/queries";
 import { useInstitucion } from "@/auth/InstitutionContext";
 import { Icon } from "@/components/icons";
@@ -10,6 +10,7 @@ import { EstadoError, EstadoVacio, Skeleton } from "@/components/ui/estados";
 import { useToast } from "@/components/ui/toast";
 import { fechaHora } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { claveDeOperacion } from "@/lib/claveOperacion";
 
 const UNIDADES_INVARIABLES = new Set(["ml", "mg", "g", "kg", "l", "u."]);
 function cantidadConUnidad(cantidad, unidad = "unidad") {
@@ -230,7 +231,7 @@ function useExportarCSV(recurso, params, toast) {
       const r = await fetch(`/api/${recurso}/${query({ ...params, formato: "csv" })}`, {
         headers: { Authorization: `Bearer ${tokens.access}` },
       });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) throw await errorDeRespuesta(r);
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement("a");
       a.href = url;
@@ -868,23 +869,29 @@ function MovimientoModal({ grupo, depositos, onClose, onListo, toast }) {
   const elegido = conLote.find((l) => String(l.lote) === lote);
   const tope = modo === "baja" && conLote.length ? (elegido?.cantidad ?? 0) : grupo.usable;
 
+  // Clave de operación (#172): se reusa al reintentar el mismo movimiento.
+  const claves = useRef(new Map());
   const registrar = useAccion(
     () => {
       if (modo === "transferencia") {
-        return api.post("/movimientos-stock/transferencia/", {
+        const ruta = "/movimientos-stock/transferencia/";
+        const datos = {
           origen: grupo.deposito, destino: Number(destino), insumo: grupo.insumo,
           cantidad: Number(cantidad), motivo,
-        });
+        };
+        return api.post(ruta, { ...datos, clave: claveDeOperacion(claves.current, ruta, datos) });
       }
       // La baja va con lote: es de una partida concreta —normalmente la
       // vencida— y elegirla es justamente lo que se quiere registrar.
-      return api.post("/movimientos-stock/baja/", {
+      const ruta = "/movimientos-stock/baja/";
+      const datos = {
         deposito: grupo.deposito, insumo: grupo.insumo, cantidad: Number(cantidad),
         lote: elegido ? Number(lote) : undefined, motivo,
-      });
+      };
+      return api.post(ruta, { ...datos, clave: claveDeOperacion(claves.current, ruta, datos) });
     },
     {
-      onSuccess: () => { toast.ok("Movimiento registrado."); onListo(); },
+      onSuccess: () => { claves.current.clear(); toast.ok("Movimiento registrado."); onListo(); },
       onError: (e) => toast.deError(e, "No se pudo registrar el movimiento."),
     },
   );
@@ -985,19 +992,26 @@ function RecuentoModal({ grupo, onClose, onListo, toast }) {
   );
   const [motivo, setMotivo] = useState("");
 
+  // Clave de operación (#172): una por fila ajustada. Si el recuento falla a
+  // mitad, al reintentar las filas ya aplicadas reusan su clave y el servidor
+  // las responde como repetición, sin ajustar dos veces.
+  const claves = useRef(new Map());
   const guardar = useAccion(
     async () => {
       const cambios = filas.filter((f) => Number(contados[f.id]) !== f.cantidad);
       for (const f of cambios) {
-        await api.post("/movimientos-stock/ajuste/", {
+        const ruta = "/movimientos-stock/ajuste/";
+        const datos = {
           deposito: grupo.deposito, insumo: grupo.insumo, lote: f.lote || undefined,
           contado: Number(contados[f.id]), motivo,
-        });
+        };
+        await api.post(ruta, { ...datos, clave: claveDeOperacion(claves.current, ruta, datos) });
       }
       return cambios.length;
     },
     {
       onSuccess: (n) => {
+        claves.current.clear();
         toast.ok(n ? "Recuento registrado." : "El recuento coincide con el sistema: no hubo ajuste.");
         onListo();
       },
@@ -1070,6 +1084,15 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
   const [numero, setNumero] = useState("");
   const [vence, setVence] = useState("");
   const [motivo, setMotivo] = useState("");
+  // Costo unitario opcional (#9). Vacío = ingreso sin precio (no mueve el
+  // promedio ponderado). Exactamente 0 exige un motivo.
+  const [costo, setCosto] = useState("");
+  const [motivoCero, setMotivoCero] = useState("");
+  const [errorCosto, setErrorCosto] = useState("");
+  // El servidor exige una clave de operación (#172, AUD-053): la misma clave
+  // con el mismo contenido no vuelve a mover stock. Se reusa sólo si se
+  // reintenta exactamente el mismo ingreso; si cambió algo, va una clave nueva.
+  const claves = useRef(new Map());
 
   const insumos = useLista(
     "insumos",
@@ -1082,6 +1105,15 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
     { enabled: insumo != null },
   );
 
+  const costoTexto = costo.trim().replace(",", ".");
+  const costoNumero = costoTexto === "" ? null : Number(costoTexto);
+  const costoEsCero = costoNumero !== null && Number.isFinite(costoNumero) && costoNumero === 0;
+  const costoInvalido = costoTexto !== "" && (
+    !/^\d+(\.\d{1,4})?$/.test(costoTexto) || !Number.isFinite(costoNumero));
+  const errorLocalCosto = costoInvalido
+    ? "Ingresá un número mayor o igual a 0, con hasta 4 decimales."
+    : (costoEsCero && !motivoCero.trim() ? "Un costo de $0 requiere un motivo." : "");
+
   const registrar = useAccion(
     async () => {
       let loteId = lote && lote !== "nuevo" ? Number(lote) : null;
@@ -1091,20 +1123,31 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
         });
         loteId = creado.id;
       }
-      return api.post("/movimientos-stock/ingreso/", {
+      const datos = {
         deposito: Number(deposito), insumo: insumo.id, cantidad: Number(cantidad),
         lote: loteId || undefined, motivo,
-      });
+        // Se manda el texto tal cual (sin pasar por Number) para no perder decimales.
+        ...(costoTexto !== "" ? { costo_unitario: costoTexto } : {}),
+        ...(costoEsCero ? { motivo_costo_cero: motivoCero.trim() } : {}),
+      };
+      const ruta = "/movimientos-stock/ingreso/";
+      return api.post(ruta, { ...datos, clave: claveDeOperacion(claves.current, ruta, datos) });
     },
     {
-      onSuccess: () => { toast.ok("Ingreso registrado."); onListo(); },
-      onError: (e) => toast.deError(e, "No se pudo registrar el ingreso."),
+      onSuccess: () => { claves.current.clear(); toast.ok("Ingreso registrado."); onListo(); },
+      onError: (e) => {
+        const texto = mensajeError(e, "No se pudo registrar el ingreso.");
+        // Un rechazo por el costo se muestra junto al campo; el resto, como aviso.
+        if (/costo/i.test(texto)) setErrorCosto(texto);
+        else toast.deError(e, "No se pudo registrar el ingreso.");
+      },
     },
   );
 
   const faltaLote = insumo?.requiere_lote
     && (!lote || (lote === "nuevo" && !numero.trim()));
-  const listo = deposito && insumo && Number(cantidad) > 0 && !faltaLote;
+  const listo = deposito && insumo && Number(cantidad) > 0 && !faltaLote
+    && !costoInvalido && !(costoEsCero && !motivoCero.trim());
 
   return (
     <Modal
@@ -1218,6 +1261,22 @@ function IngresoModal({ institucion, depositos, depositoInicial, onClose, onList
           <Input type="number" min="1" value={cantidad}
                  onChange={(e) => setCantidad(e.target.value)} />
         </Field>
+        <Field
+          label="Costo unitario (ARS, opcional)"
+          hint="Lo que costó cada unidad. Actualiza el precio promedio ponderado del insumo; sin costo, el ingreso queda sin valor."
+          error={(errorCosto && !errorCosto.includes("$0") ? errorCosto : "") || (costoInvalido ? errorLocalCosto : "")}
+        >
+          <Input type="text" inputMode="decimal" value={costo}
+                 onChange={(e) => { setCosto(e.target.value); setErrorCosto(""); }}
+                 placeholder="Ej.: 17,5" />
+        </Field>
+        {costoEsCero && (
+          <Field label="Motivo del costo cero" hint="Por ejemplo: insumo donado o provisto por un programa."
+                 error={errorCosto.includes("$0") ? errorCosto : ""}>
+            <Input value={motivoCero} required
+                   onChange={(e) => { setMotivoCero(e.target.value); setErrorCosto(""); }} />
+          </Field>
+        )}
         <Field label="Motivo">
           <Input value={motivo} onChange={(e) => setMotivo(e.target.value)}
                  placeholder="Compra, donación, remito…" />
