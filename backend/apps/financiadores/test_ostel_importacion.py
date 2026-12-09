@@ -347,8 +347,8 @@ class ImportacionAdministrativaTests(TestCase):
         self.assertEqual(r.data["resumen"]["valida"], 2)
         originales = [fila["original"] for fila in r.data["filas"]]
         from .ostel_prevalidacion import COLUMNAS
-        self.assertEqual(ORIGINAL, COLUMNAS)
-        self.assertEqual(list(originales[0]), [c for c in COLUMNAS if c != "CODPAR"])
+        self.assertEqual(ORIGINAL, COLUMNAS + ("MOROSO",))
+        self.assertEqual(list(originales[0]), [c for c in ORIGINAL if c != "CODPAR"])
         self.assertEqual(originales[0]["EMAIL1"], "ostel-1@example.invalid")
         self.assertEqual(originales[0]["A_CALLE"], "CALLE FICTICIA")
         self.assertEqual([o["CUILTIT"] for o in originales], [cuiltit, cuiltit])
@@ -358,7 +358,7 @@ class ImportacionAdministrativaTests(TestCase):
         aplicada = self.aplicar(r.data)
         self.assertEqual(aplicada.data["resumen"]["aplicada"], 2)
         guardados = [f["original"] for f in Importacion.objects.get(pk=r.data["id"]).filas]
-        self.assertEqual(set(guardados[0]), set(COLUMNAS))
+        self.assertEqual(set(guardados[0]), set(ORIGINAL))
         self.assertEqual([o["CODPAR"] for o in guardados], ["AAA", "H01"])
         for publico, guardado in zip(originales, guardados):
             self.assertEqual(publico, {k: v for k, v in guardado.items() if k != "CODPAR"})
@@ -478,10 +478,65 @@ class ImportacionAdministrativaTests(TestCase):
         self.assertEqual(res.data["filas"][0]["ficha"]["email"], "corregido@example.invalid")
         self.assertEqual(len(res.data["filas"][0]["advertencias"]), 1)
 
+    def _previsualizar_columnas(self, encabezados, opcionales=()):
+        """Previsualiza un archivo con los encabezados dados: 39 base + `opcionales` como valores."""
+        from openpyxl import Workbook
+        libro = Workbook()
+        libro.active.title = "Hoja1"
+        libro.active.append(encabezados)
+        libro.active.append(list(_persona(1)[:39]) + list(opcionales))
+        salida = BytesIO()
+        libro.save(salida)
+        return self.client.post(self.base + "previsualizar-ostel/", {
+            "archivo": SimpleUploadedFile("ficticio.xlsx", salida.getvalue()), "clave": str(uuid4()),
+        }, format="multipart")
+
+    def test_archivo_de_39_columnas_se_previsualiza_sin_cuiltit(self):
+        from .ostel_synthetic import COLUMNAS
+        r = self._previsualizar_columnas(COLUMNAS[:39])
+        self.assertEqual(r.status_code, 200, getattr(r, "data", None))
+        original = r.data["filas"][0]["original"]
+        self.assertIsNone(original["CUILTIT"])
+        self.assertIsNone(original["MOROSO"])
+
+    def test_moroso_informado_se_conserva_como_evidencia(self):
+        from .ostel_synthetic import COLUMNAS
+        r = self._previsualizar_columnas(COLUMNAS[:39] + ("MOROSO",), ["S"])
+        self.assertEqual(r.status_code, 200, getattr(r, "data", None))
+        original = r.data["filas"][0]["original"]
+        self.assertEqual(original["MOROSO"], "S")
+        self.assertIsNone(original["CUILTIT"])
+
+    def test_estado_b_sin_fecbaj_es_conflicto_y_nunca_baja(self):
+        self.preparar_novedades_aisladas()
+        afiliado = Afiliado.objects.get(financiador=self.org, numero_interno="000001")
+        for persona in (_persona(1, NUMERO="000001", ESTADO="B"), _persona(1, NUMERO="000001", ESTADO=" b "),
+                        _persona(9, NUMERO="000009", ESTADO="B")):
+            with self.subTest(persona=persona[1]):
+                anterior = self.huella_novedades()
+                lote = self.preview([persona])
+                self.assertEqual(lote.status_code, 200, lote.data)
+                fila = lote.data["filas"][0]
+                self.assertEqual(fila["grupo"], "conflicto")
+                self.assertIn("eliminación lógica", " ".join(fila["errores"]))
+                self.assertEqual(fila["columnas_error"], ["ESTADO"])
+                self.assertEqual(lote.data["resumen"].get("baja", 0), 0)
+                aplicada = self.aplicar(lote.data)
+                self.assertEqual(aplicada.status_code, 200, aplicada.data)
+                self.assertEqual(self.huella_novedades(), anterior)
+        afiliado.refresh_from_db()
+        self.assertIsNone(afiliado.finalizado_en)
+
+    def test_estado_b_con_fecbaj_sigue_siendo_baja(self):
+        self.preparar_novedades_aisladas()
+        lote = self.preview([_persona(1, NUMERO="000001", ESTADO="B", FECBAJ=timezone.localdate())])
+        self.assertEqual(lote.status_code, 200, lote.data)
+        self.assertEqual(lote.data["filas"][0]["grupo"], "baja")
+
     def test_sin_cuiltit_o_con_otra_columna_40_no_crea_lote(self):
         from openpyxl import Workbook
         from .ostel_synthetic import COLUMNAS
-        for encabezados in (COLUMNAS[:39], COLUMNAS[:39] + ("OTRA_COL",)):
+        for encabezados in (COLUMNAS[:39] + ("OTRA_COL",),):
             with self.subTest(ancho=len(encabezados), ultima=encabezados[-1]):
                 libro = Workbook()
                 libro.active.title = "Hoja1"

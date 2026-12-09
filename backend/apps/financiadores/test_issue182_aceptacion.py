@@ -55,7 +55,7 @@ class Aceptacion182Tests(DatosRespuesta, TransactionTestCase):
         self.assertEqual(self._conteos(lote)[:2], (1, 0))  # Revisar no incorpora personas.
         self.assertEqual(lote.creado_por_id, self.usuario.pk)
         original_ultima = deepcopy(lote.filas[-1]["original"])
-        self.assertEqual(len(original_ultima), 40)
+        self.assertEqual(len(original_ultima), 41)  # ORIGINAL incluye MOROSO (#319)
         tandas = 0
         while actual["resumen"]["valida"]:
             if probar_cortes and tandas == 2:
@@ -127,8 +127,8 @@ class Aceptacion182Tests(DatosRespuesta, TransactionTestCase):
         self.assertFalse(HistorialAfiliacion.objects.exists())
         self.assertEqual(Afiliado.objects.filter(pk=ausente.pk).values().get(), valores)
         # #219: la evidencia de baja se clasifica; sin persona en el padrón queda en conflictos.
-        self.assertTrue(all(f["grupo"] == "conflicto" and f["errores"] and len(f["original"]) == 39
+        self.assertTrue(all(f["grupo"] == "conflicto" and f["errores"] and len(f["original"]) == 40
                             and "CODPAR" not in f["original"] for f in respuesta["filas"]))
         original = Importacion.objects.get(pk=actual["id"])
-        self.assertTrue(all(f["grupo"] == "conflicto" and len(f["original"]) == 40
+        self.assertTrue(all(f["grupo"] == "conflicto" and len(f["original"]) == 41
                             and "CODPAR" in f["original"] for f in original.filas))

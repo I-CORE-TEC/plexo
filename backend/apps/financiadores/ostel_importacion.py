@@ -2,10 +2,11 @@
 
 Desde #219 (contrato 4) cada fila se clasifica en alta, modificación, baja,
 reingreso o conflicto, y el lote se aplica por grupos con un único motivo.
-Baja sólo con FECBAJ explícita (nunca FECVTO); la ausencia en el lote nunca
-es baja. Se conservan códigos sin homologar. No se deducen familias.
-CUILTIT (entrega del 26/10/2026) se conserva como evidencia; vincular grupos
-familiares queda para #181.
+Baja sólo con FECBAJ explícita o fuente de bajas (nunca FECVTO ni ESTADO: «B»
+es eliminación lógica en ERIC); la ausencia en el lote nunca es baja. Se
+conservan códigos sin homologar. No se deducen familias.
+CUILTIT y MOROSO son columnas opcionales (#319) y se conservan como evidencia;
+vincular grupos familiares queda para #181 y #320.
 """
 from collections import Counter
 from datetime import date, datetime
@@ -27,8 +28,8 @@ from . import padron, vigencias
 from .services import auditar, registrar_afiliado
 from .importacion_cobertura import revisar_cobertura, validar_opcion
 
-# Formato de archivo OSTEL (40 columnas). Salud, familias, anotaciones y el
-# ruteo de confirmación identifican los lotes OSTEL por `version == 3`; por
+# Formato de archivo OSTEL (39 columnas base más CUILTIT y MOROSO opcionales).
+# Salud, familias, anotaciones y el ruteo de confirmación identifican los lotes OSTEL por `version == 3`; por
 # eso el contrato de grupos no cambia este número.
 VERSION = 3
 # Contrato de clasificación por grupos (#219), guardado en `resumen["contrato"]`.
@@ -38,12 +39,13 @@ GRUPOS = ("alta", "modificacion", "baja", "reingreso")
 CAMPOS = ("numero_interno", "numero", "documento", "cuil", "nombre")
 # Columna OSTEL de cada campo de identidad: el archivo con comentarios marca ahí el error.
 COLUMNA = dict(zip(CAMPOS, ("NUMERO", "NROAFI", "NRODOC", "CUIL", "APENOM")))
-# `original` conserva las 40 columnas del archivo, sin homologar: es la
-# evidencia completa de cada fila. Las familias NO se arman aquí: se vinculan
-# aparte (familia_ostel) con CUILTIT y NROREF. TIPODOC se homologa con
+# `original` conserva las columnas del archivo, sin homologar: es la evidencia
+# completa de cada fila. Una columna opcional ausente queda en None. MOROSO es
+# el dato informado por OSTEL, nunca una deuda calculada aquí. Las familias NO
+# se arman aquí: se vinculan aparte (familia_ostel) con CUILTIT y NROREF. TIPODOC se homologa con
 # equivalencias_ostel (decisión interna, versionada); CODPAR sólo se clasifica
 # al vincular la familia. CODLOCA no se homologa.
-ORIGINAL = COLUMNAS
+ORIGINAL = COLUMNAS + ("MOROSO",)
 
 # Ficha que OSTEL actualiza al aplicar (nuevos y existentes). Un valor vacío
 # del archivo no borra el dato existente; un valor inválido no se escribe y
@@ -217,7 +219,7 @@ def _error(texto, *campos):
 
 def _columnas(exc):
     columnas = {c for e in getattr(exc, "error_list", ()) for c in (e.params or {}).get("columnas", ())}
-    return sorted(columnas, key=COLUMNAS.index)
+    return sorted(columnas, key=lambda c: ORIGINAL.index(c) if c in ORIGINAL else len(ORIGINAL))
 
 
 def _marcar(fila, exc):
@@ -261,16 +263,26 @@ def _diferencias(obj, d, ficha):
     return cambios
 
 
+def _estado_b(original):
+    estado = original.get("ESTADO")
+    return isinstance(estado, str) and estado.strip().upper() == "B"
+
+
 def _clasificar(fila, obj, hoy):
     """Agrupa una fila cuya identidad ya se validó, o levanta su conflicto.
 
-    Baja sólo con evidencia explícita (FECBAJ, ESTADO=B o fuente de bajas) y
-    nunca por FECVTO. Reingreso: un finalizado que vuelve sin evidencia de baja.
+    Baja sólo con evidencia explícita (FECBAJ o fuente de bajas), nunca por
+    FECVTO ni por ESTADO: «B» es una eliminación lógica de ERIC, no una baja;
+    sin FECBAJ queda como conflicto a revisar, exista o no la persona.
+    Reingreso: un finalizado que vuelve sin evidencia de baja.
     """
     original = fila["original"]
-    baja = fila["fuente"] == "bajas" or original.get("ESTADO") == "B" or original.get("FECBAJ") not in (None, "")
+    baja = fila["fuente"] == "bajas" or original.get("FECBAJ") not in (None, "")
     fila.update(grupo=None, diferencias=[], fecha_baja=None, fecha_ingreso=None, plan_anterior=None,
                 ya_registrada=False)
+    if _estado_b(original) and original.get("FECBAJ") in (None, ""):
+        raise _conflicto("ESTADO = B es una eliminación lógica en ERIC, no una baja. Sin FECBAJ requiere revisión.",
+                         "ESTADO")
     reingreso = not baja and obj is not None and obj.finalizado_en is not None
     try:
         ingreso = _fecha(original.get("FECING"), "FECING")
@@ -281,8 +293,6 @@ def _clasificar(fila, obj, hoy):
     if baja:
         fecha_baja = _fecha(original.get("FECBAJ"), "FECBAJ")
         if fecha_baja is None:
-            if original.get("ESTADO") == "B":
-                raise _conflicto("ESTADO indica baja pero falta FECBAJ.", "ESTADO")
             raise _conflicto("La fila de bajas no tiene FECBAJ.", "FECBAJ")
         if fecha_baja > hoy:
             raise _conflicto("FECBAJ es una fecha futura. La baja se carga cuando ocurra.", "FECBAJ")
@@ -428,14 +438,14 @@ def previsualizar(*, financiador, usuario, archivo, clave, fuente="base", cobert
         for hoja in libro:
             posiciones = {f.numero for f in lectura.filas[hoja.title]}
             # Las dimensiones declaradas del XLSX no son confiables. El lector
-            # ya verificó las coordenadas reales y el ancho exacto de 40 columnas.
-            it = hoja.iter_rows(min_row=1, max_row=max(posiciones, default=1), max_col=len(COLUMNAS), values_only=True)
+            # ya verificó las coordenadas reales y el ancho de cada hoja (39 a 41 columnas).
+            it = hoja.iter_rows(min_row=1, max_row=max(posiciones, default=1), max_col=len(lectura.columnas[hoja.title]), values_only=True)
             nombres = next(it)
             for numero, valores in enumerate(it, 2):
                 if numero not in posiciones:
                     continue
                 raw = dict(zip(nombres, valores))
-                # Evidencia cruda de las 40 columnas, sin asignar titular,
+                # Evidencia cruda de las columnas del archivo, sin asignar titular,
                 # parentesco ni derechos. Ver ORIGINAL.
                 original = {k: _json(raw.get(k)) for k in ORIGINAL}
                 try:
@@ -448,7 +458,7 @@ def previsualizar(*, financiador, usuario, archivo, clave, fuente="base", cobert
                 ficha, advertencias, advertidos = _ficha(raw)
                 # Contrato 4: la evidencia de baja ya no bloquea la fila;
                 # _clasificar la agrupa como baja o conflicto.
-                baja = fuente == "bajas" or raw.get("ESTADO") == "B" or raw.get("FECBAJ") is not None
+                baja = fuente == "bajas" or raw.get("FECBAJ") is not None
                 if error or baja:
                     # Una fila bloqueada o de baja nunca aplica su ficha:
                     # advertir sobre ella sólo agregaría ruido.

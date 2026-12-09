@@ -53,7 +53,7 @@ class AnotacionesTests(TestCase):
         return salida.getvalue()
 
     def test_archivo_ostel_rechazado_marca_la_celda_exacta_sin_cambiar_valores(self):
-        contenido = self.ostel([_persona(1, NUMERO="000001")], COLUMNAS[:-1])
+        contenido = self.ostel([_persona(1, NUMERO="000001")], COLUMNAS[:-1] + ("OTRA",))
         rechazo = self.client.post(self.base + "previsualizar-ostel/", {
             "archivo": SimpleUploadedFile("ficticio.xlsx", contenido), "clave": str(uuid4())}, format="multipart")
         self.assertEqual(rechazo.status_code, 400)
@@ -145,7 +145,7 @@ class AnotacionesTests(TestCase):
         hoja = libro(self.anotar(contenido, importacion=lote["id"]).content)["Hoja1"]
         # #219: una baja de un documento fuera del padrón o sin FECBAJ es conflicto, marcado en su celda.
         self.assertIn("no está en el padrón", comentario(hoja, 2, COLUMNAS.index("FECBAJ") + 1))
-        self.assertIn("falta FECBAJ", comentario(hoja, 3, COLUMNAS.index("ESTADO") + 1))
+        self.assertIn("Sin FECBAJ requiere revisión", comentario(hoja, 3, COLUMNAS.index("ESTADO") + 1))
         self.assertIn("Tipos de identificadores", comentario(hoja, 4, COLUMNAS.index("NROAFI") + 1))
         self.assertEqual([comentario(hoja, n, 1) for n in (2, 3, 4)], [None, None, None])
         self.assertIsNone(comentario(hoja, 2, COLUMNAS.index("EMAIL1") + 1))

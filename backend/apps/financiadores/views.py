@@ -818,7 +818,7 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
         """Revisión técnica efímera, sin crear lote ni devolver datos nominales."""
         from collections import Counter
         from dataclasses import asdict
-        from .ostel_prevalidacion import ArchivoOstelInvalido, COLUMNAS, MAX_BYTES, prevalidar_ostel
+        from .ostel_prevalidacion import ArchivoOstelInvalido, COLUMNAS, MAX_BYTES, OPCIONALES, prevalidar_ostel
 
         org = self.organizacion(escritura=True)
         archivo = datos(request, {"archivo": serializers.FileField()})["archivo"]
@@ -835,8 +835,9 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
         limite_detalle = 500
         response = Response({
             "resumen": resultado.resumen,
-            # 40 columnas; CUILTIT (posición 40) es obligatorio.
+            # Formato completo (40 columnas); CUILTIT y MOROSO son opcionales.
             "columnas": COLUMNAS,
+            "columnas_opcionales": OPCIONALES,
             "anomalias_por_codigo": dict(Counter(a.codigo for a in resultado.anomalias)),
             "anomalias": [asdict(a) for a in resultado.anomalias[:limite_detalle]],
             "detalle_truncado": len(resultado.anomalias) > limite_detalle,
