@@ -5,11 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap"
-      rel="stylesheet"
-    />
-    <!-- El favicon y el título los completa vite.config.js con VITE_NOMBRE_SISTEMA. -->
+    <!-- Las fuentes del tema las inyecta vite.config.js según VITE_CLIENTE. -->
+    %FUENTES_TEMA%
+    <!-- El favicon y el título los completa vite.config.js con VITE_CLIENTE (perfil) y VITE_NOMBRE_SISTEMA. -->
     <link rel="icon" type="image/svg+xml" href="%FAVICON_SISTEMA%" />
     <title>%NOMBRE_SISTEMA%</title>
     <script>

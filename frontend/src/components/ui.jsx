@@ -8,6 +8,10 @@ import { Fragment, cloneElement, isValidElement, useEffect, useLayoutEffect, use
 import { cn } from "@/lib/cn";
 import { iniciales } from "@/lib/dominio";
 import { Icon } from "./icons";
+import { PERFIL } from "@/lib/marca";
+import { registrarOstelDial } from "@/clientes/ostel/ostel-dial";
+// Selectores inertes en el build base: solo estilan <ostel-dial>.
+import "@/clientes/ostel/ostel-dial.css";
 
 // --------------------------------------------------------------------------- //
 // Acciones
@@ -355,6 +359,15 @@ export function Checkbox({ checked, onChange, label, className, ...props }) {
 // Estados
 // --------------------------------------------------------------------------- //
 export function Spinner({ label = "Cargando…" }) {
+  // Perfiles con `dial` (OSTEL): <ostel-dial> reemplaza al indicador. Ya trae role="status".
+  if (PERFIL.dial) {
+    registrarOstelDial();
+    return (
+      <div className="flex flex-col items-center p-10 text-center">
+        <ostel-dial mode="loading" size="40" label={label} />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col items-center gap-3 p-10 text-center text-md text-texto-debil" role="status">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" className="animate-spin" aria-hidden="true">
