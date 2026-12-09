@@ -18,7 +18,8 @@ test("etiquetas de motivo y régimen vacíos significan cualquiera", () => {
   const regimenes = [{ valor: "dependencia", etiqueta: "Relación de dependencia" }];
   assert.equal(etiquetaRegimen("", regimenes), "Cualquier régimen");
   assert.equal(etiquetaRegimen("dependencia", regimenes), "Relación de dependencia");
-  assert.equal(etiquetaRegimen("pasivo", regimenes), "pasivo");
+  assert.equal(etiquetaRegimen("pasivo", regimenes), "Pasivo");
+  assert.equal(etiquetaRegimen("otro", regimenes), "otro");
 });
 
 test("separa las reglas vigentes del historial, más nuevo primero", () => {
@@ -61,4 +62,19 @@ test("resumen del fin prestacional en la ficha", () => {
     { fecha: "31/03/2026", regla: "Fin de mes (por defecto)", aviso: "motivo sin regla configurada" });
   assert.deepEqual(resumenFinPrestacional({ fin_prestacional: "2026-06-30", fin_prestacional_origen: "titular", fin_prestacional_regla: regla }),
     { fecha: "30/06/2026", regla: "Fin de mes + 3 meses (04 · Renuncia)", aviso: "Heredado del titular" });
+});
+
+test("régimen legible aunque el backend informe el valor crudo", () => {
+  assert.equal(etiquetaRegimen("dependencia", [{ valor: "dependencia", etiqueta: "dependencia" }]), "Relación de dependencia");
+  assert.equal(etiquetaRegimen("monotributo"), "Monotributo");
+  assert.equal(etiquetaRegimen("adherente"), "Adherente");
+});
+
+test("reglas vigentes ordenadas por motivo y luego régimen", () => {
+  const reglas = [
+    { id: 3, motivo: "", regimen: "monotributo", vigente_hasta: null, creado: "2026-01-03" },
+    { id: 2, motivo: "20", regimen: "dependencia", vigente_hasta: null, creado: "2026-01-02" },
+    { id: 1, motivo: "02", regimen: "", vigente_hasta: null, creado: "2026-01-01" },
+  ];
+  assert.deepEqual(separarReglas(reglas).vigentes.map((r) => r.id), [1, 2, 3]);
 });

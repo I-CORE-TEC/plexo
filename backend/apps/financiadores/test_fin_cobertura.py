@@ -1,5 +1,5 @@
 """Fin de cobertura por motivo y régimen (#321): reglas versionadas y derecho (#216) coherente."""
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
@@ -268,3 +268,38 @@ class ImportacionBajaTests(FinCoberturaBase):
         self.assertEqual(lote["resumen"]["aplicada"], 0)
         self.assertIsNone(self.obj.finalizado_en)
         self.assertIn("Registrá el motivo notificado", " ".join(lote["filas"][0]["errores"]))
+
+
+class EquivalenciaYVersionadoTests(FinCoberturaBase):
+    def test_matriz_de_equivalencia_de_las_cuatro_formas(self):
+        """tiene_cobertura, q_cobertura, derecho_padron y expr_derecho_padron coinciden en toda combinación."""
+        from itertools import product
+        for habil, desde_futuro, inactivo, finalizado, fin, fecha in product(
+                (True, False), (False, True), (False, True), (False, True),
+                (None, D(2026, 6, 29), D(2026, 6, 30), D(2026, 7, 1)),
+                (D(2026, 6, 29), D(2026, 6, 30), D(2026, 7, 1))):
+            with self.subTest(habil=habil, desde_futuro=desde_futuro, inactivo=inactivo, finalizado=finalizado, fin=fin, fecha=fecha):
+                a = self.afiliado()
+                m.Afiliado.objects.filter(pk=a.pk).update(
+                    cobertura_habilitada=habil, finalizado_en=timezone.now() if finalizado else None, fin_prestacional=fin,
+                    desde=fecha + timedelta(days=1) if desde_futuro else D(2026, 1, 1))
+                m.Financiador.objects.filter(pk=self.org.pk).update(activo=not inactivo)
+                esperado = habil and not desde_futuro and not inactivo and (not finalizado or (fin is not None and fecha <= fin))
+                self.assertEqual(self.cubierto(a, fecha), esperado)
+                m.Financiador.objects.filter(pk=self.org.pk).update(activo=True)
+
+    def test_una_version_conserva_motivo_y_regimen(self):
+        r = self.org.reglas_fin_cobertura.get(motivo="12", vigente_hasta__isnull=True)
+        with self.assertRaises(ValidationError):
+            fin_cobertura.guardar_regla(usuario=self.admin, financiador=self.org, regla=r, motivo="89", regimen="", calculo="mismo_dia",
+                                        meses=0, vigente_desde=D(2026, 6, 1), motivo_cambio="Cambio de clave")
+
+    def test_una_regla_nueva_no_solapa_una_version_cerrada(self):
+        r = self.org.reglas_fin_cobertura.get(motivo="12", vigente_hasta__isnull=True)
+        fin_cobertura.cerrar_regla(usuario=self.admin, regla=r, vigente_hasta=D(2026, 6, 1), motivo_cambio="Retiro")
+        with self.assertRaises(ValidationError):
+            fin_cobertura.guardar_regla(usuario=self.admin, financiador=self.org, motivo="12", regimen="", calculo="mismo_dia",
+                                        meses=0, vigente_desde=D(2026, 3, 1), motivo_cambio="Solapa")
+        nueva = fin_cobertura.guardar_regla(usuario=self.admin, financiador=self.org, motivo="12", regimen="", calculo="mismo_dia",
+                                            meses=0, vigente_desde=D(2026, 6, 1), motivo_cambio="Sin solapar")
+        self.assertEqual(nueva.vigente_desde, D(2026, 6, 1))

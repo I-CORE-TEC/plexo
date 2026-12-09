@@ -37,15 +37,18 @@ function FormularioRegla({ base, datos, onClose, onGuardado }) {
       {error && <ErrorFin error={error} />}
       <fieldset disabled={guardando} className="space-y-4">
         <Field label="Motivo de baja (tabla 02)" error={errores.motivo}>
-          <Select value={form.motivo} onChange={cambiar("motivo")} disabled={edicion}>
-            <option value="">Cualquier motivo</option>
-            {datos.motivos.map((item) => <option key={item.codigo} value={item.codigo}>{item.codigo} · {item.descripcion}</option>)}
-          </Select>
+          {/* Sin catálogo tabla 02 cargado, el código se escribe; vacío significa cualquier motivo. */}
+          {datos.motivos.length === 0 && !edicion ? <Input value={form.motivo} onChange={cambiar("motivo")} maxLength={40} placeholder="Vacío = cualquier motivo" />
+            : <Select value={form.motivo} onChange={cambiar("motivo")} disabled={edicion}>
+              <option value="">Cualquier motivo</option>
+              {form.motivo && !datos.motivos.some((item) => item.codigo === form.motivo) && <option value={form.motivo}>{form.motivo}</option>}
+              {datos.motivos.map((item) => <option key={item.codigo} value={item.codigo}>{item.codigo} · {item.descripcion}</option>)}
+            </Select>}
         </Field>
         <Field label="Régimen" error={errores.regimen}>
           <Select value={form.regimen} onChange={cambiar("regimen")} disabled={edicion}>
             <option value="">Cualquier régimen</option>
-            {datos.regimenes.map((item) => <option key={item.valor} value={item.valor}>{item.etiqueta}</option>)}
+            {datos.regimenes.map((item) => <option key={item.valor} value={item.valor}>{etiquetaRegimen(item.valor, datos.regimenes)}</option>)}
           </Select>
         </Field>
         <Field label="Cálculo del fin de cobertura" error={errores.calculo}>
@@ -149,7 +152,7 @@ export default function FinCoberturaFinanciador({ organizacion, scope }) {
             <td className={celda}>{etiquetaRegimen(regla.regimen, datos.regimenes)}</td>
             <td className={celda}>{etiquetaCalculo(regla)}</td>
             <td className={celda}>{fecha(regla.vigente_desde)}</td>
-            {puedeEditar && <td className={celda}><div className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => setModal({ tipo: "editar", regla })}>Editar</Button><Button size="sm" variant="ghost" onClick={() => setModal({ tipo: "retirar", regla })}>Retirar</Button></div></td>}
+            {puedeEditar && <td className={celda}><div className="flex gap-1"><Button size="sm" variant="ghost" aria-label={`Editar regla ${etiquetaMotivo(regla.motivo, datos.motivos)} · ${etiquetaRegimen(regla.regimen, datos.regimenes)}`} onClick={() => setModal({ tipo: "editar", regla })}>Editar</Button><Button size="sm" variant="ghost" aria-label={`Retirar regla ${etiquetaMotivo(regla.motivo, datos.motivos)} · ${etiquetaRegimen(regla.regimen, datos.regimenes)}`} onClick={() => setModal({ tipo: "retirar", regla })}>Retirar</Button></div></td>}
           </tr>)}</tbody></table></Card>}
     </section>
     <section aria-label="Historial de cambios" className="space-y-3">

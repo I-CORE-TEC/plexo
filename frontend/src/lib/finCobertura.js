@@ -23,16 +23,20 @@ export function etiquetaMotivo(codigo, motivos = []) {
   return motivo?.descripcion ? `${codigo} · ${motivo.descripcion}` : codigo;
 }
 
+export const REGIMENES = { dependencia: "Relación de dependencia", monotributo: "Monotributo", pasivo: "Pasivo", desempleo: "Desempleo", adherente: "Adherente" };
+
 export function etiquetaRegimen(valor, regimenes = []) {
   if (!valor) return "Cualquier régimen";
-  return regimenes.find((item) => item.valor === valor)?.etiqueta || valor;
+  return REGIMENES[valor] || regimenes.find((item) => item.valor === valor)?.etiqueta || valor;
 }
 
 export function separarReglas(reglas) {
   const todas = Array.isArray(reglas) ? reglas : [];
   const nuevoPrimero = (a, b) => String(b.creado || "").localeCompare(String(a.creado || "")) || (b.id ?? 0) - (a.id ?? 0);
   return {
-    vigentes: todas.filter((regla) => regla.vigente_hasta == null).sort(nuevoPrimero),
+    // Sin motivo («cualquiera») al final: primero lo específico, como la precedencia.
+    vigentes: todas.filter((regla) => regla.vigente_hasta == null).sort((a, b) =>
+      (a.motivo ? 0 : 1) - (b.motivo ? 0 : 1) || String(a.motivo).localeCompare(String(b.motivo)) || String(a.regimen).localeCompare(String(b.regimen))),
     historial: [...todas].sort(nuevoPrimero),
   };
 }

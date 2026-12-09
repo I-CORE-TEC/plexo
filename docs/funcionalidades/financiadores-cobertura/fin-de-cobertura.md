@@ -89,6 +89,13 @@ la versión que se les aplicó; las posteriores usan la nueva. También se puede
 cerrar una regla sin reemplazarla; ese motivo cae en el valor por defecto.
 Cada cambio exige un motivo y queda auditado.
 
+Dos límites mantienen única la regla de cada fecha:
+
+- Una versión conserva el motivo y el régimen de la regla que reemplaza. Para
+  otra combinación se crea una regla nueva.
+- Las vigencias de un mismo motivo y régimen no se superponen. Una regla nueva
+  no puede empezar antes del cierre de una versión anterior.
+
 ## Pantalla del administrador
 
 Está en el portal del financiador. Todos los miembros ven la tabla y su historial
@@ -111,6 +118,17 @@ origen, el aviso y la regla aplicada.
 - **05 Retiro voluntario:** se trató como 03/04; falta confirmarlo.
 - **Ley 23.660 art. 10:** falta confirmar si afecta estas extensiones.
 - Fallecimiento de un monotributista (ver «Qué regla se aplica»).
+
+## Límites conocidos
+
+- **Motivo 20 en el padrón mensual.** El archivo de OSTEL no trae el motivo
+  notificado, así que esa baja queda en revisión. Se registra a mano con
+  «Finalizar» indicando el motivo notificado.
+- **Baja simultánea de titular y familiar.** Si las dos se confirman a la vez
+  en transacciones distintas, el familiar puede quedar con su propio fin en vez
+  del heredado. En una misma importación se procesan en orden y no pasa.
+- **Reactivación del titular.** Los familiares que heredaron su extensión la
+  conservan; no se recalculan.
 
 ## Dónde está en el código
 

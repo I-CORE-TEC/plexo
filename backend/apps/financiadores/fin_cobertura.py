@@ -125,7 +125,12 @@ def guardar_regla(*, usuario, financiador, motivo, regimen, calculo, meses, moti
             raise ValidationError("Sólo se puede versionar la regla vigente.")
         if desde <= anterior.vigente_desde:
             raise ValidationError("La nueva versión debe comenzar después de la anterior.")
-    abierta = ReglaFinCobertura.objects.filter(financiador=financiador, motivo=motivo, regimen=regimen or "", vigente_hasta__isnull=True)
+        if (anterior.motivo, anterior.regimen) != (motivo, regimen or ""):
+            raise ValidationError("Una versión conserva el motivo y el régimen de la regla. Para otra combinación, creá una regla nueva.")
+    # Las vigencias de un mismo motivo y régimen no se superponen: la resolución por fecha debe ser única.
+    if ReglaFinCobertura.objects.filter(financiador=financiador, motivo=motivo, regimen=regimen or "", vigente_hasta__gt=desde).exists():
+        raise ValidationError("La regla se superpone con una versión anterior de ese motivo y régimen. Elegí una fecha desde posterior a su cierre.")
+    abierta =ReglaFinCobertura.objects.filter(financiador=financiador, motivo=motivo, regimen=regimen or "", vigente_hasta__isnull=True)
     if anterior:
         abierta = abierta.exclude(pk=anterior.pk)
     if abierta.exists():
