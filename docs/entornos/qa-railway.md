@@ -9,6 +9,8 @@ entorno **QA** (`99fa9ab6-f0d7-4cc7-813e-60fd5a86d3e4`).
 | `plexo-qa-web` | SPA (nginx, `frontend/`) | <https://plexo-qa-web-qa.up.railway.app> |
 | `plexo-qa-api` | Django + gunicorn (`backend/`) | <https://plexo-qa-api-qa.up.railway.app/api/health/> |
 | `plexo-qa-db` | PostgreSQL 16 | solo red privada |
+| `plexo-qa-tiempos`, `-repartos`, `-costos`, `-integraciones`, `-monitor` | Procesos de fondo ([workers en Railway](workers-railway.md)) | sin dominio |
+| `plexo-qa-geografia` | Cron de Georef ([Georef en Railway](geografia-railway.md)) | sin dominio |
 
 ## Flujo de ramas
 
@@ -21,7 +23,7 @@ main ──PR──▶ qa ──PR──▶ agc        (más adelante: prd)
 
 1. Todo entra a `main` por PR con CI verde.
 2. Para llevarlo a QA se abre un PR `main → qa` y se mergea. Ese push a `qa`
-   despliega **solo** `plexo-qa-api` y `plexo-qa-web` (los dos servicios están
+   despliega `plexo-qa-api`, `plexo-qa-web` y los workers (servicios
    conectados a la rama `qa` del repo `I-CORE-TEC/plexo`, sin "Wait for CI").
 3. Cuando el analista valida QA, se abre un PR `qa → agc`. La rama `agc` está
    protegida por un ruleset que solo acepta cambios por PR.
@@ -30,7 +32,8 @@ main ──PR──▶ qa ──PR──▶ agc        (más adelante: prd)
 
 La configuración de build y deploy de la API y la web vive en
 [`.railway/app.ts`](../../.railway/app.ts), un *partial* de IaC llamado `app`.
-El cron de Georef tiene su propio partial (`geografia`) en `.railway/railway.ts`.
+El cron de Georef tiene su propio partial (`geografia`) en `.railway/railway.ts`
+y los procesos de fondo el suyo (`workers`) en `.railway/workers.ts`.
 Cada partial solo puede tocar los servicios que declara.
 
 | Servicio | Root directory | Dockerfile |
