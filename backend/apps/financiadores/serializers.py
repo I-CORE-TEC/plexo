@@ -161,11 +161,12 @@ class AfiliadoSerializer(serializers.ModelSerializer):
     def get_vencimiento_edad(self, obj) -> dict:
         # Sólo lectura: informa el vencimiento, no finaliza nada. Los parentescos
         # se cargan una vez por financiador y serializador, no por fila.
-        from .vencimiento_edad import parentescos_del_financiador, vencimiento_edad
+        # Sin CODPAR no hay nada que buscar: no se consulta el diccionario.
+        from .vencimiento_edad import _codpar, parentescos_del_financiador, vencimiento_edad
         cache = self.__dict__.setdefault("_parentescos", {})
-        if obj.financiador_id not in cache:
+        if _codpar(obj) and obj.financiador_id not in cache:
             cache[obj.financiador_id] = parentescos_del_financiador(obj.financiador_id)
-        v = vencimiento_edad(obj, parentescos=cache[obj.financiador_id])
+        v = vencimiento_edad(obj, parentescos=cache.get(obj.financiador_id, {}))
         # edad_limite y motivo salen del bloque salud: sin acceso, sólo estado y vence.
         permisos = self.__dict__.setdefault("_acceso_salud", {})
         if obj.financiador_id not in permisos:
