@@ -135,7 +135,8 @@ def _resolver(lote, afiliado, fila):
         raise ValidationError("La referencia no identifica una raíz familiar de un nivel; requiere revisión.")
     if obj.titular_id not in (None, titular.pk):
         raise ValidationError("Existe otro titular registrado; no se reemplaza desde el lote.")
-    clase = obj.parentesco or equivalencias.parentesco(fuente["original"].get("CODPAR"), obj.sexo)
+    clase = obj.parentesco or equivalencias.parentesco(
+        fuente["original"].get("CODPAR"), obj.sexo, equivalencias.catalogo(lote.financiador_id))
     return obj, titular, fuente_titular, clase, observaciones
 
 
@@ -166,6 +167,6 @@ def confirmar(*, afiliado, usuario, importacion_id, fila, titular, revision, rev
     entrada = {"revision": revision, "titular": raiz.pk}
     if not obj.parentesco and clase:
         entrada["parentesco"] = clase
-        motivo += f" Parentesco por equivalencia interna CODPAR v{equivalencias.VERSION_EQUIVALENCIAS}."
+        motivo += f" Parentesco por catálogo PARIENTE de OSTEL v{equivalencias.VERSION_EQUIVALENCIAS}."
     return padron.editar_ficha(afiliado=obj, usuario=usuario, origen="importacion", lote=lote,
                                entrada={**entrada, "motivo": motivo})
