@@ -49,6 +49,9 @@ const WORKERS = {
 
 // Volume size for the backups. Railway bills the space used, not this size.
 const VOLUMEN_RESPALDOS_MB = 5 * 1024;
+// Region Railway gave the volume on creation (same as the QA database). Without
+// it every plan proposes clearing the region, flagged as destructive.
+const VOLUMEN_RESPALDOS_REGION = "ams";
 
 export default defineRailway((ctx) => {
   const entorno = ENTORNOS[ctx.environment];
@@ -105,7 +108,7 @@ export default defineRailway((ctx) => {
       env: { ...base, ...(extra[nombre as keyof typeof WORKERS] ?? {}) },
       // entrypoint.sh hands the mounted volume (root-owned) to the app user.
       ...(montaje
-        ? { volumeMounts: { [montaje]: volume(`${entorno.prefijo}-${nombre}-volumen`, { sizeMB: VOLUMEN_RESPALDOS_MB }) } }
+        ? { volumeMounts: { [montaje]: volume(`${entorno.prefijo}-${nombre}-volumen`, { sizeMB: VOLUMEN_RESPALDOS_MB, region: VOLUMEN_RESPALDOS_REGION }) } }
         : {}),
     });
   });
