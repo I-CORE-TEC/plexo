@@ -1,14 +1,13 @@
 // Railway Infrastructure as Code for the PLEXO background workers (#37, #17).
 //
-// Named partial: this file owns ONLY the five worker services of the target
+// Named partial: this file owns ONLY the six worker services of the target
 // environment. The API, web, database, bucket and geografia cron are declared
 // elsewhere (app.ts, railway.ts) or not at all, so a plan/apply from this file
 // can never change or delete them. Removing a worker from WORKERS plans its
 // deletion: that is the rollback path.
 //
 // The commands mirror docker-compose.yml; apps/auditoria/test_workers_railway.py
-// fails if they drift. The respaldos worker is intentionally not here: backups
-// on Railway need a volume and an owner decision.
+// fails if they drift.
 //
 //   cd .railway && npm ci && cd ..
 //   railway link --project <PLEXO> --environment QA
@@ -16,7 +15,7 @@
 //   railway config apply --file .railway/workers.ts   # only after reviewing the plan
 //
 // See docs/entornos/workers-railway.md for the runbook.
-import { defineRailway, github, project, service } from "railway/iac";
+import { defineRailway, github, project, service, volume } from "railway/iac";
 
 export const partial = "workers";
 
@@ -43,7 +42,13 @@ const WORKERS = {
   // Watches /api/estado/ and /api/health/. No recipients configured (owner
   // decision pending): it only writes ERROR lines to its log.
   monitor: { comando: "python manage.py vigilar_estado --intervalo 60", memoria: 512 },
-} satisfies Record<string, { comando: string; memoria: number; drenaje?: number }>;
+  // Daily pg_dump, restored into a throwaway database to verify it, keeping the
+  // newest RESPALDOS_CONSERVAR files. Writes to its own volume at /respaldos.
+  respaldos: { comando: "python manage.py correr_periodicas respaldar --intervalo 86400", memoria: 1024, drenaje: 60, volumen: "/respaldos" },
+} satisfies Record<string, { comando: string; memoria: number; drenaje?: number; volumen?: string }>;
+
+// Volume size for the backups. Railway bills the space used, not this size.
+const VOLUMEN_RESPALDOS_MB = 5 * 1024;
 
 export default defineRailway((ctx) => {
   const entorno = ENTORNOS[ctx.environment];
@@ -75,11 +80,14 @@ export default defineRailway((ctx) => {
     integraciones: { SALUD_INTEGRACIONES_PERMITIDAS: api("SALUD_INTEGRACIONES_PERMITIDAS") },
     // Public API domain: always reachable, unlike the IPv4/IPv6 private network.
     monitor: { MONITOR_HEALTH_URL: `https://${api("RAILWAY_PUBLIC_DOMAIN")}/api/health/` },
+    // Read by correr_periodicas when it builds the respaldar call (rotation).
+    respaldos: { RESPALDOS_CONSERVAR: "14" },
   };
 
   const servicios = Object.entries(WORKERS).map(([nombre, worker]) => {
     const { comando, memoria } = worker;
     const drenaje = "drenaje" in worker ? worker.drenaje : undefined;
+    const montaje = "volumen" in worker ? worker.volumen : undefined;
     return service(`${entorno.prefijo}-${nombre}`, {
       source: github("I-CORE-TEC/plexo", { branch: entorno.rama, rootDirectory: "/backend" }),
       // Same image as the API: redeploys on every backend change of the branch.
@@ -95,6 +103,10 @@ export default defineRailway((ctx) => {
         limitOverride: { containers: { cpu: 1, memoryBytes: memoria * MiB } },
       },
       env: { ...base, ...(extra[nombre as keyof typeof WORKERS] ?? {}) },
+      // entrypoint.sh hands the mounted volume (root-owned) to the app user.
+      ...(montaje
+        ? { volumeMounts: { [montaje]: volume(`${entorno.prefijo}-${nombre}-volumen`, { sizeMB: VOLUMEN_RESPALDOS_MB }) } }
+        : {}),
     });
   });
 
