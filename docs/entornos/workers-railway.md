@@ -89,6 +89,15 @@ railway logs -p $P -e $E -s plexo-qa-tiempos --lines 50
 - AGC is not mapped. Add it to `ENTORNOS` once AGC deploys from the `agc`
   branch and the analyst validated QA.
 
+## History
+
+- 09/12/2026: the first apply created the five workers, but the next plan
+  showed `deploy.restartPolicyType (null → "ON_FAILURE")` and
+  `deploy.restartPolicyMaxRetries (null → 10)` on all of them: the restart
+  policy in the file was not kept on creation. The respaldos apply set it
+  again. After any apply, run `railway config plan --file .railway/workers.ts`
+  once more; it must say `0 to add, 0 to change, 0 to destroy`.
+
 ## Rollback
 
 - Stop one worker without deleting it: scale it to 0 replicas in the Railway
