@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
 import { Ayuda, Badge, Button, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
-import { fechaHora } from "@/lib/format";
+import { fechaHora, plural } from "@/lib/format";
 import DetalleAutorizacion, { ErrorAutorizacion, EstadoAutorizacion, PaginasAutorizacion } from "./DetalleAutorizacion";
 import { POR_PAGINA } from "@/api/queries";
 
@@ -45,7 +45,7 @@ export default function AutorizacionesCaso({ caso, ocupadoClinica }) {
     {consulta.isLoading ? <Spinner label="Consultando solicitudes del caso…" /> : consulta.error ? <ErrorAutorizacion error={consulta.error} reintentar={consulta.refetch} /> : <>
       {(consulta.data?.results || []).length ? <ul className="divide-y divide-division rounded-md border border-division">
         {consulta.data.results.map((s) => <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 p-3 text-sm">
-          <div><p className="font-semibold">{s.prestacion_nombre} · {s.cantidad_solicitada} unidades</p><p className="mt-1 text-texto-debil">{s.financiador_nombre} · {fechaHora(s.creado)}</p><div className="mt-2 flex flex-wrap gap-2"><EstadoAutorizacion estado={s.estado} />{s.urgente && <Badge tone="error">Urgente</Badge>}</div></div>
+          <div><p className="font-semibold">{s.prestacion_nombre} · {plural(s.cantidad_solicitada, "unidad", "unidades")}</p><p className="mt-1 text-texto-debil">{s.financiador_nombre} · {fechaHora(s.creado)}</p><div className="mt-2 flex flex-wrap gap-2"><EstadoAutorizacion estado={s.estado} />{s.urgente && <Badge tone="error">Urgente</Badge>}</div></div>
           <Button size="sm" variant="secondary" onClick={() => setDetalle(s.id)}>Ver solicitud {s.id}</Button>
         </li>)}
       </ul> : <p className="text-sm text-texto-debil">Este caso todavía no tiene solicitudes de autorización.</p>}

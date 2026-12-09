@@ -1,7 +1,7 @@
 """Bandeja administrativa acotada; nunca serializa la historia clínica del caso."""
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q, Sum
+from django.db.models import Count, Exists, F, OuterRef, Q, Sum
 from django.shortcuts import get_object_or_404
 from django.http import FileResponse, Http404
 from django.utils import timezone
@@ -113,6 +113,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
     puede_resolver = serializers.SerializerMethodField()
     puede_reenviar = serializers.SerializerMethodField()
     puede_anular = serializers.SerializerMethodField()
+    motivo_sin_acciones = serializers.SerializerMethodField()
 
     class Meta:
         model = m.SolicitudAutorizacion
@@ -121,7 +122,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
             "afiliado_nombre", "afiliado_numero", "documento", "estado", "revision", "cantidad_solicitada",
             "cantidad_aprobada", "cantidades", "plazo_respuesta", "vigencia_desde", "vigencia_hasta",
             "justificacion", "urgente", "motivo_resolucion", "evidencia", "numero_externo", "creado",
-            "actualizado", "puede_resolver", "puede_reenviar", "puede_anular"]
+            "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones"]
 
     def get_cantidades(self, obj) -> dict:
         comprometida, consumida = obj.cantidad_comprometida, obj.cantidad_consumida
@@ -135,6 +136,22 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
         return bool(self.context.get("financiador") and obj.estado in obj.ABIERTAS
             and (not obj.plazo_respuesta or obj.plazo_respuesta > timezone.now())
             and self.context.get("resuelve_autorizaciones", False))
+
+    def get_motivo_sin_acciones(self, obj) -> str | None:
+        """Por qué no se puede resolver; no cambia la regla de `puede_resolver`.
+
+        Precedencia: ámbito, estado terminal, permiso y, por último, plazo vencido
+        (quien no tiene permiso no debe ver un motivo que no puede corregir).
+        """
+        if self.get_puede_resolver(obj):
+            return None
+        if not self.context.get("financiador"):
+            return "ambito"
+        if obj.estado not in obj.ABIERTAS:
+            return "estado_terminal"
+        if not self.context.get("resuelve_autorizaciones", False):
+            return "sin_permiso"
+        return "plazo_vencido"
 
     def get_puede_reenviar(self, obj) -> bool:
         vigente = (tiene_cobertura(obj.afiliado)[0] and obj.convenio_vigente
@@ -170,6 +187,7 @@ def consulta_solicitudes():
     manual=extend_schema(request=SolicitarManualSerializer, responses=OpenApiTypes.OBJECT),
     opciones_manual=extend_schema(responses=OpenApiTypes.OBJECT),
     contexto=extend_schema(responses=OpenApiTypes.OBJECT),
+    conteos=extend_schema(parameters=[FiltrosAutorizaciones], responses=OpenApiTypes.OBJECT),
     resolver=extend_schema(request=ResolverAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
     reenviar=extend_schema(request=ReenviarAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
     anular=extend_schema(request=AnularAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
@@ -193,21 +211,28 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
         if getattr(self, "swagger_fake_view", False):
             return m.SolicitudAutorizacion.objects.none()
         f = self.ambito()
+        qs = self.filtrar(f, con_estado=True)
+        if f.get("estado") in m.SolicitudAutorizacion.ABIERTAS:
+            # Lo más urgente primero; sin plazo al final.
+            return qs.order_by(F("plazo_respuesta").asc(nulls_last=True), "creado", "pk")
+        return qs.order_by("creado", "pk")
+
+    def filtrar(self, f, *, con_estado):
         if f.get("financiador"):
             requerir_financiador(self.request.user, f["financiador"])
             qs = consulta_solicitudes().filter(pk__in=a.solicitudes_visibles_financiador(f["financiador"]).values("pk"))
         else:
             casos = a.casos_permitidos(self.request.user).filter(institucion_id=f["institucion"])
             qs = consulta_solicitudes().filter(institucion_id=f["institucion"], caso_id__in=casos.values("pk"))
-        for campo, lookup in (("hospital", "institucion_id"), ("caso", "caso_id"), ("estado", "estado"), ("origen", "origen"), ("urgente", "urgente"), ("desde", "creado__date__gte"), ("hasta", "creado__date__lte")):
+        for campo, lookup in (("hospital", "institucion_id"), ("caso", "caso_id"), *((("estado", "estado"),) if con_estado else ()), ("origen", "origen"), ("urgente", "urgente"), ("desde", "creado__date__gte"), ("hasta", "creado__date__lte")):
             if campo in f:
                 qs = qs.filter(**{lookup: f[campo]})
-        if f.get("grupo") == "resueltas":
+        if con_estado and f.get("grupo") == "resueltas":
             qs = qs.exclude(estado__in=m.SolicitudAutorizacion.ABIERTAS)
         if f.get("search"):
             texto = f["search"]
             qs = qs.filter(Q(afiliado__nombre__icontains=texto) | Q(afiliado__numero__icontains=texto) | Q(afiliado__documento__icontains=texto) | Q(numero_externo__icontains=texto))
-        return qs.order_by("creado", "pk")
+        return qs
 
     def serializar(self, obj, *, detalle=False, financiador=None):
         if financiador and not hasattr(self, "_resuelve_autorizaciones"):
@@ -243,6 +268,27 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
         response.data["opciones"] = {"instituciones": list(Institucion.objects.filter(pk__in=qs.values("institucion_id")).order_by("nombre", "pk").values("id", "nombre"))}
         self.auditar_lectura(pagina, f.get("financiador"))
         return response
+
+    @action(detail=False, methods=["get"])
+    def conteos(self, request):
+        """Totales de la bandeja con los mismos filtros que la lista, salvo estado y grupo.
+
+        Una sola fuente para las pestañas y para la tarjeta de Inicio.
+        """
+        f = {k: v for k, v in self.ambito().items() if k not in ("estado", "grupo")}
+        ahora = timezone.now()
+        abiertas = m.SolicitudAutorizacion.ABIERTAS
+        en_plazo = Q(plazo_respuesta__isnull=True) | Q(plazo_respuesta__gt=ahora)
+        datos = self.filtrar(f, con_estado=False).aggregate(
+            pendiente=Count("pk", filter=Q(estado="pendiente")),
+            observada=Count("pk", filter=Q(estado="observada")),
+            resueltas=Count("pk", filter=~Q(estado__in=abiertas)),
+            todas=Count("pk"),
+            vencidas_abiertas=Count("pk", filter=Q(estado__in=abiertas) & ~en_plazo),
+            pendiente_en_plazo=Count("pk", filter=Q(estado="pendiente") & en_plazo),
+            observada_en_plazo=Count("pk", filter=Q(estado="observada") & en_plazo),
+        )
+        return Response(datos)
 
     def retrieve(self, request, pk=None):
         obj = self.get_object()
