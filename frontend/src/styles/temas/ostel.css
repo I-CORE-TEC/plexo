@@ -1,0 +1,250 @@
+/*
+ * TEMA OSTEL — valores del design system OSTEL para los tokens de Plexo (#326).
+ *
+ * Kit: ostel-dev-kit 2026-12-05. Fuente: Figma OSTEL-DS. Los valores se copiaron
+ * acá (el repo no referencia archivos de afuera); si el kit cambia, se actualizan
+ * los primitivos de abajo y todo lo demás sigue por `var(--ostel-…)`.
+ *
+ * Cómo funciona: el build agrega `data-tema="ostel"` al <html> (VITE_CLIENTE).
+ * Este archivo NO cambia nombres de tokens ni clases: sólo les asigna otros
+ * valores. Se importa SIN capa desde index.css, justo después de tokens.css, para
+ * ganarle tanto a `.dark` (por especificidad) como a `.portal-paciente` (que vive
+ * en `@layer components`; lo que no tiene capa le gana a lo que sí).
+ *
+ * La landing comercial (`.landing`, Presentacion.jsx) conserva el tema base: por
+ * eso el claro y el oscuro excluyen `:not(:has(.landing))`. El portal del
+ * paciente es siempre claro (como en el tema base) y re-deriva su paleta de los
+ * valores claros del tema.
+ *
+ * Reglas de mapeo (token del kit → token de Plexo, ver docs/TEMAS-POR-CLIENTE.md):
+ *   - Cada token de Plexo lleva al final el token semántico del kit que lo origina.
+ *   - Como el claro (0,3,0) le gana al `.dark` base (0,1,0), el bloque claro asigna
+ *     TODO token de color que el `.dark` base redefine, y el bloque oscuro redefine
+ *     TODO token cuyo valor oscuro difiere del claro. Si no, se filtrarían valores
+ *     del tema base.
+ *   - Contraste AA: el texto secundario claro (slate-400/500/600, texto-suave,
+ *     texto-debil, texto-tenue) va a grafito-700 y no a grafito-600 (body-subtle del
+ *     kit): grafito-600 da 4,34:1 sobre el fondo grafito-50. Se verifica en
+ *     e2e/tema.spec.js.
+ *   - Sin equivalente en el kit: `--color-nodo-*` (categorías del diseñador de
+ *     flujos). Quedan con los valores base hasta que haya una paleta categórica
+ *     diseñada. `--radius-pill` tampoco se toca (personas y círculos de marca).
+ *     `--radius-xxs` (2px) del kit no tiene consumidor en Plexo: sólo documentado.
+ */
+
+/* ---- Claro (y portal del paciente) ---- */
+:root[data-tema="ostel"]:not(:has(.landing)),
+:root[data-tema="ostel"] .portal-paciente {
+  /* Primitivos del kit (privados del tema; nada fuera de este bloque usa hex). */
+  --ostel-blanco: #FFFFFF;
+  --ostel-magenta-50: #FDF2F7;
+  --ostel-magenta-100: #FBE4EF;
+  --ostel-magenta-200: #F7C8DE;
+  --ostel-magenta-300: #F09CC3;
+  --ostel-magenta-400: #E2619E;
+  --ostel-magenta-500: #CC2C7C;
+  --ostel-magenta-600: #B50763;
+  --ostel-magenta-700: #960652;
+  --ostel-magenta-800: #780844;
+  --ostel-magenta-900: #5E0A37;
+  --ostel-magenta-950: #3A031F;
+  --ostel-grafito-50: #F4F4F7;
+  --ostel-grafito-100: #E7E7EC;
+  --ostel-grafito-200: #DCDCE3;
+  --ostel-grafito-300: #C9C7D2;
+  --ostel-grafito-400: #A3A1AE;
+  --ostel-grafito-500: #8A8799;
+  --ostel-grafito-600: #74717F;
+  --ostel-grafito-700: #5B5966;
+  --ostel-grafito-800: #2A2733;
+  --ostel-grafito-900: #16131C;
+  --ostel-grafito-950: #0F0E13;
+  --ostel-exito-solido: #1F7A4D;
+  --ostel-exito-suave: #E3F2EA;
+  --ostel-exito-texto: #17603C;
+  --ostel-exito-suave-oscuro: #12301F;
+  --ostel-exito-texto-oscuro: #7FD3A5;
+  --ostel-advertencia-solido: #A15C00;
+  --ostel-advertencia-suave: #FDF0DC;
+  --ostel-advertencia-texto: #7A4500;
+  --ostel-advertencia-suave-oscuro: #3A2A0E;
+  --ostel-advertencia-texto-oscuro: #F2C27A;
+  --ostel-error-solido: #C4320A;
+  --ostel-error-suave: #FBE6E0;
+  --ostel-error-texto: #9A2A0B;
+  --ostel-error-suave-oscuro: #3B1810;
+  --ostel-error-texto-oscuro: #FF9E85;
+  --ostel-info-solido: #2457C5;
+  --ostel-info-suave: #E6ECFA;
+  --ostel-info-texto: #1D4799;
+  --ostel-info-suave-oscuro: #16233F;
+  --ostel-info-texto-oscuro: #9DB8F5;
+  --ostel-velo: rgb(15 14 19 / 0.6); /* grafito-950 al 60 % */
+  --ostel-velo-oscuro: rgb(0 0 0 / 0.6);
+  --ostel-sombra-overlay-sm: 0 4px 12px rgba(15, 14, 19, 0.12);
+  --ostel-sombra-overlay-lg: 0 12px 32px rgba(15, 14, 19, 0.18);
+
+  /* Marca */
+  --color-accent: var(--ostel-magenta-600); /* fg-brand */
+  --color-accent-hover: var(--ostel-magenta-700); /* bg-brand-strong */
+  --color-accent-50: var(--ostel-magenta-50); /* bg-brand-softer */
+  --color-accent-100: var(--ostel-magenta-100); /* bg-brand-soft */
+  --color-accent-fuerte: var(--ostel-magenta-600); /* bg-brand */
+  --color-sobre-accent: var(--ostel-blanco); /* text-white */
+  --color-brand-teal: var(--ostel-grafito-700); /* secundario: grafito */
+  --color-acento-aqua: var(--ostel-info-texto); /* fg-info */
+
+  /* Neutros (alias heredados) */
+  --color-ink: var(--ostel-grafito-900); /* heading */
+  --color-slate-900: var(--ostel-grafito-900); /* heading */
+  --color-slate-700: var(--ostel-grafito-700); /* body */
+  --color-slate-600: var(--ostel-grafito-700); /* body (AA) */
+  --color-slate-500: var(--ostel-grafito-700); /* body (AA) */
+  --color-slate-400: var(--ostel-grafito-700); /* body (AA) */
+  --color-border: var(--ostel-grafito-200); /* border-default */
+  --color-divider: var(--ostel-grafito-200); /* border-default */
+  --color-canvas: var(--ostel-grafito-50); /* bg-neutral-secondary */
+  --color-subtle: var(--ostel-grafito-50); /* bg-neutral-secondary */
+  --color-white: var(--ostel-blanco); /* bg-neutral-primary */
+  --color-input-border: var(--ostel-grafito-500); /* border-default-medium */
+  --color-danger: var(--ostel-error-solido); /* fg-danger */
+
+  /* Semánticos */
+  --color-fondo: var(--ostel-grafito-50); /* bg-neutral-secondary */
+  --color-superficie: var(--ostel-blanco); /* bg-neutral-primary */
+  --color-velo: var(--ostel-velo); /* grafito-950 al 60 % */
+  --color-modal-superficie: var(--ostel-blanco); /* bg-neutral-primary */
+  --color-superficie-2: var(--ostel-grafito-50); /* bg-neutral-secondary */
+  --color-borde: var(--ostel-grafito-200); /* border-default */
+  --color-division: var(--ostel-grafito-200); /* border-default */
+  --color-campo-borde: var(--ostel-grafito-500); /* border-default-medium */
+  --color-secundario: var(--ostel-grafito-50); /* bg-neutral-secondary */
+  --color-secundario-hover: var(--ostel-grafito-100); /* bg-neutral-tertiary */
+  --color-secundario-borde: var(--ostel-grafito-200); /* border-default */
+  --color-danger-fuerte: var(--ostel-error-solido); /* bg-danger */
+  --color-sobre-danger: var(--ostel-blanco); /* text-white */
+  --color-texto: var(--ostel-grafito-900); /* heading */
+  --color-texto-fuerte: var(--ostel-grafito-900); /* heading */
+  --color-texto-medio: var(--ostel-grafito-700); /* body */
+  --color-texto-suave: var(--ostel-grafito-700); /* body (AA) */
+  --color-texto-debil: var(--ostel-grafito-700); /* body (AA) */
+  --color-texto-tenue: var(--ostel-grafito-700); /* body (AA) */
+
+  /* Badges */
+  --color-badge-neutral-bg: var(--ostel-grafito-100); /* bg-neutral-tertiary */
+  --color-badge-neutral-fg: var(--ostel-grafito-800); /* fg-secondary */
+  --color-badge-info-bg: var(--ostel-info-suave); /* bg-info-soft */
+  --color-badge-info-fg: var(--ostel-info-texto); /* fg-info */
+  --color-badge-amber-bg: var(--ostel-advertencia-suave); /* bg-warning-soft */
+  --color-badge-amber-fg: var(--ostel-advertencia-texto); /* fg-warning */
+  --color-badge-green-bg: var(--ostel-exito-suave); /* bg-success-soft */
+  --color-badge-green-fg: var(--ostel-exito-texto); /* fg-success */
+  --color-badge-gray-bg: var(--ostel-grafito-100); /* bg-neutral-tertiary */
+  --color-badge-gray-fg: var(--ostel-grafito-700); /* body */
+  --color-badge-error-bg: var(--ostel-error-suave); /* bg-danger-soft */
+  --color-badge-error-fg: var(--ostel-error-texto); /* fg-danger-strong */
+
+  /* Avatares (paleta rotativa sobre primitivos del kit; texto blanco ≥ 4,5:1) */
+  --color-avatar-1: var(--ostel-magenta-600);
+  --color-avatar-2: var(--ostel-grafito-700);
+  --color-avatar-3: var(--ostel-info-solido);
+  --color-avatar-4: var(--ostel-exito-solido);
+  --color-avatar-5: var(--ostel-advertencia-solido);
+  --color-avatar-6: var(--ostel-magenta-800);
+
+  /* Tipografía */
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Radio del kit (4 px). --radius-pill no se toca. */
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+
+  /* Elevación: superficies planas; sólo los overlays llevan sombra. */
+  --shadow-card: none;
+  --shadow-float: var(--ostel-sombra-overlay-sm); /* overlay-sm */
+  --shadow-dropdown: var(--ostel-sombra-overlay-sm); /* overlay-sm */
+  --shadow-modal: var(--ostel-sombra-overlay-lg); /* overlay-lg */
+
+  /* Movimiento (las duraciones ya son 120/160/200 ms). */
+  --ease-salida: cubic-bezier(0, 0, 0.2, 1); /* ease del kit */
+
+  /* Degradados planos: el kit no usa degradados. */
+  --gradient-action: linear-gradient(var(--color-accent-fuerte), var(--color-accent-fuerte));
+  --gradient-action-hover: linear-gradient(var(--color-accent-hover), var(--color-accent-hover));
+  --gradient-brand: linear-gradient(var(--color-accent-fuerte), var(--color-accent-fuerte));
+  --gradient-login: var(--color-fondo);
+
+  /* Tokens semánticos nuevos (valores por defecto en tokens.css) */
+  --color-foco: var(--ostel-magenta-600); /* focus-ring */
+  --radius-foco: 4px;
+}
+
+/* ---- Oscuro (la clase `dark` va en <html>) ---- */
+:root[data-tema="ostel"].dark:not(:has(.landing)) {
+  /* Marca */
+  --color-accent: var(--ostel-magenta-400); /* fg-brand */
+  --color-accent-hover: var(--ostel-magenta-300); /* fg-brand-strong */
+  --color-accent-50: var(--ostel-magenta-950); /* bg-brand-softer */
+  --color-accent-100: var(--ostel-magenta-900); /* bg-brand-medium */
+  --color-accent-fuerte: var(--ostel-magenta-500); /* bg-brand */
+  --color-brand-teal: var(--ostel-grafito-400); /* secundario: grafito */
+  --color-acento-aqua: var(--ostel-info-texto-oscuro); /* fg-info */
+
+  /* Neutros (alias heredados) */
+  --color-ink: var(--ostel-grafito-900); /* sigue oscuro, como en el tema base */
+  --color-slate-900: var(--ostel-grafito-50); /* heading */
+  --color-slate-700: var(--ostel-grafito-400); /* body */
+  --color-slate-600: var(--ostel-grafito-400); /* body-subtle */
+  --color-slate-500: var(--ostel-grafito-400); /* body-subtle */
+  --color-slate-400: var(--ostel-grafito-400); /* body-subtle */
+  --color-border: var(--ostel-grafito-800); /* border-default */
+  --color-divider: var(--ostel-grafito-800); /* border-default */
+  --color-canvas: var(--ostel-grafito-950); /* bg-neutral-secondary */
+  --color-subtle: var(--ostel-grafito-900); /* bg-neutral-primary */
+  --color-input-border: var(--ostel-grafito-600); /* border-default-medium */
+  --color-danger: var(--ostel-error-texto-oscuro); /* fg-danger */
+
+  /* Semánticos */
+  --color-fondo: var(--ostel-grafito-950); /* bg-neutral-secondary */
+  --color-superficie: var(--ostel-grafito-900); /* bg-neutral-primary */
+  --color-velo: var(--ostel-velo-oscuro);
+  --color-modal-superficie: var(--ostel-grafito-800); /* bg-neutral-primary-medium */
+  --color-superficie-2: var(--ostel-grafito-950); /* bg-neutral-secondary */
+  --color-borde: var(--ostel-grafito-800); /* border-default */
+  --color-division: var(--ostel-grafito-800); /* border-default */
+  --color-campo-borde: var(--ostel-grafito-600); /* border-default-medium */
+  --color-secundario: var(--ostel-grafito-800); /* bg-neutral-tertiary */
+  --color-secundario-hover: var(--ostel-grafito-700); /* bg-quaternary-medium */
+  --color-secundario-borde: var(--ostel-grafito-700); /* border-secondary */
+  --color-texto: var(--ostel-grafito-50); /* heading */
+  --color-texto-fuerte: var(--ostel-grafito-50); /* heading */
+  --color-texto-medio: var(--ostel-grafito-400); /* body */
+  --color-texto-suave: var(--ostel-grafito-400); /* body-subtle */
+  --color-texto-debil: var(--ostel-grafito-400); /* body-subtle */
+  --color-texto-tenue: var(--ostel-grafito-400); /* body-subtle */
+
+  /* Badges */
+  --color-badge-neutral-bg: var(--ostel-grafito-800); /* bg-neutral-tertiary */
+  --color-badge-neutral-fg: var(--ostel-grafito-200); /* fg-secondary */
+  --color-badge-info-bg: var(--ostel-info-suave-oscuro); /* bg-info-soft */
+  --color-badge-info-fg: var(--ostel-info-texto-oscuro); /* fg-info */
+  --color-badge-amber-bg: var(--ostel-advertencia-suave-oscuro); /* bg-warning-soft */
+  --color-badge-amber-fg: var(--ostel-advertencia-texto-oscuro); /* fg-warning */
+  --color-badge-green-bg: var(--ostel-exito-suave-oscuro); /* bg-success-soft */
+  --color-badge-green-fg: var(--ostel-exito-texto-oscuro); /* fg-success */
+  --color-badge-gray-bg: var(--ostel-grafito-800); /* bg-neutral-tertiary */
+  --color-badge-gray-fg: var(--ostel-grafito-400); /* body */
+  --color-badge-error-bg: var(--ostel-error-suave-oscuro); /* bg-danger-soft */
+  --color-badge-error-fg: var(--ostel-error-texto-oscuro); /* fg-danger */
+
+  /* Elevación: el kit usa sombras negras más densas en oscuro. */
+  --shadow-float: 0 4px 12px rgba(0, 0, 0, 0.45); /* overlay-sm oscuro */
+  --shadow-dropdown: 0 4px 12px rgba(0, 0, 0, 0.45); /* overlay-sm oscuro */
+  --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.55); /* overlay-lg oscuro */
+
+  /* Foco */
+  --color-foco: var(--ostel-magenta-400); /* focus-ring oscuro */
+}

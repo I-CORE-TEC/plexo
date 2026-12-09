@@ -205,6 +205,18 @@
   --gradient-action: linear-gradient(to top right, #7031C7, #007A70);
   --gradient-action-hover: linear-gradient(to top right, #5B25A6, #00615A);
   --gradient-brand: linear-gradient(to top right, #7031C7, #03B8A8);
+
+  /* Tokens semánticos agregados para los temas por cliente (#326). Acá llevan
+     el valor que reproduce el tema base tal cual; un archivo de tema
+     (styles/temas/*.css) los pisa. Van en :root y no en @theme a propósito:
+     no generan utilidades ni obligan a regenerar `escalas.js`. */
+  /* Anillo de foco por teclado: color, grosor, separación y radio. */
+  --color-foco: var(--color-accent);
+  --foco-ancho: 2px;
+  --foco-separacion: 2px;
+  --radius-foco: 3px;
+  /* Fondo de la pantalla de login. */
+  --gradient-login: radial-gradient(ellipse 70% 58% at 50% 46%, color-mix(in srgb, var(--color-accent) 9%, var(--color-fondo)), var(--color-fondo) 75%);
 }
 
 /*

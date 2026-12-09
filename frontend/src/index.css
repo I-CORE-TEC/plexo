@@ -5,6 +5,10 @@
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "./styles/tokens.css";
+/* Tema de cliente (#326): SIN capa a propósito. Lo que no tiene capa le gana a
+   `.portal-paciente` (en @layer components); y su especificidad le gana a `.dark`.
+   Sólo actúa con `data-tema` en <html> (VITE_CLIENTE); sin eso no hace nada. */
+@import "./styles/temas/ostel.css";
 @import "tailwindcss/preflight.css" layer(base);
 @import "tailwindcss/utilities.css" layer(utilities);
 
@@ -47,9 +51,11 @@
     @keyframes presentacion-aparecer { from { opacity: 0; transform: translateY(5px); } }
   }
   .login-main {
-    background: radial-gradient(ellipse 70% 58% at 50% 46%, color-mix(in srgb, var(--color-accent) 9%, var(--color-fondo)), var(--color-fondo) 75%);
+    background: var(--gradient-login);
   }
   .login-pulso { color: color-mix(in srgb, var(--color-accent) 52%, transparent); }
+  /* Paleta propia del portal: siempre clara. Un tema de cliente la vuelve a
+     declarar desde sus valores claros (ver styles/temas/ostel.css). */
   .portal-paciente {
     --color-fondo: #F8F6FD;
     --color-superficie: #FFFFFF;
@@ -106,9 +112,9 @@
 
   /* Foco visible por teclado en cualquier control interactivo. */
   :focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
-    border-radius: 3px;
+    outline: var(--foco-ancho) solid var(--color-foco);
+    outline-offset: var(--foco-separacion);
+    border-radius: var(--radius-foco);
   }
   /* No mostrar el anillo cuando el foco proviene del mouse. */
   :focus:not(:focus-visible) {
