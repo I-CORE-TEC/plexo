@@ -1,28 +1,32 @@
-"""Equivalencias versionadas OSTEL -> modelo genérico (TIPODOC y CODPAR).
+"""Equivalencias OSTEL -> modelo genérico (TIPODOC y CODPAR), leídas del catálogo.
 
-Decisión interna en nombre de OSTEL (02/12/2026, DI-2 y DI-3): OSTEL no
-respondió, así que estas tablas son una interpretación propia, revisable. Se
-basan en el diccionario de parentescos informado el 20/10 y en el catálogo
-00-05 de #142. Para revisarlas basta editar las tablas y subir
-`VERSION_EQUIVALENCIAS`; los lotes ya aplicados conservan el original (CODPAR
-y TIPODOC) sin tocar. La clasificación genérica nunca revela discapacidad: el
-CODPAR sólo vive en el bloque protegido de salud.
+La fuente es el diccionario de códigos de OSTEL, cargado como datos del
+financiador (`CodigoFinanciador`, tablas `tipos_documento` y `parentescos`) con
+`cargar_diccionario_ostel`. Para actualizar una equivalencia basta recargar el
+diccionario: no hay tablas en el código. Sólo se fija aquí qué significan las
+claves oficiales de OSTEL (CODSSS y CODAFIP) para el modelo genérico; el
+código propio (CODPAR) nunca se interpreta por su prefijo. Un lote conserva
+siempre el original (CODPAR y TIPODOC) sin tocar. La clasificación genérica
+nunca revela discapacidad: el CODPAR sólo vive en el bloque protegido de salud.
 """
+from .models import CodigoFinanciador
 from .ostel_importacion import _texto
 
-VERSION_EQUIVALENCIAS = "2026-12-02-interna"
+VERSION_EQUIVALENCIAS = "2026-12-09-catalogo-ostel"
 
-TIPOS_DOCUMENTO = {"1": "DNI", "2": "LE", "3": "LC", "4": "CI", "5": "PAS"}
-TIPOS_LITERALES = ("DNI", "LE", "LC", "CI", "PAS", "OTRO")
-
-# Prefijos de 2 caracteres del diccionario OSTEL (H01-H15 comparten "H0"/"H1").
-_CONYUGE = {"CO", "XC"}
-_CONVIVIENTE = {"CC", "XQ"}
-_HIJO_SEGUN_SEXO = {"H0", "H1", "HJ", "ME", "IN", "MD", "XH", "XJ", "XI", "XM", "XD"}
-_OTRO = {"MG", "PA", "PP", "HE", "TI", "SO", "AB", "NI", "MF", "OT", "XG", "XE", "XP", "XN", "XO"}
-# Catálogo numérico de #142.
-_NUMERICO = {"01": "conyuge", "05": "otro"}
-_NUMERICO_HIJO = {"02", "03", "04"}
+TABLA_TIPOS = "tipos_documento"
+TABLA_PARENTESCOS = "parentescos"
+# Valores del modelo `Afiliado.tipo_documento` que el archivo puede traer tal cual.
+TIPOS_LITERALES = ("DNI", "LE", "LC", "CI", "PAS", "OTRO", "DU", "ET", "CM")
+# CODSSS de TIPODOC -> modelo; el único alias es PA (pasaporte) -> PAS.
+_ALIAS_TIPO = {"PA": "PAS"}
+# CODSSS de PARIENTE (SSS): 00 titular, 01 cónyuge, 02 conviviente,
+# 03/04/05/09 hijo o hija según sexo, 07/08 otro vínculo.
+_SSS_FIJO = {"01": "conyuge", "02": "conviviente", "07": "otro", "08": "otro"}
+_SSS_HIJO = {"03", "04", "05", "09"}
+# CODAFIP, sólo cuando la fila no trae CODSSS.
+_AFIP_FIJO = {"1": "conyuge", "3": "otro", "5": "otro", "6": "otro", "7": "otro", "9": "otro"}
+_AFIP_HIJO = {"2"}
 
 
 def _codigo(valor):
@@ -32,44 +36,62 @@ def _codigo(valor):
         return ""
 
 
-def tipo_documento(valor):
-    """Valor del modelo para un TIPODOC, o None si no hay equivalencia."""
+def _atributo(fila, nombre, ancho=0):
+    codigo = _codigo((fila or {}).get(nombre))
+    return codigo.zfill(ancho) if codigo.isdigit() else codigo
+
+
+def catalogo(financiador):
+    """Catálogo del financiador, cargado una vez (una consulta) para todo un lote."""
+    resultado = {TABLA_TIPOS: {}, TABLA_PARENTESCOS: {}}
+    filas = CodigoFinanciador.objects.filter(
+        financiador=financiador, tabla__in=tuple(resultado)).values_list("tabla", "codigo", "atributos")
+    for tabla, codigo, atributos in filas:
+        resultado[tabla][codigo.strip().upper()] = atributos or {}
+    return resultado
+
+
+def tipo_documento(valor, catalogo):
+    """Valor del modelo para un TIPODOC, o None si no hay equivalencia.
+
+    Primero el diccionario del financiador (CODSSS); sin esa fila, sólo se
+    acepta un valor literal del modelo (DNI, PAS...).
+    """
     codigo = _codigo(valor)
-    if codigo in TIPOS_DOCUMENTO:
-        return TIPOS_DOCUMENTO[codigo]
+    fila = ((catalogo or {}).get(TABLA_TIPOS) or {}).get(codigo)
+    if fila is not None:
+        sss = _atributo(fila, "CODSSS")
+        sss = _ALIAS_TIPO.get(sss, sss)
+        return sss if sss in TIPOS_LITERALES else None
     return codigo if codigo in TIPOS_LITERALES else None
 
 
-def es_titular(codpar):
-    codigo = _codigo(codpar)
-    return codigo in ("AAA", "00")
+def _fila_parentesco(codpar, catalogo):
+    return ((catalogo or {}).get(TABLA_PARENTESCOS) or {}).get(_codigo(codpar))
 
 
-def parentesco(codpar, sexo):
+def es_titular(codpar, catalogo):
+    fila = _fila_parentesco(codpar, catalogo)
+    return fila is not None and _atributo(fila, "CODSSS", 2) == "00"
+
+
+def parentesco(codpar, sexo, catalogo):
     """Clase genérica de `Afiliado.parentesco`; "" = pendiente de clasificar.
 
-    Hijo/hija sólo se resuelve con el sexo ya informado (F/M); nunca se infiere
-    del código.
+    Sale de CODSSS (o CODAFIP si falta) de la fila del catálogo, nunca del
+    prefijo del código. Hijo/hija sólo se resuelve con el sexo ya informado
+    (F/M); nunca se infiere. Un código fuera del catálogo queda pendiente.
     """
-    codigo = _codigo(codpar)
-    if not codigo or es_titular(codigo):
+    fila = _fila_parentesco(codpar, catalogo)
+    if fila is None:
         return ""
-    if codigo.isdigit() and len(codigo) == 1:
-        codigo = codigo.zfill(2)
     por_sexo = {"F": "hija", "M": "hijo"}
-    if codigo in _NUMERICO_HIJO:
+    sss = _atributo(fila, "CODSSS", 2)
+    if sss:
+        if sss in _SSS_HIJO:
+            return por_sexo.get(sexo, "")
+        return _SSS_FIJO.get(sss, "")
+    afip = _atributo(fila, "CODAFIP")
+    if afip in _AFIP_HIJO:
         return por_sexo.get(sexo, "")
-    if codigo in _NUMERICO:
-        return _NUMERICO[codigo]
-    prefijo, resto = codigo[:2], codigo[2:]
-    if resto and not resto.isdigit():
-        return ""  # sólo se acepta el prefijo del diccionario con numeración (H01, XD1), no texto libre
-    if prefijo in _CONYUGE:
-        return "conyuge"
-    if prefijo in _CONVIVIENTE:
-        return "conviviente"
-    if prefijo in _HIJO_SEGUN_SEXO:
-        return por_sexo.get(sexo, "")
-    if prefijo in _OTRO:
-        return "otro"
-    return ""
+    return _AFIP_FIJO.get(afip, "")

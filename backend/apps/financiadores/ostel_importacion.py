@@ -40,9 +40,10 @@ CAMPOS = ("numero_interno", "numero", "documento", "cuil", "nombre")
 COLUMNA = dict(zip(CAMPOS, ("NUMERO", "NROAFI", "NRODOC", "CUIL", "APENOM")))
 # `original` conserva las 40 columnas del archivo, sin homologar: es la
 # evidencia completa de cada fila. Las familias NO se arman aquí: se vinculan
-# aparte (familia_ostel) con CUILTIT y NROREF. TIPODOC se homologa con
-# equivalencias_ostel (decisión interna, versionada); CODPAR sólo se clasifica
-# al vincular la familia. CODLOCA no se homologa.
+# aparte (familia_ostel) con CUILTIT y NROREF. TIPODOC se homologa con el
+# catálogo de OSTEL cargado como datos del financiador (equivalencias_ostel,
+# tabla `tipos_documento`); CODPAR sólo se clasifica al vincular la familia,
+# con la tabla `parentescos`. CODLOCA no se homologa.
 ORIGINAL = COLUMNAS
 
 # Ficha que OSTEL actualiza al aplicar (nuevos y existentes). Un valor vacío
@@ -92,7 +93,19 @@ def _json(valor):
     return valor.isoformat() if isinstance(valor, (date, datetime)) else valor
 
 
-def _ficha(raw):
+def _tipo_documento(tipo, catalogo):
+    """(valor del modelo, advertencia) para un TIPODOC no vacío; valor None si no hay equivalencia."""
+    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
+    homologado = equivalencias_ostel.tipo_documento(tipo, catalogo)
+    if homologado:
+        return homologado, ""
+    if not (catalogo or {}).get(equivalencias_ostel.TABLA_TIPOS):
+        return None, ("TIPODOC sin equivalencia: el financiador no tiene cargado el diccionario "
+                      "de tipos de documento; no se actualiza el tipo de documento.")
+    return None, "TIPODOC sin equivalencia; no se actualiza el tipo de documento."
+
+
+def _ficha(raw, catalogo=None):
     """Devuelve (ficha, advertencias, campos advertidos); nunca rechaza la fila por la ficha.
 
     `campos` va alineado con las advertencias: al corregir un campo en la
@@ -127,14 +140,13 @@ def _ficha(raw):
         ficha["sexo"] = sexo
     elif sexo not in (None, ""):
         avisar("sexo", "SEXO sin equivalencia; no se actualiza el sexo.")
-    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
     tipo = raw.get("TIPODOC")
     if not _admitido(tipo) or _texto(tipo):
-        homologado = equivalencias_ostel.tipo_documento(tipo)
+        homologado, aviso = _tipo_documento(tipo, catalogo)
         if homologado:
             ficha["tipo_documento"] = homologado
         else:
-            avisar("tipo_documento", "TIPODOC sin equivalencia; no se actualiza el tipo de documento.")
+            avisar("tipo_documento", aviso)
     nacimiento = raw.get("FEC_NAC")
     if isinstance(nacimiento, datetime):
         nacimiento = nacimiento.date()
@@ -148,6 +160,25 @@ def _ficha(raw):
     elif provincia not in (None, ""):
         avisar("provincia", "CODPROV sin equivalencia de provincia; no se actualiza la provincia.")
     return ficha, avisos, campos
+
+
+def _rehomologar_tipo(ficha, original, catalogo):
+    """Recalcula `tipo_documento` desde el TIPODOC original con el catálogo vigente.
+
+    Una fila previsualizada con una equivalencia anterior no debe escribirla;
+    el tipo no es editable en la revisión, así que el original manda.
+    """
+    if "TIPODOC" not in original:
+        return
+    ficha.pop("tipo_documento", None)
+    try:
+        if not _texto(original["TIPODOC"]):
+            return
+    except ValidationError:
+        return
+    homologado, _ = _tipo_documento(original["TIPODOC"], catalogo)
+    if homologado:
+        ficha["tipo_documento"] = homologado
 
 
 def _ficha_corregida(valores):
@@ -424,6 +455,8 @@ def previsualizar(*, financiador, usuario, archivo, clave, fuente="base", cobert
     libro = load_workbook(BytesIO(contenido), read_only=True, data_only=False, keep_links=False)
     filas = []
     existentes = {o.documento: o for o in Afiliado.objects.filter(financiador=financiador)}
+    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
+    catalogo = equivalencias_ostel.catalogo(financiador)  # una vez por lote
     try:
         for hoja in libro:
             posiciones = {f.numero for f in lectura.filas[hoja.title]}
@@ -445,7 +478,7 @@ def previsualizar(*, financiador, usuario, archivo, clave, fuente="base", cobert
                     d = dict.fromkeys(CAMPOS, "")
                     error = "Tipos de identificadores no admitidos. Corregí el archivo y volvé a cargarlo."
                     bloqueo = [COLUMNA[k] for k in CAMPOS if not _admitido(raw[COLUMNA[k]])]
-                ficha, advertencias, advertidos = _ficha(raw)
+                ficha, advertencias, advertidos = _ficha(raw, catalogo)
                 # Contrato 4: la evidencia de baja ya no bloquea la fila;
                 # _clasificar la agrupa como baja o conflicto.
                 baja = fuente == "bajas" or raw.get("ESTADO") == "B" or raw.get("FECBAJ") is not None
@@ -576,6 +609,8 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
     Financiador.objects.select_for_update(no_key=True).get(pk=lote.financiador_id)
     repetidos = _repetidos(lote)
     elegidas = [f for f in lote.filas if f["estado"] == "valida" and (not contrato or f.get("grupo") in grupos)]
+    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
+    catalogo = equivalencias_ostel.catalogo(lote.financiador)
     for fila in elegidas[:100]:
         try:
             with transaction.atomic():
@@ -607,6 +642,7 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
                 # OSTEL pisa la ficha administrativa; editar_ficha registra el
                 # delta anterior/nuevo en el historial y sube la revisión.
                 ficha = dict(fila.get("ficha") or {})
+                _rehomologar_tipo(ficha, fila["original"], catalogo)
                 if "fecha_nacimiento" in ficha:
                     ficha["fecha_nacimiento"] = date.fromisoformat(ficha["fecha_nacimiento"])
                 entrada.update(ficha)

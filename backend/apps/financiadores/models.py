@@ -169,7 +169,7 @@ class Afiliado(models.Model):
     finalizado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="afiliaciones_finalizadas")
     motivo_finalizacion = models.CharField(max_length=255, blank=True)
     revision = models.PositiveIntegerField(default=1, db_default=1)
-    tipo_documento = models.CharField(max_length=5, blank=True, choices=[(x, x) for x in ("DNI", "LE", "LC", "CI", "PAS", "OTRO")], default='', db_default='')
+    tipo_documento = models.CharField(max_length=5, blank=True, choices=[(x, x) for x in ("DNI", "LE", "LC", "CI", "PAS", "OTRO", "DU", "ET", "CM")], default='', db_default='')
     cuil = models.CharField(max_length=11, blank=True, default='', db_default='')
     nombres = models.CharField(max_length=160, blank=True, default='', db_default='')
     apellidos = models.CharField(max_length=160, blank=True, default='', db_default='')
