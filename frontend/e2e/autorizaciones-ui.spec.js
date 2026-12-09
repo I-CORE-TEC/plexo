@@ -7,7 +7,7 @@ const base = {
   id: 91, financiador: 21, financiador_nombre: "Mutual del Río", institucion: 2, institucion_nombre: "Hospital Ficticio",
   caso: 41, prestacion: 7, prestacion_nombre: "Consulta", afiliado_nombre: "Persona Ficticia", afiliado_numero: "00025", documento: "00123456",
   estado: "pendiente", revision: 1, cantidad_solicitada: 2, cantidad_aprobada: 0, cantidades: { disponible: 0, comprometida: 0, consumida: 0 },
-  intento, justificacion: "Solicitud para continuidad del tratamiento", urgente: false, creado: "2026-09-16T12:00:00Z", plazo_respuesta: "2026-09-18T12:00:00Z",
+  intento, justificacion: "Solicitud para continuidad del tratamiento", urgente: false, creado: "2026-09-16T12:00:00Z", plazo_respuesta: "2099-09-18T12:00:00Z",
   puede_resolver: true, puede_reenviar: false, puede_anular: false, historial: [{ id: 1, estado: "pendiente", motivo: "Solicitud inicial", usuario_nombre: "Admisión", creado: "2026-09-16T12:00:00Z" }],
 };
 
