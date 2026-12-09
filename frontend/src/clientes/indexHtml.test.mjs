@@ -49,6 +49,13 @@ test("resolverImportLanding fija la landing a las variantes base", () => {
     assert.equal(resolverImportLanding("@/components/Logo", imp), "@/components/LogoBase");
     assert.equal(resolverImportLanding("@/components/ui", imp), null);
   }
+  // El alias «@» de Vite corre antes que los plugins: el import llega ya resuelto.
+  const imp = "/app/src/pages/Presentacion.jsx";
+  assert.equal(resolverImportLanding("/app/src/lib/marca", imp), "@/lib/marcaBase");
+  assert.equal(resolverImportLanding("C:/a/frontend/src/components/Logo", imp), "@/components/LogoBase");
+  assert.equal(resolverImportLanding("C:\\a\\frontend\\src\\lib\\marca.js", imp), "@/lib/marcaBase");
+  assert.equal(resolverImportLanding("/app/src/lib/marcaBase", imp), null);
+  assert.equal(resolverImportLanding("/app/src/components/LogoBase", imp), null);
   assert.equal(resolverImportLanding("@/lib/marca", "/a/src/pages/Login.jsx"), null);
   assert.equal(resolverImportLanding("@/lib/marca", undefined), null);
 });

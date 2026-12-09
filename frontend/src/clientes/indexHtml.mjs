@@ -33,7 +33,10 @@ export function aplicarIdentidadAlHtml(html, { perfil, nombre, favicon }) {
 export function resolverImportLanding(source, importer) {
   if (!importer) return null;
   if (!importer.replaceAll("\\", "/").endsWith("/src/pages/Presentacion.jsx")) return null;
-  if (source === "@/lib/marca") return "@/lib/marcaBase";
-  if (source === "@/components/Logo") return "@/components/LogoBase";
+  // El alias «@» de Vite se aplica antes que los plugins, así que el import puede
+  // llegar como «@/lib/marca» o ya resuelto a «<raíz>/src/lib/marca(.js)».
+  const destino = source.replaceAll("\\", "/").replace(/\.jsx?$/, "");
+  if (destino === "@/lib/marca" || destino.endsWith("/src/lib/marca")) return "@/lib/marcaBase";
+  if (destino === "@/components/Logo" || destino.endsWith("/src/components/Logo")) return "@/components/LogoBase";
   return null;
 }
