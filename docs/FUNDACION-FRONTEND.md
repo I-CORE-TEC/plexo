@@ -54,6 +54,13 @@ Hay dos niveles y hay que usar el correcto:
 <div className="bg-white border-border text-slate-600">        {/* no */}
 ```
 
+### Temas por cliente
+
+Un build puede elegir un perfil de cliente (`VITE_CLIENTE`) cuyo tema, en
+`src/styles/temas/`, reasigna estos mismos tokens sin cambiar sus nombres ni las
+clases de las pantallas. Sin la variable, rige el tema de Plexo. Ver
+[`TEMAS-POR-CLIENTE.md`](TEMAS-POR-CLIENTE.md).
+
 ### Los tres tokens que se desdoblan
 
 `accent`, `danger` y el texto encima de ellos cumplen papeles contradictorios: como

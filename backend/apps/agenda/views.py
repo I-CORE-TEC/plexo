@@ -15,7 +15,12 @@ from . import motor
 from .models import Agenda, Bloqueo, Disponibilidad, Turno
 from .serializers import (
     AgendaSerializer, BloqueoSerializer, DisponibilidadSerializer, TurnoSerializer,
+    instituciones_sin_identificar,
 )
+
+
+def _horarios_sin_paciente(horarios):
+    return [{**h, "paciente": None} for h in horarios]
 
 
 def _fecha(texto, por_defecto=None):
@@ -65,13 +70,16 @@ class AgendaViewSet(BaseModelViewSet):
         """
         agenda = self.get_object()
         fecha = _fecha(request.query_params.get("fecha"))
+        horarios = motor.horarios_del_dia(agenda, fecha)
+        if agenda.institucion_id in instituciones_sin_identificar(request.user):
+            horarios = _horarios_sin_paciente(horarios)
         return Response({
             "agenda": {"id": agenda.id, "nombre": agenda.nombre,
                        "sobreturnos_max": agenda.sobreturnos_max,
                        "modalidad": agenda.modalidad,
                        "enlace_virtual": agenda.enlace_virtual},
             "fecha": fecha,
-            "horarios": motor.horarios_del_dia(agenda, fecha),
+            "horarios": horarios,
         })
 
     @action(detail=True, methods=["get"])
@@ -88,13 +96,16 @@ class AgendaViewSet(BaseModelViewSet):
         # Siempre arranca en lunes: una semana que empieza un miércoles no se
         # puede comparar con la de al lado ni con el horario semanal cargado.
         lunes = pedida - timedelta(days=pedida.weekday())
+        dias = motor.grilla_de_dias(agenda, lunes, dias=7)
+        if agenda.institucion_id in instituciones_sin_identificar(request.user):
+            dias = [{**d, "horarios": _horarios_sin_paciente(d["horarios"])} for d in dias]
         return Response({
             "agenda": {"id": agenda.id, "nombre": agenda.nombre,
                        "sobreturnos_max": agenda.sobreturnos_max,
                        "modalidad": agenda.modalidad,
                        "enlace_virtual": agenda.enlace_virtual},
             "desde": lunes,
-            "dias": motor.grilla_de_dias(agenda, lunes, dias=7),
+            "dias": dias,
         })
 
     @action(detail=True, methods=["get"], url_path="proximos-libres")
@@ -174,7 +185,8 @@ class BloqueoViewSet(BaseModelViewSet):
         r = super().create(request, *args, **kwargs)
         bloqueo = Bloqueo.objects.select_related("agenda").get(pk=r.data["id"])
         afectados = motor.turnos_en_rango(bloqueo.agenda, bloqueo.desde, bloqueo.hasta)
-        r.data["turnos_afectados"] = TurnoSerializer(afectados, many=True).data
+        r.data["turnos_afectados"] = TurnoSerializer(
+            afectados, many=True, context=self.get_serializer_context()).data
         return r
 
 
@@ -230,7 +242,18 @@ class TurnoViewSet(BaseModelViewSet):
             qs = qs.filter(inicio__date__lte=_fecha(h))
         if p.get("excluir_retrospectivos") == "1":
             qs = qs.exclude(estado=Turno.Estado.REALIZADO)
+        # Buscar o filtrar por paciente contesta «¿esta persona tiene turno?»:
+        # donde el usuario no puede identificar al paciente, esas filas no entran.
+        if p.get("search") or p.get("ciudadano") not in (None, ""):
+            ocultas = instituciones_sin_identificar(self.request.user)
+            if ocultas:
+                qs = qs.exclude(agenda__institucion__in=ocultas)
         return qs
+
+    def get_serializer_context(self):
+        contexto = super().get_serializer_context()
+        contexto["instituciones_sin_identificar"] = instituciones_sin_identificar(self.request.user)
+        return contexto
 
     def create(self, request, *args, **kwargs):
         """

@@ -124,6 +124,8 @@ En **Pagos y cobros**, seleccioná septiembre, **Consultorios de cardiología** 
 
 Abajo, en **Cobros por completar**, mostrá una atención con arancel o responsable faltante. Abrí **Completar cobro** y cerrá sin guardar. “Primero se completa la información administrativa para crear la cuenta; eso todavía no registra un cobro”. Este bloque incluye todos los meses del área seleccionada.
 
+**Cobrar de más (saldo a favor).** Las cuentas de este escenario tienen la contraparte escrita a mano, así que un cobro mayor al pendiente se rechaza. Cuando la contraparte está identificada (cargos de cobertura de un financiador o copagos de un ciudadano, como los de Mutual del Valle en Hospital Central), la diferencia queda como **saldo a favor** y se aplica después a otra cuenta de la misma contraparte con **Aplicar saldo a favor**. Ver [Saldo a favor](README.md#saldo-a-favor).
+
 ### C. Dos fechas que responden preguntas distintas
 
 1. Cambiá el **Mes económico** a agosto. En **Pagos y cobros**, seleccioná **Consultorios de clínica médica** y **Por pagar**; buscá **Cooperativa Eléctrica del Bosque** y abrí la cuenta de **$110.000**. Mostrará pagos de **$50.000 en agosto** y **$60.000 en septiembre**.

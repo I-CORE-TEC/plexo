@@ -1,6 +1,6 @@
 """Contratos del escenario OSTEL: aislamiento, repetición y cobertura entre prestadores."""
 import json
-from datetime import datetime
+from datetime import date, datetime
 from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from threading import Barrier
@@ -28,13 +28,17 @@ from apps.registros.models import Ciudadano, HistoriaClinica
 
 
 class OstelGuardasTests(SimpleTestCase):
-    def test_rechaza_produccion_y_desarrollo_antes_de_consultar(self):
-        for entorno in ("produccion", "desarrollo"):
-            with self.subTest(entorno=entorno), override_settings(ENTORNO=entorno):
-                with self.assertRaisesMessage(CommandError, f"ENTORNO={entorno}"):
-                    call_command("seed_ostel_demo", stdout=StringIO())
+    @override_settings(ENTORNO="produccion", SEED_DEMO_OSTEL=True)
+    def test_production_refuses_before_database_access(self):
+        with self.assertRaisesMessage(CommandError, "ENTORNO=produccion"):
+            call_command("seed_ostel_demo", stdout=StringIO())
 
-    @override_settings(ENTORNO="demo")
+    @override_settings(ENTORNO="demo", SEED_DEMO_OSTEL=False, SEED_DEMO=True)
+    def test_disabled_flag_refuses_before_database_access(self):
+        with self.assertRaisesMessage(CommandError, "SEED_DEMO_OSTEL=True"):
+            call_command("seed_ostel_demo", stdout=StringIO())
+
+    @override_settings(ENTORNO="desarrollo", SEED_DEMO_OSTEL=True)
     def test_rechaza_motor_sin_bloqueo_postgresql_antes_de_consultar(self):
         with patch.object(connection, "vendor", "sqlite"):
             with self.assertRaisesMessage(CommandError, "exige PostgreSQL"):
@@ -42,7 +46,7 @@ class OstelGuardasTests(SimpleTestCase):
 
 
 @skipUnless(connection.vendor == "postgresql", "Requiere PostgreSQL aislado; SQLite no demuestra la carga.")
-@override_settings(ENTORNO="demo")
+@override_settings(ENTORNO="desarrollo", SEED_DEMO_OSTEL=True, SEED_DEMO=False)
 class OstelCargaTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -73,9 +77,42 @@ class OstelCargaTests(TestCase):
     def test_tres_convenios_un_padron_y_tarifas_diferentes(self):
         org = m.Financiador.objects.get(nombre=ORGANIZACION)
         self.assertEqual(m.Convenio.objects.filter(financiador=org, estado="activo").count(), 3)
-        self.assertEqual(m.Afiliado.objects.filter(financiador=org).count(), 24)
+        self.assertEqual(m.Afiliado.objects.filter(financiador=org).count(), 25)
         self.assertEqual(m.Afiliado.objects.filter(financiador=org, titular__isnull=False).count(), 18)
         self.assertEqual(set(m.ArancelConvenio.objects.filter(convenio__financiador=org, prestacion__codigo="OSTEL-CONS").values_list("importe", flat=True)), {22000, 28000})
+
+    def test_reingreso_valido_de_la_demo_se_previsualiza_y_se_aplica(self):
+        """#185: el afiliado finalizado de la semilla vuelve con el archivo `reingreso_demo`."""
+        from uuid import uuid4
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.financiadores.ostel_synthetic import generar_escenarios, generar_xlsx
+
+        org = m.Financiador.objects.get(nombre=ORGANIZACION)
+        afiliado = m.Afiliado.objects.get(financiador=org, numero="OSTEL-REING-001")
+        self.assertEqual(afiliado.documento, "99019025")
+        self.assertIsNotNone(afiliado.finalizado_en)
+        self.assertEqual(timezone.localtime(afiliado.finalizado_en).date(), date(2026, 10, 31))
+        plan = afiliado.plan
+        self.assertTrue(plan.activo)
+        lote = next(e for e in generar_escenarios() if e.codigo == "reingreso_demo").lotes[0]
+        cliente = APIClient()
+        cliente.force_authenticate(Usuario.objects.get(email=f"admin@{DOMINIO}"))
+        base = f"/api/financiadores/{org.pk}/"
+        previa = cliente.post(base + "previsualizar-ostel/", {
+            "archivo": SimpleUploadedFile("reingreso_demo.xlsx", generar_xlsx(lote)),
+            "clave": str(uuid4()), "fuente": "base",
+        }, format="multipart")
+        self.assertEqual(previa.status_code, 200, previa.data)
+        self.assertEqual([f["grupo"] for f in previa.data["filas"]], ["reingreso"])
+        self.assertEqual(previa.data["filas"][0]["estado"], "valida")
+        aplicada = cliente.post(base + "aplicar-ostel/", {
+            "importacion": previa.data["id"], "grupos": ["reingreso"], "motivo": "Reingreso ficticio de la demo",
+        }, format="json")
+        self.assertEqual(aplicada.status_code, 200, aplicada.data)
+        afiliado.refresh_from_db()
+        self.assertIsNone(afiliado.finalizado_en)
+        self.assertEqual(afiliado.plan_id, plan.pk)
+        self.assertEqual(afiliado.desde, date(2026, 11, 15))
 
     def test_cupo_compartido_sin_compartir_fichas_clinicas(self):
         org = m.Financiador.objects.get(nombre=ORGANIZACION)
@@ -121,6 +158,15 @@ class OstelCargaTests(TestCase):
         ocupadas = Cama.objects.filter(area__institucion__nombre__contains="Demo OSTEL", estado="ocupada")
         self.assertEqual(ocupadas.count(), 1)
         self.assertEqual(EstadiaCama.objects.filter(cama__in=ocupadas, hasta=None).count(), 1)
+
+    def test_internacion_reparte_el_gasto_por_horas_4_y_8(self):
+        from apps.finanzas.models import AtribucionReparto, ReglaRepartoActividad
+
+        regla = ReglaRepartoActividad.objects.get(base="horas_internacion")
+        atribuciones = AtribucionReparto.objects.filter(reparto__regla=regla, reparto__reemplazado_por__isnull=True)
+        self.assertEqual(
+            sorted((a.minutos_base, a.importe_centavos) for a in atribuciones), [(240, 33333), (480, 66667)],
+        )
 
     def test_el_afiliado_no_tiene_turnos_simultaneos_entre_prestadores(self):
         simultaneos = Turno.objects.filter(agenda__institucion__nombre__contains="Demo OSTEL").values(
@@ -176,7 +222,7 @@ class OstelCargaTests(TestCase):
 
 
 @skipUnless(connection.vendor == "postgresql", "Requiere PostgreSQL aislado.")
-@override_settings(ENTORNO="demo")
+@override_settings(ENTORNO="demo", SEED_DEMO_OSTEL=True)
 class OstelTurnosTempranosTests(TestCase):
     def test_miercoles_antes_de_abrir_no_duplica_inicio_por_el_fin_de_semana(self):
         ahora = timezone.make_aware(datetime(2026, 11, 4, 7, 0))
@@ -198,7 +244,7 @@ class OstelTurnosTempranosTests(TestCase):
 
 
 @skipUnless(connection.vendor == "postgresql", "Requiere PostgreSQL aislado.")
-@override_settings(ENTORNO="demo")
+@override_settings(ENTORNO="demo", SEED_DEMO_OSTEL=True)
 class OstelAtomicidadTests(TestCase):
     def test_colision_no_se_apropia_de_datos(self):
         org = m.Financiador.objects.create(nombre=ORGANIZACION, tipo="obra_social")
@@ -226,7 +272,7 @@ class OstelAtomicidadTests(TestCase):
 
 
 @skipUnless(connection.vendor == "postgresql", "Requiere dos conexiones PostgreSQL reales.")
-@override_settings(ENTORNO="demo")
+@override_settings(ENTORNO="demo", SEED_DEMO_OSTEL=True)
 class OstelConcurrenciaTests(TransactionTestCase):
     def test_dos_cargas_simultaneas_crean_un_solo_escenario(self):
         barrera = Barrier(2)
@@ -248,5 +294,5 @@ class OstelConcurrenciaTests(TransactionTestCase):
         self.assertEqual(sorted(resultados), [False, True])
         self.assertEqual(Institucion.objects.count(), 3)
         self.assertEqual(m.Financiador.objects.count(), 1)
-        self.assertEqual(m.Afiliado.objects.count(), 24)
+        self.assertEqual(m.Afiliado.objects.count(), 25)
         self.assertEqual(Usuario.objects.count(), len(Command._emails()))

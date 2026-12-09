@@ -74,9 +74,6 @@ def _paciente_en(institucion, base):
         apellido=base.apellido,
         documento=documento,
         fecha_nacimiento=base.fecha_nacimiento,
-        # Es sólo una declaración histórica. La afiliación se consulta en el
-        # padrón y convenio del destino y se elige expresamente en el nuevo caso.
-        obra_social=base.obra_social,
         domicilio=base.domicilio,
         geografia=para_traslado(base.geografia),
     )

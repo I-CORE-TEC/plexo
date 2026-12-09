@@ -23,6 +23,7 @@ from apps.auditoria.models import AccesoClinico
 
 from apps.accounts.models import Usuario
 from apps.instituciones.models import Institucion
+from apps.limites_acciones import exigir_cupo
 from apps.registros.models import EntradaHistoria, normalizar_documento
 from apps.simulacion.perfiles import DOMINIO, es_cuenta_referencia
 from apps.casos.models import Caso
@@ -800,6 +801,7 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
             pagina = self.paginate_queryset(qs)
             auditar(request.user, "consultar_importaciones", org.pk, financiador=org)
             return self.get_paginated_response(s.ImportacionSerializer(pagina, many=True).data)
+        exigir_cupo(request, "importacion")
         from .importaciones import previsualizar_importacion
         d = datos(request, {"archivo": serializers.FileField(), "tipo": serializers.ChoiceField(choices=["padron", "consumos"]), "clave": serializers.UUIDField(),
             "cobertura_habilitada": serializers.BooleanField(required=False, default=None, allow_null=True)})
@@ -901,6 +903,7 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
     def subsanar_importacion(self, request, pk=None):
         from .importaciones import subsanar_importacion
         org = self.organizacion(escritura=True)
+        exigir_cupo(request, "importacion")
         d = datos(request, {
             "importacion": serializers.PrimaryKeyRelatedField(queryset=m.Importacion.objects.filter(financiador=org)),
             "fila": serializers.IntegerField(min_value=1), "revision": serializers.IntegerField(min_value=1),

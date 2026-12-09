@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 const lista = (results) => ({ count: results.length, next: null, previous: null, results });
 const instituciones = [{ id: 1, nombre: "Hospital Central", tipo: "Hospital" }, { id: 2, nombre: "Hospital Norte", tipo: "Hospital" }];
 const afiliacion = { id: 10, financiador_id: 4, financiador_nombre: "Mutual Actual", plan_id: 5, plan_nombre: "Plan Familiar", numero: "000071", desde: "2026-09-01", seleccionable: true, motivo: "" };
-const cobertura = (afiliaciones = [afiliacion]) => ({ habilitada: true, estado: afiliaciones.length > 1 ? "multiple" : afiliaciones.length ? "vigente" : "sin_padron", declaracion_legada: "Obra social anterior", afiliaciones });
-const paciente = (datos = {}) => ({ id: 7, nombre: "Ana", apellido: "de Prueba", documento: "00123456", institucion: 1, obra_social: "Obra social anterior", consentimiento: null, cobertura_administrativa: cobertura(), ...datos });
+const cobertura = (afiliaciones = [afiliacion]) => ({ habilitada: true, estado: afiliaciones.length > 1 ? "multiple" : afiliaciones.length ? "vigente" : "sin_padron", afiliaciones });
+const paciente = (datos = {}) => ({ id: 7, nombre: "Ana", apellido: "de Prueba", documento: "00123456", institucion: 1, consentimiento: null, cobertura_administrativa: cobertura(), ...datos });
 
 async function preparar(page, opciones = {}) {
   const estado = { pacientes: opciones.pacientes || [paciente()], configuracionError: opciones.configuracionError || false, errorBusqueda: false };
@@ -23,7 +23,7 @@ async function preparar(page, opciones = {}) {
       const body = request.postDataJSON();
       escrituras.push({ path, body, method: request.method() });
       if (path === "/ciudadanos/") {
-        const creado = paciente({ ...body, id: 99, cobertura_administrativa: opciones.habilitada === false ? { habilitada: false, estado: "no_habilitada", afiliaciones: [], declaracion_legada: body.obra_social } : cobertura([]) });
+        const creado = paciente({ ...body, id: 99, cobertura_administrativa: opciones.habilitada === false ? { habilitada: false, estado: "no_habilitada", afiliaciones: [] } : cobertura([]) });
         estado.pacientes.push(creado);
         return route.fulfill({ status: 201, json: creado });
       }
@@ -59,7 +59,7 @@ async function preparar(page, opciones = {}) {
   return { estado, escrituras, lecturas };
 }
 
-test("Admisión ve afiliaciones actuales múltiples y legado separado sin acceder a historia clínica", async ({ page }, testInfo) => {
+test("Admisión ve afiliaciones actuales múltiples sin acceder a historia clínica", async ({ page }, testInfo) => {
   const segunda = { ...afiliacion, id: 11, financiador_id: 6, financiador_nombre: "Obra Social Vigente", plan_nombre: "Plan Integral", numero: "000090" };
   const { lecturas, escrituras } = await preparar(page, { pacientes: [paciente({ cobertura_administrativa: cobertura([afiliacion, segunda]) })] });
   await page.goto("/pacientes/7");
@@ -69,7 +69,7 @@ test("Admisión ve afiliaciones actuales múltiples y legado separado sin accede
   await expect(resumen.getByText("Obra Social Vigente · Plan Integral", { exact: true })).toBeVisible();
   await expect(resumen.getByText("000071", { exact: true })).toBeVisible();
   await expect(resumen.getByText(/Vigente desde 01\/09\/2026/)).toHaveCount(2);
-  await expect(resumen.getByText("Cobertura declarada (dato anterior, sin verificar)")).toBeVisible();
+  await expect(resumen.getByText("Cobertura declarada (dato anterior, sin verificar)")).toHaveCount(0);
   await expect(resumen.getByText(/La afiliación de cada caso se elige al ingresar; no autoriza cargos/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Abrir historia" })).toHaveCount(0);
   expect(lecturas.some((p) => /historias-clinicas|\/cobertura\//.test(p))).toBe(false);
@@ -82,13 +82,12 @@ test("Admisión ve afiliaciones actuales múltiples y legado separado sin accede
   await resumen.screenshot({ path: testInfo.outputPath("cobertura-administrativa-movil.png") });
 });
 
-test("listado y buscador común distinguen afiliación vigente y texto sin verificar", async ({ page }) => {
-  await preparar(page, { pacientes: [paciente(), paciente({ id: 8, nombre: "Beatriz", cobertura_administrativa: undefined, obra_social: "Mutual declarada" })] });
+test("listado y buscador común muestran la afiliación vigente y nada del texto libre eliminado (#13)", async ({ page }) => {
+  await preparar(page, { pacientes: [paciente(), paciente({ id: 8, nombre: "Beatriz", cobertura_administrativa: undefined })] });
   await page.goto("/pacientes");
   await expect(page.getByRole("cell", { name: "Mutual Actual · Plan Familiar", exact: true })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Declarada: Mutual declarada", exact: true })).toBeVisible();
+  await expect(page.getByText(/^Declarada:/)).toHaveCount(0);
   await page.getByRole("combobox", { name: "Buscar paciente por nombre o documento", exact: true }).fill("Beatriz");
-  await expect(page.getByRole("listbox")).toContainText("Declarada: Mutual declarada");
   await page.getByRole("listbox").getByText("Beatriz de Prueba", { exact: true }).click();
   await expect(page.getByRole("region", { name: "Cobertura administrativa" })).toContainText("Sin verificación de afiliación");
 });
@@ -186,20 +185,18 @@ test("alta habilitada omite el texto de obra social y conserva los datos persona
   expect(escrituras[0].body).not.toHaveProperty("obra_social");
 });
 
-test("hospital no habilitado permite cargar cobertura etiquetada como declarada", async ({ page }) => {
+test("hospital no habilitado no ofrece cargar texto de obra social (#13)", async ({ page }) => {
   const { escrituras } = await preparar(page, { habilitada: false });
   await page.goto("/pacientes?nuevo=1");
-  await page.getByLabel("Nombre *", { exact: true }).fill("Nuevo Declarado");
-  await page.getByLabel("Financiador (opcional)").fill("Mutual informada");
+  await page.getByLabel("Nombre *", { exact: true }).fill("Nuevo Sin Texto");
+  await expect(page.getByLabel("Financiador (opcional)")).toHaveCount(0);
   await page.getByRole("button", { name: "Registrar paciente" }).click();
   await expect(page).toHaveURL(/\/pacientes\/99$/);
-  expect(escrituras[0].body.obra_social).toBe("Mutual informada");
-  const region = page.getByRole("region", { name: "Cobertura administrativa" });
-  await expect(region).toContainText("Cobertura estructurada no habilitada en este hospital");
-  await expect(region).toContainText("Mutual informada");
+  expect(escrituras[0].body).not.toHaveProperty("obra_social");
+  await expect(page.getByRole("region", { name: "Cobertura administrativa" })).toContainText("Cobertura estructurada no habilitada en este hospital");
 });
 
-test("editar otros datos en hospital habilitado conserva el legado sin enviarlo", async ({ page }) => {
+test("editar datos no envía ni muestra texto de obra social (#13)", async ({ page }) => {
   const { escrituras } = await preparar(page);
   await page.goto("/pacientes/7");
   await page.getByRole("button", { name: "Editar datos", exact: true }).click();
@@ -209,17 +206,17 @@ test("editar otros datos en hospital habilitado conserva el legado sin enviarlo"
   await expect(page.getByRole("status")).toContainText("Datos actualizados");
   expect(escrituras[0].body).toMatchObject({ domicilio: "Calle de prueba 123" });
   expect(escrituras[0].body).not.toHaveProperty("obra_social");
-  await expect(page.getByRole("region", { name: "Cobertura administrativa" })).toContainText("Obra social anterior");
 });
 
-test("editar un hospital no habilitado conserva la operatoria del dato declarado", async ({ page }) => {
-  const { escrituras } = await preparar(page, { habilitada: false, pacientes: [paciente({ cobertura_administrativa: { habilitada: false, estado: "no_habilitada", declaracion_legada: "Obra social anterior", afiliaciones: [] } })] });
+test("editar en un hospital no habilitado tampoco ofrece el texto de obra social (#13)", async ({ page }) => {
+  const { escrituras } = await preparar(page, { habilitada: false, pacientes: [paciente({ cobertura_administrativa: { habilitada: false, estado: "no_habilitada", afiliaciones: [] } })] });
   await page.goto("/pacientes/7");
   await page.getByRole("button", { name: "Editar datos", exact: true }).click();
-  await page.getByLabel("Cobertura declarada (sin verificar)").fill("Nueva declaración");
+  await expect(page.getByLabel("Cobertura declarada (sin verificar)")).toHaveCount(0);
+  await page.getByLabel("Domicilio", { exact: true }).fill("Otra calle 45");
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Datos actualizados");
-  expect(escrituras[0].body.obra_social).toBe("Nueva declaración");
+  expect(escrituras[0].body).not.toHaveProperty("obra_social");
 });
 
 test("un error de configuración se muestra, bloquea el alta y permite reintentar", async ({ page }) => {

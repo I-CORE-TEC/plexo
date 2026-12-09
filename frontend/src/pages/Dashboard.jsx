@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/api/client";
+import { useAuth } from "@/auth/AuthContext";
 import { useInstitucion } from "@/auth/InstitutionContext";
 import { Icon } from "@/components/icons";
 import { Badge, Card } from "@/components/ui";
@@ -10,6 +11,7 @@ import { EstadoError, EstadoVacio, Skeleton } from "@/components/ui/estados";
 import { useFiltroUrl } from "@/components/ui/filtros";
 import { antiguedad, casoId, duracionMinutos } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { puedeVerEstadoProcesos } from "@/lib/estadoProcesos";
 import { estadoCaso, estadoVersion, nombreNodo } from "@/lib/dominio";
 import { KpiDireccion, BarrasIngresos, ResumenDireccion, isoHoy, isoHace, fechaValida, isoAntes, fechaCorta, alertasOperacion } from "@/components/tablero";
 
@@ -153,6 +155,8 @@ const QUE_SE_ROMPE = {
   correo_institucional: "Las invitaciones y recuperaciones de acceso no se están enviando.",
   registro_accesos: "Hubo lecturas clínicas que no quedaron registradas: revisalas en el Admin.",
   cola_repartos: "Hay repartos de gastos esperando sin que nadie los procese.",
+  repartos_eventos: "Los repartos de gastos nuevos no se están procesando.",
+  integraciones: "Los envíos a sistemas externos («Enviar y seguir») quedan en cola sin salir.",
   wal_archivado:
     "Los cambios de la base no están saliendo del servidor: ante una caída se perdería más de 15 minutos, y el disco de la base se va llenando.",
   respaldo_base: "Hace más de una semana que no se saca la copia completa de la base fuera del servidor.",
@@ -169,15 +173,19 @@ const NOMBRE_PROCESO = {
   correo_institucional: "Correo institucional",
   registro_accesos: "Registro de accesos clínicos",
   cola_repartos: "Cola de repartos",
+  repartos_eventos: "Procesador de repartos",
+  integraciones: "Envíos a sistemas externos",
   wal_archivado: "Archivado continuo de la base",
   respaldo_base: "Copia completa de la base",
   respaldo_archivos: "Copia de archivos adjuntos",
 };
 
 function ProcesosDetenidos() {
+  const { user } = useAuth();
   const q = useQuery({
     queryKey: ["estado-procesos"],
     queryFn: () => api.get("/estado/"),
+    enabled: puedeVerEstadoProcesos(user),
     refetchInterval: REFRESCO_MS,
     refetchIntervalInBackground: false,
     // El endpoint contesta 503 cuando hay algo atrasado: es una respuesta
@@ -589,11 +597,17 @@ function CasosArea({ casos, onAbrir }) {
           </tr>
         </thead>
         <tbody>
-          {casos.map((c) => {
+          {casos.map((c, i) => {
             const est = estadoCaso[c.estado] || { label: c.estado, tone: "neutral" };
+            // Sin `id` el lector sólo tiene `reportes` en la institución: la fila
+            // cuenta el caso pero no lo identifica ni lo abre (AUD-039 P1).
             return (
-              <tr key={c.id} onClick={() => onAbrir(c.id)} className="cursor-pointer border-t border-division hover:bg-superficie-2">
-                <td className="max-w-48 truncate px-xl py-3 font-semibold">{c.paciente || "Sin paciente"}</td>
+              <tr
+                key={c.id ?? `oculto-${i}`}
+                onClick={c.id ? () => onAbrir(c.id) : undefined}
+                className={cn("border-t border-division", c.id && "cursor-pointer hover:bg-superficie-2")}
+              >
+                <td className="max-w-48 truncate px-xl py-3 font-semibold">{c.paciente || (c.id ? "Sin paciente" : "Paciente no visible")}</td>
                 <td className="px-xl py-3"><Badge tone={est.tone}>{est.label}</Badge></td>
                 <td className="px-xl py-3">
                   {PRIORIDAD_TONO[c.prioridad]
@@ -684,8 +698,10 @@ function TopDemoras({ items, onAbrir }) {
       {items.map((it, i) => (
         <li key={`${it.caso_id}-${i}`}>
           <button
-            onClick={() => onAbrir(it.caso_id)}
-            className="flex w-full items-center gap-2.5 border-t border-division px-xl py-2.5 text-left hover:bg-superficie-2"
+            // Sin `caso_id` (rol `reportes`) la demora se ve pero no se abre.
+            onClick={it.caso_id ? () => onAbrir(it.caso_id) : undefined}
+            disabled={!it.caso_id}
+            className="flex w-full items-center gap-2.5 border-t border-division px-xl py-2.5 text-left hover:bg-superficie-2 disabled:cursor-default disabled:hover:bg-transparent"
           >
             <span className={cn(
               "flex size-6 shrink-0 items-center justify-center rounded-pill text-xs font-bold",
@@ -698,7 +714,7 @@ function TopDemoras({ items, onAbrir }) {
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2 truncate text-md font-semibold">
-                {it.paciente || "Sin paciente"}
+                {it.paciente || (it.caso_id ? "Sin paciente" : "Paciente no visible")}
                 {it.urgente && <Badge tone="error">urgente</Badge>}
                 {repetidos.get(it.paciente) > 1 && (
                   <Badge tone="amber">{repetidos.get(it.paciente)} casos en cola</Badge>
@@ -708,7 +724,7 @@ function TopDemoras({ items, onAbrir }) {
                   del mismo paciente, que de otro modo salen idénticas salvo por
                   los minutos. */}
               <span className="block truncate text-xs text-texto-tenue">
-                {[casoId(it.caso_id), it.area, it.nodo].filter(Boolean).join(" · ")}
+                {[it.caso_id && casoId(it.caso_id), it.area, it.nodo].filter(Boolean).join(" · ")}
               </span>
             </span>
             <span className="shrink-0 font-bold tabular-nums" style={{ color: varEspera(it.espera_min) }}>

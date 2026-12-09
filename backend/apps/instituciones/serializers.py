@@ -1,6 +1,8 @@
 from rest_framework import serializers
 from apps.geografia.serializers import CampoGeografia, DomicilioSerializerMixin
 
+from apps.common import identifica_paciente
+
 from .models import Area, Box, Cama, EstadiaCama, Grupo, Institucion, Subarea
 
 
@@ -115,6 +117,16 @@ class InstitucionSerializer(DomicilioSerializerMixin, serializers.ModelSerialize
         read_only_fields = ["creada"]
 
 
+def _identifica_paciente(serializer, institucion_id) -> bool:
+    """Falso si quien lee sólo tiene `reportes` en esa institución (AUD-039 P1).
+
+    Decisión del dueño (tramo 4b): camas y estadías, como los turnos (#294), se
+    leen sin identificar al paciente con el rol `reportes`. El conjunto se calcula
+    una vez por serializer (o lo pasa la vista en el contexto).
+    """
+    return identifica_paciente(serializer, institucion_id)
+
+
 class CamaSerializer(serializers.ModelSerializer):
     estado_display = serializers.CharField(source="get_estado_display", read_only=True)
     sector = serializers.SerializerMethodField()
@@ -122,12 +134,14 @@ class CamaSerializer(serializers.ModelSerializer):
     paciente = serializers.SerializerMethodField()
     caso_id = serializers.IntegerField(source="caso.id", read_only=True, allow_null=True)
     disponible = serializers.BooleanField(read_only=True)
+    identifica_paciente = serializers.SerializerMethodField()
 
     class Meta:
         model = Cama
         fields = [
             "id", "area", "subarea", "sector", "nombre", "estado", "estado_display",
             "caso", "caso_id", "paciente", "desde", "motivo", "activa", "disponible",
+            "identifica_paciente",
         ]
         # El estado NO se escribe por PATCH: se mueve junto con la estadía del
         # paciente. Marcar «libre» una cama ocupada dejaría a alguien internado
@@ -152,6 +166,16 @@ class CamaSerializer(serializers.ModelSerializer):
     def get_sector(self, obj) -> str:
         return obj.sector_nombre
 
+    def get_identifica_paciente(self, obj) -> bool:
+        return _identifica_paciente(self, obj.area.institucion_id)
+
+    def to_representation(self, obj):
+        datos = super().to_representation(obj)
+        if not datos["identifica_paciente"]:
+            # `motivo` es texto libre: quien lo carga suele nombrar al paciente.
+            datos.update({"caso": None, "caso_id": None, "paciente": None, "motivo": ""})
+        return datos
+
     def get_paciente(self, obj) -> str | None:
         c = obj.caso
         if c is None or not c.ciudadano_id:
@@ -163,12 +187,22 @@ class EstadiaCamaSerializer(serializers.ModelSerializer):
     cama_nombre = serializers.CharField(source="cama.nombre", read_only=True)
     sector = serializers.SerializerMethodField()
     egreso_display = serializers.CharField(source="get_motivo_egreso_display", read_only=True)
+    identifica_paciente = serializers.SerializerMethodField()
 
     class Meta:
         model = EstadiaCama
         fields = ["id", "cama", "cama_nombre", "sector", "caso", "desde", "hasta",
-                  "motivo_egreso", "egreso_display"]
+                  "motivo_egreso", "egreso_display", "identifica_paciente"]
         read_only_fields = fields
+
+    def get_identifica_paciente(self, obj) -> bool:
+        return _identifica_paciente(self, obj.cama.area.institucion_id)
+
+    def to_representation(self, obj):
+        datos = super().to_representation(obj)
+        if not datos["identifica_paciente"]:
+            datos["caso"] = None
+        return datos
 
     def get_sector(self, obj) -> str:
         return obj.cama.sector_nombre

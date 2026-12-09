@@ -107,10 +107,16 @@ class UsuarioViewSet(BaseModelViewSet):
             return qs.none()
 
         if user.is_authenticated and not user.is_superuser and not tiene_capacidad(user, "gobierno_plataforma"):
-            # Uno mismo entra siempre: si no, quien no tiene membresía activa no
-            # podría ni leer su propia ficha.
+            # Decisión del dueño (tramo 4b, AUD-039 P2): "Solo administradores ven
+            # la lista completa". El padrón de una institución lo lee quien la
+            # administra (`config_institucional` ahí); el resto, sólo su propia
+            # ficha. Uno mismo entra siempre: si no, quien no tiene membresía
+            # activa no podría ni leer su propia ficha. Los selectores de personas
+            # (áreas, legajos, directorio) son todos pantallas de administración.
             qs = qs.filter(
-                Q(membresias__institucion__in=self.instituciones_del_usuario()) | Q(pk=user.pk)
+                Q(membresias__institucion_id__in=self._instituciones_administradas(),
+                  membresias__activo=True)
+                | Q(pk=user.pk)
             )
 
         if self.action in ("update", "partial_update", "destroy", "iniciar_recuperacion") and not self._alcance_global():
@@ -355,13 +361,44 @@ class LegajoProfesionalViewSet(BaseModelViewSet):
 
     def perform_create(self, serializer):
         self._verificar_persona(serializer)
+        self._exigir_todas_sus_instituciones(serializer.validated_data.get("usuario"))
         serializer.save()
 
     def perform_update(self, serializer):
         # El objeto ya está acotado por el queryset, pero `usuario` es escribible:
         # sin este chequeo se podía mover el legajo a una persona de otro centro.
         self._verificar_persona(serializer)
+        self._exigir_todas_sus_instituciones(serializer.instance.usuario)
+        self._exigir_todas_sus_instituciones(serializer.validated_data.get("usuario"))
         serializer.save()
+
+    def perform_destroy(self, instance):
+        self._exigir_todas_sus_instituciones(instance.usuario)
+        instance.delete()
+
+    def _exigir_todas_sus_instituciones(self, persona):
+        """El legajo de una persona compartida lo edita el superusuario o quien
+        administra TODAS sus instituciones (tramo 4b, AUD-039 P3).
+
+        Decisión del dueño: "Solo puede editarlo un superusuario o ambas
+        instituciones". Matrícula y especialidad son de la persona, no de una
+        institución: el admin de A solo no las cambia para B. «Ambas
+        instituciones» se lee como: quien edita tiene `config_institucional` en
+        cada institución donde la persona tiene una membresía activa (una
+        membresía global también cuenta como «otra»). El gobierno de plataforma
+        también puede, igual que con nombre y apellido.
+        """
+        user = self.request.user
+        if persona is None or user.is_superuser or tiene_capacidad(user, "gobierno_plataforma"):
+            return
+        administradas = {inst for inst in self.instituciones_del_usuario()
+                         if tiene_capacidad(user, "config_institucional", inst)}
+        otras = persona.membresias.filter(activo=True).exclude(institucion_id__in=administradas)
+        if otras.exists():
+            raise PermissionDenied(
+                "La persona también pertenece a otra institución: su matrícula y especialidad "
+                "las cambia el superusuario o quien administra todas sus instituciones."
+            )
 
     def _verificar_persona(self, serializer):
         user = self.request.user

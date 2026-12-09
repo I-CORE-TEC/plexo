@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from apps.common import identifica_paciente
+
 from apps.flujos.models import VersionFlujo
 
 from .models import Caso, EventoCaso, ItemFila, Notificacion, ValorCampo
@@ -38,6 +40,8 @@ class ItemFilaSerializer(serializers.ModelSerializer):
     # discrepar.
     rango = serializers.SerializerMethodField()
 
+    identifica_paciente = serializers.SerializerMethodField()
+
     class Meta:
         model = ItemFila
         # `llamado_at` y `atendido_at` se exponen porque son los tiempos que un
@@ -47,9 +51,20 @@ class ItemFilaSerializer(serializers.ModelSerializer):
             "id", "caso", "nodo", "nodo_titulo", "area", "area_nombre", "ticket",
             "persona", "urgente", "rango", "orden", "atendido", "ausente",
             "box", "box_nombre", "ingreso", "llamado_at", "atendido_at",
-            "veces_llamado",
+            "veces_llamado", "identifica_paciente",
         ]
         read_only_fields = ["ingreso", "llamado_at", "atendido_at"]
+
+    def get_identifica_paciente(self, obj) -> bool:
+        return identifica_paciente(self, obj.caso.institucion_id)
+
+    def to_representation(self, obj):
+        # AUD-039 P1 (tramo 4b): con sólo `reportes` en la institución la cola se
+        # cuenta sin decir quién espera. El CSV sale de esta misma representación.
+        datos = super().to_representation(obj)
+        if not datos["identifica_paciente"]:
+            datos.update({"persona": None, "caso": None})
+        return datos
 
     def get_rango(self, obj) -> int:
         # Mismo criterio que `motor.cola_ordenada`, que es quien ordena de verdad.

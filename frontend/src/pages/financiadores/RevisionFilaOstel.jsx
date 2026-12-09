@@ -35,7 +35,7 @@ function texto(valor) {
   return valor == null || valor === "" ? null : String(valor);
 }
 
-export default function RevisionFilaOstel({ edicion, setEdicion, ocupado, error, onGuardar, onCerrar }) {
+export default function RevisionFilaOstel({ edicion, setEdicion, ocupado, error, onGuardar, onCerrar, onRecargar }) {
   const lectura = edicion.lectura;
   const bloqueada = !!edicion.bloqueo_fuente;
   const cambiar = (grupo, campo, valor) => setEdicion({ ...edicion, [grupo]: { ...edicion[grupo], [campo]: valor } });
@@ -47,7 +47,10 @@ export default function RevisionFilaOstel({ edicion, setEdicion, ocupado, error,
   return createPortal(<Modal title={`${lectura ? "Detalle" : "Revisar"} de ${edicion.hoja} · fila ${edicion.fila_excel}`} width={880}
     onClose={ocupado ? undefined : onCerrar} footer={pie}>
     <div className="space-y-5" aria-label="Subsanar fila" role="region">
-      {error && <p role="alert" className="rounded-md bg-badge-error-bg p-3 text-badge-error-fg">{error}</p>}
+      {error && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md bg-badge-error-bg p-3 text-badge-error-fg">
+        <span>{error}</span>
+        {onRecargar && <Button type="button" size="sm" variant="secondary" disabled={ocupado} onClick={onRecargar}>Recargar lote</Button>}
+      </div>}
       {edicion.errores?.length > 0 && <p className="rounded-md bg-badge-amber-bg p-3 text-sm">{edicion.errores.join(" ")}</p>}
       {edicion.conflicto_cobertura && <p role="status" className="rounded-md bg-badge-amber-bg p-3 text-sm">Conflicto de cobertura: actualmente {edicion.conflicto_cobertura.actual ? "habilitada" : "sin habilitar"}; el lote solicita {edicion.conflicto_cobertura.solicitada ? "habilitarla" : "sólo registro administrativo"}. Al guardar con un motivo confirmás que se conserva la habilitación actual.</p>}
 

@@ -1,0 +1,16 @@
+/* <ostel-dial>: indicador de dial (carga y avance). Kit OSTEL 2026-12-05, adaptado a tokens de Plexo.
+   Geometría: 10 puntos equidistantes (≈27,1°), apertura de 116° a la derecha.
+   Se enciende del 1 al 0, como se marca un dial.
+   Con prefers-reduced-motion la carga queda fija (primer punto encendido) y solo se lee el texto. */
+.ostel-dial { display: inline-flex; align-items: center; gap: 12px; font-family: var(--font-sans); font-size: 0.875rem; color: var(--color-texto-debil); }
+.ostel-dial circle { fill: var(--color-division); }
+.ostel-dial circle.on { fill: var(--color-accent-fuerte); }
+.ostel-dial--loading circle { animation: ostel-dial-marcar 1.2s linear infinite; animation-delay: calc(var(--i) * 0.12s); }
+@keyframes ostel-dial-marcar {
+  0%, 100% { fill: var(--color-division); }
+  8%, 40% { fill: var(--color-accent-fuerte); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ostel-dial--loading circle { animation: none; }
+  .ostel-dial--loading circle:first-child { fill: var(--color-accent-fuerte); }
+}

@@ -44,7 +44,13 @@ jobs:
         run: node --experimental-vm-modules --test src/api/client.test.mjs src/auth/credencialesInstitucionales.test.mjs
 
       - name: Contrato geográfico (#136)
-        run: node --test src/lib/issue136_geografia.test.mjs
+        run: node --test src/lib/issue136_geografia.test.mjs src/lib/estadoProcesos.test.mjs
+
+      - name: Claves de operación de farmacia (#172)
+        run: node --test src/lib/claveOperacion.test.mjs src/lib/clavesFarmacia.test.mjs
+
+      - name: Perfiles de cliente y tema (#326)
+        run: node --test src/clientes/perfiles.test.mjs src/clientes/indexHtml.test.mjs src/clientes/ostel/ostel-dial.test.mjs
 
       - name: Auditor de clases
         # Tailwind escanea el código como texto: una clase mal escrita no rompe el

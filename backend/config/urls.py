@@ -27,7 +27,7 @@ from django.utils._os import safe_join
 from django.views.static import serve
 from drf_spectacular.utils import extend_schema
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenRefreshView
@@ -90,6 +90,19 @@ def health(_request):
     return JsonResponse({"status": "ok", "service": "salud"})
 
 
+class PuedeVerEstado(BasePermission):
+    message = "El estado de los procesos lo ven los administradores y el equipo de operación."
+
+    def has_permission(self, request, view):
+        from apps.common import tiene_alguna_capacidad
+
+        user = request.user
+        return bool(user and user.is_authenticated and (
+            user.is_superuser
+            or tiene_alguna_capacidad(user, ("config_institucional", "gobierno_plataforma"))
+        ))
+
+
 class EstadoView(APIView):
     """
     Qué está funcionando y qué se quedó callado.
@@ -107,7 +120,11 @@ class EstadoView(APIView):
     mirar sin interpretar el cuerpo.
     """
 
-    permission_classes = [IsAuthenticated]
+    # Decisión del dueño (tramo 4b, AUD-039 P4): "Limitarlo a administradores y
+    # operación". Administradores: `config_institucional` en alguna institución
+    # (rol admin). Operación: superusuario o gobierno de plataforma. El monitor
+    # `vigilar_estado` no pasa por acá: lee `latidos.estado()` directo.
+    permission_classes = [IsAuthenticated, PuedeVerEstado]
 
     # Se documenta a mano porque la respuesta se arma sin serializer. Va al
     # esquema y no excluida como la fachada FHIR: quien configura el monitoreo
@@ -117,7 +134,8 @@ class EstadoView(APIView):
         summary="Estado de los procesos periódicos",
         description=(
             "Latido del reloj del motor, los recordatorios de turno, la alerta de "
-            "saturación y el respaldo. Devuelve 503 si alguno se quedó callado, "
+            "saturación y el respaldo. Devuelve 503 si alguno se quedó callado o "
+            "acumuló fallos seguidos (estado «falló»), "
             "para que un monitor externo lo mire sin interpretar el cuerpo."
         ),
         responses={
@@ -129,9 +147,11 @@ class EstadoView(APIView):
                         "additionalProperties": {
                             "type": "object",
                             "properties": {
-                                "estado": {"type": "string", "enum": ["al día", "atrasado", "nunca"]},
+                                "estado": {"type": "string", "enum": ["al día", "atrasado", "nunca", "falló"]},
                                 "hace_segundos": {"type": "integer", "nullable": True},
                                 "detalle": {"type": "string"},
+                                "fallos_consecutivos": {"type": "integer"},
+                                "ultimo_fallo_hace_segundos": {"type": "integer"},
                             },
                         },
                     },

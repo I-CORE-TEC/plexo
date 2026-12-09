@@ -1,11 +1,16 @@
 from django.contrib import admin
 
+from apps.admin_lecturas import LecturaAuditadaAdmin, SoloOperadorExcepcionalAdmin
+
 from .models import CuentaPaciente, EventoPortal
 
 
 @admin.register(CuentaPaciente)
-class CuentaPacienteAdmin(admin.ModelAdmin):
+class CuentaPacienteAdmin(LecturaAuditadaAdmin, SoloOperadorExcepcionalAdmin, admin.ModelAdmin):
     """Para soporte: ver el estado y dar de baja una cuenta (`activa`).
+
+    La cuenta es del paciente, no de una institución: solo la abre el
+    superusuario, con motivo y registro de lectura (#172, AUD-042).
 
     La identidad y la contraseña no se editan desde acá: la identidad la da
     RENAPER y la contraseña la elige el paciente.
@@ -26,7 +31,7 @@ class CuentaPacienteAdmin(admin.ModelAdmin):
 
 
 @admin.register(EventoPortal)
-class EventoPortalAdmin(admin.ModelAdmin):
+class EventoPortalAdmin(LecturaAuditadaAdmin, SoloOperadorExcepcionalAdmin, admin.ModelAdmin):
     list_display = ["momento", "tipo", "email", "ip"]
     list_filter = ["tipo"]
     search_fields = ["email"]

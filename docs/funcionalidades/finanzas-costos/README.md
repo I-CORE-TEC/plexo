@@ -50,6 +50,14 @@ alcanzan información sensible. Son dieciocho acciones:
 > mano. Las heredadas se identifican como **Por rol** y no se revocan desde las
 > casillas.
 
+> **Corregido el 01/12/2026 (#10).** `corregir_costos` heredado por rol no se
+> aplicaba en la puerta de entrada de **Corregir costo** y **Corregir snapshot**:
+> el administrador veía «Corregir costos · Por rol» pero recibía 403. Ahora la
+> herencia vale también ahí; el alcance por institución lo sigue validando el
+> servicio (un administrador de A no corrige hechos de B). Aprobar el ajuste sigue
+> exigiendo una concesión explícita a otra persona, y una concesión explícita de
+> corrección sin información sensible sigue sin alcanzar.
+
 Cualquier otra persona las recibe de a una. Una persona de contabilidad puede
 tenerlas sin convertirse en administradora ni obtener permisos clínicos; y poder
 ver un gasto no concede acceso al registro financiero completo.
@@ -112,9 +120,16 @@ error o una restricción de permisos en uno no oculta ni convierte en cero a los
 demás. Son magnitudes distintas del mismo período y **no se suman**: el Resumen no
 publica un total común.
 
-**Gastos** muestra cinco cifras: aprobados, por aprobar, distribuido, sin distribuir
-y gastos mensuales pendientes. El aprobado ya contiene lo distribuido:
-**aprobado = distribuido + sin distribuir**. Las cifras corresponden al mes, área y
+**Gastos** muestra seis cifras: aprobados, por aprobar, distribuido, disponibilidad
+(sin actividad), sin distribuir y gastos mensuales pendientes. El aprobado ya contiene
+lo distribuido: **aprobado = distribuido + disponibilidad + sin distribuir**
+(#37, 03/12/2026). La *disponibilidad* es el saldo de gastos cuyo último reparto
+quedó «Sin actividad acreditada» (el área no tuvo atenciones en el mes): es un
+resultado conocido, distinto de «sin distribuir» (reparto pendiente o sin calcular) y
+de un dato faltante. La invariante se cumple en el total y en cada fila por área y
+concepto (prueba `DisponibilidadReportesTests`); mientras el reparto se actualiza,
+`distribuido`, `disponibilidad` y `sin_distribuir` se muestran como «Actualización
+pendiente». Abrir «Disponibilidad» lleva a los repartos con resultado «Sin actividad». Las cifras corresponden al mes, área y
 permisos elegidos, no necesariamente a todo el hospital.
 
 **Pagos y cobros** muestra cobros netos, pagos netos, su diferencia y la cantidad de
@@ -225,6 +240,34 @@ conteo ni para el reparto.
 **Institucional — sin área asignada** identifica gastos del hospital completo. No
 equivale a «todas las áreas».
 
+## Donaciones (valor de referencia)
+
+Una **donación** (por ejemplo, una camilla donada por una cooperadora) se registra
+como **categoría aparte**, con un **valor de referencia** en ARS (mayor que cero), el
+donante y una descripción opcional. Decisión del titular (#39): «Categoría aparte con
+valor de referencia».
+
+- **Registro separado del gasto** (`Donacion`, endpoint `reportes-finanzas/donaciones/`).
+  Se eligió un modelo propio y no una marca sobre `Gasto` o `ConceptoGasto` porque así
+  ninguna consulta, total, control mensual, reparto ni costo por atención puede
+  mezclarla con un gasto real por descuido de un filtro.
+- **Nunca suma** en Gastos aprobados, Por aprobar, gastos esperados, repartos ni costo
+  por atención, y **no crea obligaciones ni movimientos de dinero**: no se gastó nada.
+- **Sin aprobación**: al no mover dinero ni afectar costos, se registra directamente.
+  No se edita ni se elimina; una carga equivocada se informa a administración.
+- **Permisos**: registrar requiere **registrar gastos** en la institución y el área
+  (o institucional); verlas, **ver gastos**, con el mismo alcance por área.
+- **Dónde se ve**: tarjeta «Donaciones (valor de referencia)» en Resumen (total y
+  cantidad del mes y filtro de área, con botón para registrar), y una línea aparte en
+  Reportes ejecutivos (mes actual y anterior). La API de resumen y de comparativa
+  incluye `donaciones: {total, cantidad, moneda, nota}` por período.
+- **Límites**: las tablas exportadas (CSV/PDF) listan gastos por área y concepto y no
+  incluyen donaciones; la donación es de un mes económico (día 1), sin ajustes.
+
+Objetivos de volumen y latencia: se definen con datos reales de OSTEL (pendiente). No
+se implementó ningún objetivo numérico (respuesta del titular a #39: «Definirlas con
+datos reales de OSTEL»).
+
 ## Aprobación
 
 «Aprobado» comienza marcado si la persona tiene el permiso de aprobación en esa área
@@ -257,6 +300,16 @@ Para distribuir un gasto hacen falta tres cosas: que el **gasto esté aprobado**
 exista una **regla vigente** para ese concepto y ámbito, y que haya **atenciones
 elegibles** en el período. Si falta alguna, se muestra el motivo y se conserva el
 saldo sin distribuir.
+
+**Aviso de posible doble conteo (#37).** Al registrar una regla, la API responde
+`advertencias` y la pantalla las muestra tras guardar (la regla se registra igual;
+no bloquea). Hay un aviso cuando el código o el nombre del concepto de gasto es
+igual —sin distinguir mayúsculas ni tildes— al código o nombre de un componente
+directo activo, de una prestación activa de la misma institución: allí el mismo
+recurso podría contarse como costo directo y como gasto compartido. La heurística
+usa sólo campos existentes. **Límites:** no detecta sinónimos («Luz» vs «Energía
+eléctrica») ni recursos con nombres distintos, y puede marcar homónimos que en
+realidad no se solapan; no revisa conceptos ya configurados, sólo la regla recién creada.
 
 ### Ámbito: por área o institucional
 
@@ -350,6 +403,135 @@ atenúan sin ocultarse. Preparar un cambio recupera el importe anterior —inclu
 cero— y propone hoy como «Vigente desde». Una vigencia futura no invalida
 anticipadamente la actual.
 
+**Prestación inactiva (01/12/2026, #10).** Una prestación desactivada conserva sus
+componentes, valores y costos históricos, pero ya no admite nuevas configuraciones:
+la API rechaza con 400 un componente o un valor nuevo («La prestación está
+inactiva: no admite nuevos componentes ni valores.») y la pantalla muestra
+«Inactiva: sólo historial» en lugar de los botones de alta y cambio de valor.
+Reactivarla vuelve a habilitarlos. Verificado con pruebas de API
+(`apps.finanzas.test_tramo1_validacion`) y de interfaz (`frontend/e2e/finanzas-ui.spec.js`).
+
+**Valor cero con motivo, pendientes y ajustes desde la pantalla (02/12/2026, #10).**
+
+- **Valor cero.** Un valor de $0 exige un «Motivo del valor cero» (texto libre, hasta
+  255 caracteres; por ejemplo, insumo donado). La pantalla muestra el campo sólo cuando
+  el importe es 0 (acepta `0`, `0,00` y `0.00`), bloquea el guardado si está vacío y la
+  API lo rechaza con 400 en `motivo_importe_cero`. El motivo se muestra en la lista de
+  valores del componente.
+- **Pendientes de configuración.** Un faltante «Sin valor vigente» muestra el nombre del
+  componente (ya no su código). Quien tiene `configurar_componentes` los ve en la
+  configuración de costos (sección «Pendientes de configuración», con «Cargar valor»,
+  que selecciona la prestación y el componente) y en Inicio, en «Requiere atención»,
+  como «Costos sin valor vigente» con el enlace «Revisar» a
+  `/finanzas?tab=costos&configurar=costos`, que abre la configuración una sola vez.
+  Fuente: `GET /api/componentes-costo/pendientes-valor/?institucion=<id>` (403 sin ese
+  permiso). «No hay pendientes de configuración.» sólo aparece si no hay pasos de
+  puesta en marcha ni costos pendientes; si la consulta de costos falla, Inicio no se rompe.
+- **Ajustes y corrección de snapshot.** En «Ver composición» (detalle de la atención),
+  quien tiene `corregir_costos` con alcance sensible sobre el área ve «Registrar
+  ajuste» por componente (importe con signo distinto de cero y motivo; no modifica el
+  importe original) y, si el hecho tiene un faltante `snapshot_incompleto`, «Corregir
+  snapshot de componentes» (motivo obligatorio). Los demás no ven esos botones. La
+  autoaprobación no cambia: si quien registra también puede aprobar costos el ajuste
+  queda aprobado; si no, pendiente de aprobación. La pantalla nunca envía `aprobado`.
+
+Verificación: pruebas de interfaz con API simulada en `frontend/e2e/finanzas-ui.spec.js`
+(valor cero, nombre del faltante, pendientes, enlace `configurar=costos`, ajuste,
+snapshot, permisos, teclado y 390 px) y `frontend/e2e/inicio-ui.spec.js` (fila de
+Inicio, sin permiso, sin pendientes y consulta fallida). Límite: los contratos de API se
+simularon; el backend se prueba por separado.
+
+**Dimensiones y datos pendientes (#39).** El resumen de costos agrupa también
+**por flujo** (el del nodo de la atención; «Sin flujo registrado» si no hay) y **por
+profesional** (quien confirmó la atención, `autor` del hecho; «Sin profesional
+registrado» cuando la atención la cerró el sistema o no tiene autor). Se calculan con
+el mismo alcance de costos y sensibilidad que el resto: un hecho fuera de alcance no
+aparece en ninguna dimensión. No existe dimensión por paciente. El profesional es
+quien registra la atención en el sistema, no necesariamente quien la brindó.
+Junto al resultado, `datos_pendientes.gastos_esperados_sin_cargar` informa los
+controles de gasto esperado del mes aún sin cargar (cantidad y hasta 20 conceptos),
+con el mismo calendario y alcance de gastos; quien no tiene permiso de gastos recibe
+`visible: false` y `cantidad: null`, nunca un cero.
+
+### Base del reparto: atenciones u horas de internación (#11, #37)
+
+Respuesta del titular: «Por horas de internación». Cada regla elige su **base** al
+crearla (campo `base`, pantalla «Repartir según»):
+
+- **Cantidad de atenciones** (`actividad`, valor por defecto): comportamiento histórico,
+  partes iguales entre las atenciones del área y el mes. Las reglas anteriores quedan así,
+  sin cambios.
+- **Horas de internación** (`horas_internacion`): requiere un **área**. El gasto se reparte
+  entre los **casos** en proporción a los minutos que cada uno pasó en camas del área
+  durante el mes del gasto, con las mismas reglas que la base temporal de más abajo
+  (estadías abiertas hasta el corte, sin doble cómputo, medianoche local del día 1).
+
+**Cómo se calcula.** Importes en centavos enteros con el método del mayor resto: cada
+caso recibe `saldo × minutos ÷ minutos totales` hacia abajo y los centavos sobrantes van a
+los casos con mayor resto; los empates se resuelven por identificador de caso ascendente,
+así el resultado es determinista y **la suma da exactamente el gasto** (sin redondeo
+silencioso). La parte de cada caso se divide en partes iguales entre sus atenciones
+costeables del área en el mes (el sobrante, a las primeras).
+
+**Ejemplo.** Gasto de $1.000,00 de Internación; el caso A estuvo 4 h y el caso B 8 h
+(12 h en total): A recibe $333,33 y B $666,67 (suma $1.000,00).
+
+**Qué queda sin distribuir, y por qué (siempre visible).**
+
+| Situación | Resultado | Motivo mostrado |
+|---|---|---|
+| El área no tiene horas de internación en el mes | «Sin actividad»: todo el importe queda como *disponibilidad* | «Sin horas de internación en el período» |
+| Hay casos con horas pero sin una atención a la que atribuir su parte | Se distribuye lo demás; esa parte queda *sin distribuir* | «Casos con horas de internación sin atención a la que atribuir su parte» |
+| Hay horas, pero ningún caso tiene atención atribuible | «Pendiente» | «Hay horas de internación pero ninguna atención a la que atribuirlas» |
+
+No se inventan atenciones. Se mantiene `aprobado = distribuido + disponibilidad + sin
+distribuir` (la parte de casos sin atención cuenta como *sin distribuir*, no como
+disponibilidad).
+
+**Auditoría.** Cada reparto por horas guarda `minutos_base_total` (la API lo muestra como
+`horas_base`) y cada atribución guarda `minutos_base` (horas del caso, `horas_base`); la
+pantalla Distribución muestra «Horas usadas como base» en el resultado y en el detalle.
+La huella de idempotencia incluye la base y los minutos por caso: si las horas cambian
+(por ejemplo, una estadía abierta del mes en curso) se genera una nueva versión; si no
+cambian, se reutiliza la existente. Las reglas por actividad conservan su huella anterior.
+
+**Límites.** Las horas del mes en curso son una foto al momento del cálculo (las estadías
+abiertas siguen sumando hasta que se recalcule el reparto); los meses cerrados son estables.
+Las reglas son versionadas e inmutables: para cambiar de base se registra una corrección con
+motivo. En la demo OSTEL, el sanatorio incluye un gasto de Internación del mes anterior con
+casos de 4 h y 8 h para ver el reparto. Código: `services._plan_horas_internacion`,
+`_repartir_proporcional`; pruebas: `test_reparto_horas.py`.
+
+## Internación por intervalos (base temporal)
+
+Mide cuántas horas estuvo internado cada caso en cada área a partir de las
+estadías en cama (`EstadiaCama`), como base temporal; el reparto «Horas de internación» (arriba) la usa para distribuir un
+gasto. Esta medición es
+**sólo tiempo**: no genera costos, imputaciones ni asignaciones por sí sola.
+
+- **Cálculo:** `backend/apps/finanzas/internacion.py`, función pura de los intervalos.
+  4 h en un sector + 8 h en otro producen 12 h de base temporal, sin mínimos por sector.
+- **Exposición:** el reporte `GET /api/reportes-costos/` agrega `horas_internacion`
+  (`por_area` con `horas` y `estadias_abiertas`, `total_horas`, `corte`). Usa los mismos
+  permisos de "ver costos" y el mismo alcance por institución y área; no tiene dimensión
+  de paciente ni de caso. Parámetro opcional `desde` (ver abajo).
+
+### Decisiones del corte (resueltas por el equipo, #12)
+
+- **Zona horaria:** `TIME_ZONE` (America/Argentina/Buenos_Aires). Los meses se cortan en la
+  medianoche local del día 1. Precisión de minutos; se informan horas con 2 decimales, sin
+  redondear por sector ni aplicar mínimos.
+- **Estadías abiertas:** cuentan hasta el corte `min(ahora, fin del mes pedido)` y se marcan
+  como abiertas. Cerrar la estadía después no recuenta meses ya informados: cada mes siempre
+  da las mismas horas porque depende sólo de los intervalos.
+- **Sin doble cómputo:** por caso, los intervalos solapados se unen antes de sumar; un instante
+  cubierto por varias estadías se atribuye a la que empezó antes. Un pase A→B suma 4 h a A,
+  8 h a B y 12 h al caso.
+- **Inicio del módulo:** parámetro opcional `desde`; los intervalos anteriores se recortan.
+  No se guarda una fecha institucional de inicio (decisión pendiente del titular).
+- **Reparto por horas:** implementado como base de regla (ver «Base del reparto»); el reporte de horas sigue sin costos.
+- Las camas pertenecen a un área: la base se agrupa por el área de la cama.
+
 ## Pagos y cobros
 
 Separa lo que corresponde pagar o cobrar del dinero efectivamente registrado. **No
@@ -372,7 +554,11 @@ cuenta, pagado/cobrado neto y pendiente.
    reproduce lo que regía ese día.
 3. **Abrir la cuenta** y registrar importe, fecha real y referencia. Se permiten
    varios parciales, sólo hasta el pendiente: una cuenta de 100 con un pago de 30 deja
-   70 pendientes.
+   70 pendientes. **Excepción:** si la cuenta es un cobro cuya contraparte está
+   identificada (un financiador o un ciudadano de una cobertura), un cobro mayor al
+   pendiente no se rechaza: la diferencia queda como [saldo a favor](#saldo-a-favor).
+   En una cuenta por pagar, o sin contraparte identificada, el exceso se sigue
+   rechazando.
 4. **Para devolver dinero**, elegir el movimiento original, importe y motivo, e
    indicar si se mantiene la cuenta, si se reduce, o si esa reducción ya se registró.
    El resultado se ve antes de confirmar. Cargo de 100 cobrado completo: devolver 30
@@ -459,14 +645,101 @@ Detalle del contrato de las cifras, la API y su verificación:
   automáticamente si se omiten al crear. Una referencia manual sigue siendo opcional y
   los códigos existentes no se reemplazan al editar.
 
+## Saldo a favor
+
+Decisión del dueño (#38, «Guardar un saldo a favor»): un sobrepago o adelanto no se
+rechaza ni se redondea; queda como un crédito auditable de la contraparte, que se
+aplica después a otra cuenta suya.
+
+**Contraparte.** Un saldo pertenece a *(institución, contraparte, dirección)*. La
+contraparte sale sólo de vínculos estructurados de la cuenta: el **financiador** (cargo
+del financiador o aceptación expresa del financiador) o el **ciudadano** (copago o
+aceptación expresa del paciente). **Nunca se interpreta** el nombre ni la referencia
+escritos a mano: dos grafías de un mismo nombre no comparten saldo, y escribir
+«financiador:7» en una referencia no se apropia del saldo del financiador 7. Una cuenta
+por pagar (un gasto) sólo conoce a su proveedor como texto libre, por eso hoy **no
+genera saldo a favor**; un cobro sin vínculo estructurado tampoco.
+
+**Cómo nace.** Al registrar un cobro mayor a lo pendiente, el movimiento guarda sólo lo
+que cancela la cuenta (`importe`) y la diferencia aparte (`excedente`). La pantalla lo
+muestra antes de confirmar («De $ 130,00, $ 100,00 se aplican a esta obligación y
+$ 30,00 quedan como saldo a favor de …»). El excedente se **acredita recién cuando el
+cobro está aprobado**: un cobro por aprobar no crea saldo utilizable, y si se rechaza
+no queda nada. Si la cuenta ya está saldada o su pendiente está reservado por otros
+registros por aprobar, un cobro adicional se rechaza como antes (no hay un adelanto
+sin cuenta; ver límites).
+
+**Libro de asientos** (`MovimientoSaldo`, sólo se agrega; no se edita ni se borra):
+
+| Asiento | Efecto | Vínculos |
+|---|---|---|
+| `origen` | suma | cobro aprobado que generó el excedente (uno por cobro: aprobar dos veces no acredita dos veces) |
+| `aplicacion` | resta | movimiento `aplicacion_saldo` sobre la cuenta destino |
+| `reversion` | suma | la aplicación rechazada que compensa (uno por aplicación) |
+
+Cada asiento guarda quién lo hizo y cuándo. El saldo (`SaldoContraparte.saldo`) es la
+suma de los asientos y **no puede ser negativo**: lo exige la base (`CHECK saldo >= 0`)
+y, antes, la lógica bajo bloqueo de fila. Toda operación bloquea primero la cuenta y
+después la fila del saldo (siempre en ese orden), así que dos aplicaciones simultáneas
+del mismo crédito no lo gastan dos veces: una gana y la otra recibe «El importe supera
+el saldo a favor disponible».
+
+**Cómo se aplica.** En el detalle de una cuenta por cobrar, **Aplicar saldo a favor**
+(permiso `registrar_dinero`, el mismo que para registrar un cobro). El importe llega
+hasta el menor entre el saldo y lo pendiente de la cuenta, con la misma contraparte y
+dirección. Crea un movimiento `aplicacion_saldo`: reduce lo pendiente igual que un
+cobro, aparece en el historial de la cuenta («Saldo a favor aplicado») y **no mueve
+caja**. Sigue el circuito de aprobación de siempre: lo registra sin permiso de aprobar
+queda por aprobar. El saldo se **reserva al pedir la aplicación** (para no gastarlo dos
+veces mientras espera); si se rechaza, un asiento de `reversion` lo devuelve y la
+cuenta queda como estaba. Una aplicación no se devuelve como dinero (no hubo caja).
+
+**Importes.** Siempre ARS, `Decimal(14,2)`, más de dos decimales se rechaza («Ingresá un
+importe positivo de hasta dos decimales»); nunca se redondea en silencio.
+
+**Reportes.** El resumen de dinero agrega `cobros_recibidos` (lo aplicado a cuentas más
+el saldo a favor generado), `saldo_a_favor_generado`, `aplicado_saldo` y
+`saldo_a_favor_por_acreditar` (excedentes de cobros por aprobar). `cobros_brutos` y
+`cobros_netos` conservan su significado (lo aplicado contra cuentas); así concilia:
+**dinero recibido = cobros aplicados a cuentas + saldo a favor generado**, y el saldo a
+favor generado menos lo aplicado es lo que queda disponible. Las aplicaciones no entran
+en cobros ni en pagos porque no mueven caja.
+
+**Visibilidad.** `GET /api/obligaciones-financieras/saldos/` (permiso `ver_dinero`)
+lista los saldos con sus últimos 50 asientos. Cada persona ve sólo los saldos que
+nacieron o se usaron en cuentas de su alcance (institución, área, sensibles), y de cada
+saldo sólo los asientos cuya cuenta está en su alcance. El saldo de una contraparte es
+uno por institución, así que su total sólo se muestra (`saldo`, `saldo_completo: true`)
+a quien alcanza **todas** las cuentas donde nació o se usó; si no, `saldo` sale en
+`null` y `saldo_completo: false`, porque el total revelaría lo cobrado en otra área o
+en cuentas sensibles. Lo mismo vale para `saldo_a_favor` en el detalle de una cuenta, y
+**Aplicar saldo a favor** responde 403 a quien no puede registrar en todas esas cuentas
+(antes de mirar el importe, para que el error no diga cuánto hay). La lectura queda
+auditada.
+
+**Inmutabilidad.** El libro (`MovimientoSaldo`) no se edita ni se borra desde la
+aplicación: el modelo rechaza `save()` sobre un asiento existente y `delete()`, como
+`RegistroDineroInmutable`. Es una protección a nivel de instancia; un `update()` o
+`delete()` masivo sobre el queryset, o SQL directo, no pasa por ella (igual que en el
+resto de los registros de dinero).
+
+**Endpoints nuevos** (sobre `obligaciones-financieras`): `POST {id}/previsualizar-movimiento/`
+(cómo se repartiría un cobro, sin escribir), `POST {id}/aplicar-saldo/`, `GET saldos/`.
+La cuenta devuelve además `admite_saldo`, `contraparte_saldo`, `saldo_a_favor` y `saldo_completo`, y cada
+movimiento su `excedente`.
+
+**Demostración.** El seed de demo (`seed_entorno_demo`) deja un cobro de Mutual del Valle
+liquidado con $ 10.000 de más: queda saldo a favor aprobado y otra cuenta de la misma
+mutual sin cobrar para aplicárselo a mano desde **Pagos y cobros**.
+
 ## Entidades y endpoints
 
 | Bloque | Recursos |
 |---|---|
-| Costos | `hechos-costo`, `reportes-costos`, `prestaciones-costo`, `componentes-costo`, `valores-componentes`, `ajustes-costo` |
-| Gastos | `gastos`, `ajustes-gasto`, `conceptos-gasto`, `expectativas-gasto` (y su acción `calendario`) |
+| Costos | `hechos-costo`, `reportes-costos` (con `por_fuente` y `farmacia_por_insumo`), `prestaciones-costo`, `componentes-costo`, `valores-componentes`, `ajustes-costo` |
+| Gastos | `gastos`, `ajustes-gasto`, `conceptos-gasto`, `expectativas-gasto` (y su acción `calendario`), `reportes-finanzas/donaciones` (donaciones, aparte del gasto) |
 | Reparto | `coberturas-actividad`, `reglas-reparto`, `repartos-gasto`, `procesamiento-finanzas` |
-| Dinero | `obligaciones-financieras`, `movimientos-dinero`, `politicas-cobro`, `pendientes-cobro` |
+| Dinero | `obligaciones-financieras` (con `saldos/`, `previsualizar-movimiento/`, `aplicar-saldo/`), `movimientos-dinero`, `politicas-cobro`, `pendientes-cobro` |
 | Reportes | `reportes-finanzas`, `reportes-dinero`, `reportes-costos` |
 | Permisos y auditoría | `concesiones-financieras`, `accesos-financieros` |
 
@@ -482,6 +755,94 @@ Al iniciar y cada diez minutos hacen una conciliación de seguridad, que **no es
 disparador normal**. Detenerlos conserva las solicitudes pendientes y no borra nada.
 Su latido se consulta en `/api/estado/`.
 
+## Fuentes de costo: farmacia, estudios y traslados
+
+Decisiones del dueño (#9 y #11): el consumo se valúa con **"Precio promedio ponderado"**
+(no FIFO) y las fuentes costeables son **"Todas a la vez"**. Además de las atenciones
+completadas, ahora generan hechos costeables:
+
+| Fuente | Cuándo nace el hecho | Cómo se valúa |
+|---|---|---|
+| **Consumo de farmacia** | Al registrar el consumo (un hecho por movimiento de consumo; si el consumo sale de varios lotes, uno por lote) | Cantidad × precio promedio ponderado del insumo vigente en ese momento |
+| **Estudio** | Cuando el estudio queda marcado como **realizado** (al cargarlo o al editarlo después) | Catálogo de componentes con fuente «Estudio» |
+| **Traslado** | Cuando el traslado pasa a **recibido**; se imputa a la institución de origen y al área del caso de origen | Catálogo de componentes con fuente «Traslado» |
+
+El hecho se crea dentro de la misma transacción que el acto (stock, estudio, traslado),
+sin pasos extra para el personal clínico. Es único por origen (reintentar no duplica),
+inmutable y no guarda datos del paciente ni texto clínico. Si falla el costeo, el acto
+clínico o de stock **no** se deshace: el hecho queda sin costo y se recupera.
+
+### Precio promedio ponderado (farmacia)
+
+- Un **ingreso** puede informar el **costo unitario** (opcional, no negativo, hasta 4
+  decimales; un valor de más decimales se rechaza, no se redondea). Un costo de **$0**
+  exige un motivo (por ejemplo, insumo donado), igual que un valor de componente en $0.
+- Cada ingreso con costo recalcula el promedio del insumo, **en la misma transacción y
+  bajo candado**:
+
+  `nuevo promedio = (stock actual × promedio + cantidad que entra × costo) / (stock actual + cantidad que entra)`
+
+  El stock actual es el de todos los depósitos del insumo. El cociente se redondea una
+  sola vez a 4 decimales (`ROUND_HALF_UP`) y se usa `Decimal`, nunca decimales binarios.
+- Consumir, transferir, ajustar o dar de baja **no** cambian el promedio.
+- El consumo se valúa con el promedio vigente en ese instante; ese **costo unitario queda
+  congelado en el hecho** (auditable). El importe es cantidad × costo unitario, a
+  centavos con `ROUND_HALF_UP`.
+- Si el promedio no se conocía (todavía no hubo un ingreso con costo), el consumo queda
+  **sin valor**: nunca se asume $0. Un precio cargado después **no** revalúa hacia atrás
+  los consumos ya registrados. Un ingreso sin costo no cambia el promedio.
+
+Ejemplo: ingresan 100 ampollas a $10 y después 300 a $20. El promedio pasa a
+(100 × 10 + 300 × 20) / 400 = **$17,5000**. Se consumen 4: costo de **$70,00**
+(4 × 17,5000). Otro caso: entran 100 a $10, se consumen 60 (quedan 40) y entran 60 a
+$20; el nuevo promedio es (40 × 10 + 60 × 20) / 100 = **$16,0000**.
+
+### Casos límite del promedio ponderado
+
+- **Stock sin precio previo.** Las unidades que ya estaban en stock sin precio se
+  mezclan al promedio vigente cuando llega el próximo ingreso con costo. Si todavía no
+  había promedio, el primer ingreso con costo lo fija en ese costo. Ejemplo: hay 10
+  unidades sin precio, ingresan 2 a $3 (promedio $3,0000) y luego 1 a $9; el nuevo
+  promedio es (12 × 3 + 1 × 9) / 13 = **$3,4615**. Es la interpretación elegida: no se
+  inventa un precio para el stock viejo, se lo valúa al promedio que ya se conoce.
+- **Operaciones sin precio y orden.** Un ingreso sin costo, un ajuste o una baja no toman
+  el candado del promedio. El resultado es equivalente a ejecutarlas en serie, pero el
+  promedio final depende del orden en que ocurren (cambia el stock que se pondera).
+- **Consumo sin promedio.** Un consumo registrado cuando el insumo no tiene promedio
+  queda **sin valor** de forma permanente: no hay revaluación posterior, aunque después
+  se cargue un precio.
+
+### Estudios y traslados: catálogo
+
+Se configuran como las atenciones: una prestación con componentes y valores vigentes,
+con la fuente del componente en «Estudio» o «Traslado». La prestación se elige así:
+primero la que tiene por **código** el tipo de estudio (por ejemplo `Ecografía`) y, si no
+hay, la genérica con código `estudio` o `traslado`. Se aplica el primer componente
+activo. El valor es el vigente en el momento del hecho; sin valor queda **sin valor** y
+`procesar_costos` lo costea cuando se carga el valor.
+
+### Dónde se ve
+
+En **Resumen → Costos por atención** el bloque **Costo conocido por fuente** muestra,
+para atenciones, farmacia, estudios y traslados, cuántos hechos hay, cuántos están sin
+valor y el costo conocido, y debajo el consumo de farmacia **por insumo con el costo
+unitario aplicado**. El costo operativo (farmacia, estudios y traslados) se informa
+aparte: no se suma al directo conocido de las atenciones. La respuesta de
+`reportes-costos` agrega `por_fuente`, `costo_operativo_conocido` y
+`farmacia_por_insumo`; respeta el mismo alcance de **ver costos** por institución y área.
+
+### Pendientes y límites
+
+- **Importación de listas de precios por CSV: pendiente.** El dueño respondió «Sí, con
+  validación previa, cuando haya un archivo real». No se construye ahora: se hará con
+  validación previa cuando haya un archivo real de referencia.
+- Un consumo sin promedio conocido queda sin valor; no hay una carga de «precio
+  retroactivo» (decisión consciente: el costo es el vigente al consumir).
+- Los componentes de estudios y traslados usan unidad y base «por atención» (un hecho = una
+  unidad). Un traslado «no llegó» no genera costo.
+- El costo operativo no entra todavía en el reparto ni en el costo por atención: se
+  informa como fuente aparte.
+
 ## Relación con cobertura y obras sociales
 
 El circuito de financiadores **está implementado** y se conecta con este módulo: la
@@ -494,9 +855,12 @@ Ver [Financiadores, cobertura y copagos](../financiadores-cobertura/README.md).
 
 ## Límites conocidos
 
-Sin anticipos, sobrepagos, movimientos libres, cajas o cuentas bancarias,
-facturación fiscal, conciliación bancaria ni generación retrospectiva automática de
-cargos. Otras bases de reparto distintas de la actividad, la contabilidad general y
+Sin movimientos libres, cajas o cuentas bancarias, facturación fiscal, conciliación
+bancaria ni generación retrospectiva automática de cargos. El **saldo a favor** cubre
+sobrepagos de cobros con contraparte estructurada; quedan fuera: un adelanto sin cuenta
+(un cobro sobre una cuenta ya saldada se rechaza), saldo en cuentas por pagar (el
+proveedor es texto libre), **devolver en efectivo** un saldo a favor, y revertir una
+aplicación ya aprobada (se corrige con una reducción o un cobro, no deshaciendo asientos). Otras bases de reparto distintas de la actividad y las horas de internación, la contabilidad general y
 el costo total institucional siguen fuera del alcance.
 
 ## Validación funcional
@@ -564,7 +928,24 @@ si ya está cargado. La clave de los usuarios nuevos sale de `DEMO_PASSWORD`.
 
 ## Antecedentes
 
+## Identidad de la carga de un gasto
+
+- **Reintento seguro.** `POST /api/gastos/` acepta `clave_reintento` (UUID, opcional,
+  única por institución). La misma clave con la misma carga devuelve el gasto ya
+  creado (HTTP 200, sin segunda fila); con otra carga responde 409 y no registra
+  nada. Sin clave, el comportamiento no cambia. El formulario web genera una clave
+  por apertura.
+- **Comprobante de origen.** `referencia_documento` (texto libre, hasta 120
+  caracteres, opcional). No hay validación fiscal. Si otro gasto de la institución
+  tiene el mismo comprobante (sin distinguir mayúsculas ni espacios en los
+  extremos), el gasto igual se crea y la respuesta trae `advertencias` con el
+  número del gasto previo. El aviso no bloquea.
+- **Límite.** La detección de comprobantes repetidos es sólo informativa: no
+  garantiza unicidad ni sustituye una validación contra el sistema fiscal.
+
 El diseño lote por lote —reparto por actividad, unidad monetaria, aprobaciones,
 dinero, reportería y usabilidad— y el cierre de la demo del 15/09/2026 están
 archivados en [`docs/historico/plans/`](../../historico/plans/) y
 [`docs/historico/estado-post-demo-2026-09-15.md`](../../historico/estado-post-demo-2026-09-15.md).
+
+Vocabulario y un ejemplo trazado con la demo: [`vocabulario-y-ejemplos.md`](vocabulario-y-ejemplos.md).

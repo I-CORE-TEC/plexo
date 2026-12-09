@@ -15,14 +15,14 @@ export const TAMANO = {
   t22: "text-[22px] leading-7",
 };
 export const RADIO = {
-  tarjeta: "rounded-[16px]",
+  tarjeta: "rounded-[var(--radius-portal-tarjeta)]",
   // Las variantes van escritas enteras: Tailwind lee las clases como texto y
   // no ve un «md:» que se arma en tiempo de ejecución.
-  hojaArribaMd: "rounded-t-[24px] md:rounded-[24px]",
-  marcoMd: "md:rounded-[28px]",
-  selector: "rounded-[10px]",
-  pestana: "rounded-[8px]",
-  asa: "rounded-[2px]",
+  hojaArribaMd: "rounded-t-[var(--radius-portal-hoja)] md:rounded-[var(--radius-portal-hoja)]",
+  marcoMd: "md:rounded-[var(--radius-portal-marco)]",
+  selector: "rounded-[var(--radius-portal-selector)]",
+  pestana: "rounded-[var(--radius-portal-pestana)]",
+  asa: "rounded-[var(--radius-portal-asa)]",
 };
 
 export const TEXTO = {

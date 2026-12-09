@@ -50,11 +50,13 @@ from datetime import date, timedelta
 from typing import Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from django.conf import settings
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+
+from apps.http_seguro import abrir_sin_redirecciones as urlopen
 
 log = logging.getLogger(__name__)
 

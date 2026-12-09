@@ -50,6 +50,12 @@ dinero. El reparto sigue incluido en el aprobado, sin sumarlo dos veces, y se
 mantiene desconocido mientras hay procesamiento pendiente. No se estima un
 porcentaje de cobertura hospitalaria sin un universo verificable.
 
+**Disponibilidad (#37).** El resumen operativo de gastos separa la *disponibilidad*
+(gastos aprobados cuyo reparto vigente quedó sin actividad acreditada) de «sin
+distribuir». Invariante: aprobado = distribuido + disponibilidad + sin distribuir. La
+comparativa incluye la nueva medida; los reportes ejecutivos y el PDF no la
+muestran todavía.
+
 Los nombres de las dimensiones son etiquetas actuales del catálogo. Renombrar un
 concepto no divide sus importes en grupos con un mismo enlace; el detalle conserva
 los nombres históricos de cada registro.
@@ -267,6 +273,18 @@ pruebas; los controles conservan período, alcance y vigencia.
 
 Hallazgos pendientes: Standards 0; Spec 0. Las revisiones son evidencia estática,
 no aceptación funcional humana ni prueba de los escenarios pendientes de entorno.
+
+## Donaciones (valor de referencia)
+
+Decisión del titular (#39): «Categoría aparte con valor de referencia». Las donaciones
+se registran en un modelo propio (`Donacion`) y los reportes las informan en una línea
+aparte, «Donaciones (valor de referencia)», con total y cantidad por período. Nunca
+integran Gastos aprobados, Por aprobar, repartos ni costos, ni los PDF/CSV por área y
+concepto. `GET /api/reportes-finanzas/` y `/comparativa/` devuelven
+`donaciones: {total, cantidad, moneda, nota}` por período. Detalle en
+[README](README.md#donaciones-valor-de-referencia).
+
+Objetivos de volumen y latencia: se definen con datos reales de OSTEL (pendiente).
 
 ## Límites y operación
 

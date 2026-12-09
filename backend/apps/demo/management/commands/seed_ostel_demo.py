@@ -2,9 +2,10 @@
 
 Una transacción crea el escenario completo y su marcador. Una repetición sólo
 devuelve el inventario actual; no restablece claves, permisos ni pendientes.
+Requiere `SEED_DEMO_OSTEL=True`, PostgreSQL y un entorno no productivo.
 """
 import json
-from datetime import time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import NAMESPACE_URL, uuid5
 
@@ -21,9 +22,10 @@ from apps.agenda.models import Agenda, Disponibilidad
 from apps.casos import motor
 from apps.casos.models import Caso
 from apps.demo.claves import clave_demo
+from apps.demo.entorno import exigir_entorno_de_prueba
 from apps.farmacia import motor as farmacia_motor
 from apps.farmacia.models import Deposito, Insumo, LineaPedido, Lote, Pedido
-from apps.financiadores import autorizaciones, models as m
+from apps.financiadores import autorizaciones, models as m, vigencias
 from apps.financiadores.cobertura import cotizacion, reservar, seleccionar_afiliacion
 from apps.financiadores.facturas import clave_duplicado
 from apps.financiadores.padron import validar_generales
@@ -33,12 +35,13 @@ from apps.finanzas.cobros import registrar_politica_cobro
 from apps.finanzas.dinero import crear_obligacion_pago, registrar_movimiento
 from apps.finanzas.models import (
     ConceptoGasto, ConcesionFinanciera, DefinicionComponente,
-    HechoAtencionCosteable, Prestacion, ValorComponente,
+    HechoAtencionCosteable, Prestacion, ReglaRepartoActividad, ValorComponente,
 )
-from apps.finanzas.services import procesar_hecho_atencion, registrar_gasto
+from apps.finanzas.procesamiento import procesar_siguiente
+from apps.finanzas.services import procesar_hecho_atencion, registrar_gasto, registrar_regla_reparto
 from apps.flujos.models import Conexion, Flujo, Nodo, VersionFlujo
 from apps.formularios.models import Campo, Formulario
-from apps.instituciones.models import Area, Box, Cama, Grupo, Institucion, Subarea
+from apps.instituciones.models import Area, Box, Cama, EstadiaCama, Grupo, Institucion, Subarea
 from apps.portal.models import CuentaPaciente
 from apps.red import motor as red_motor
 from apps.red.models import Red
@@ -75,14 +78,15 @@ def clave(texto):
 
 
 def exigir_destino():
-    if settings.ENTORNO != "demo":
-        raise CommandError(f"seed_ostel_demo exige ENTORNO=demo; destino actual ENTORNO={settings.ENTORNO}. No se modificó ningún dato.")
+    exigir_entorno_de_prueba("seed_ostel_demo")
+    if not settings.SEED_DEMO_OSTEL:
+        raise CommandError("seed_ostel_demo requiere SEED_DEMO_OSTEL=True. No se modificó ningún dato.")
     if connection.vendor != "postgresql":
         raise CommandError("seed_ostel_demo exige PostgreSQL; no se modificó ningún dato.")
 
 
 class Command(BaseCommand):
-    help = "Agrega OSTEL y tres prestadores ficticios sin borrar ni restablecer datos."
+    help = "Agrega OSTEL sin borrar datos. Requiere SEED_DEMO_OSTEL=True y no admite producción."
 
     def handle(self, *args, **options):
         exigir_destino()
@@ -113,7 +117,7 @@ class Command(BaseCommand):
                 or Usuario.objects.filter(email__in=self._emails()).exists()
                 or m.PrestacionComun.objects.filter(codigo__in=[f"OSTEL-{c}" for c in CATALOGO]).exists()
                 or Red.objects.filter(nombre="Red de prestadores · Demo OSTEL").exists()
-                or Ciudadano.objects.filter(documento__in=[str(99019000 + i) for i in range(1, 25)]).exists()
+                or Ciudadano.objects.filter(documento__in=[str(99019000 + i) for i in range(1, 26)]).exists()
                 or CuentaPaciente.objects.filter(email=f"paciente@{DOMINIO}").exists()
                 or CuentaPaciente.objects.filter(documento="99019001", identidad="validada").exists()):
             raise CommandError("Hay identificadores reservados de OSTEL sin marcador completo. No se modifica ni se repara automáticamente.")
@@ -165,6 +169,7 @@ class Command(BaseCommand):
         for codigo, nombre, tipo, consulta, radiografia in PRESTADORES:
             self._institucion(codigo, nombre, tipo, consulta, radiografia, password)
         self._padron()
+        self._reingreso()
         self._actividad()
         self._red()
         self._portal(password)
@@ -265,11 +270,23 @@ class Command(BaseCommand):
             insumo = Insumo.objects.create(institucion=inst, nombre=nombre, presentacion=presentacion,
                                           unidad="unidad", requiere_lote=True, stock_minimo=30)
             lote = Lote.objects.create(insumo=insumo, numero=f"OSTEL-{inst.pk}-{insumo.pk}", vencimiento=self.hoy + timedelta(days=120))
-            farmacia_motor.ingresar(central, insumo, cantidad, lote=lote, autor=admin, motivo="Stock inicial ficticio")
+            # Dos ingresos a precios distintos: el consumo se valúa al promedio ponderado.
+            farmacia_motor.ingresar(central, insumo, cantidad, lote=lote, autor=admin, motivo="Stock inicial ficticio",
+                                    costo_unitario="100")
+            farmacia_motor.ingresar(central, insumo, cantidad, lote=lote, autor=admin, motivo="Segunda compra ficticia",
+                                    costo_unitario="140")
             farmacia_motor.transferir(central, botiquin, insumo, min(cantidad, 10), lote=lote, autor=admin, motivo="Reposición inicial ficticia")
             pedido = Pedido.objects.create(origen=botiquin, destino=central, creado_por=admin, observaciones="Pedido pendiente para la evaluación")
             LineaPedido.objects.create(pedido=pedido, insumo=insumo, pedido_cant=10)
         sede["botiquin"] = botiquin
+        # Catálogo de costo de estudios y traslados (#11): los estudios del portal
+        # y el traslado recibido de la demo quedan costeados.
+        for codigo, fuente, importe in (("estudio", DefinicionComponente.Fuente.ESTUDIO, "1800"),
+                                        ("traslado", DefinicionComponente.Fuente.TRASLADO, "9500")):
+            prestacion = Prestacion.objects.create(institucion=inst, codigo=codigo, nombre=codigo.capitalize())
+            componente = DefinicionComponente.objects.create(prestacion=prestacion, codigo=codigo.upper(), nombre=codigo.capitalize(), fuente=fuente)
+            ValorComponente.objects.create(componente=componente, importe=Decimal(importe), vigente_desde=timezone.now() - timedelta(days=1),
+                                           registrado_por=admin, fuente="Valor ficticio de demostración")
 
     def _internacion(self, sede, area):
         sector = Subarea.objects.create(area=area, nombre="Clínica médica")
@@ -323,6 +340,26 @@ class Command(BaseCommand):
                         codigo=f"OSTEL-{indice:03d}", nombre=nombre, apellido=apellido, fecha_nacimiento=afiliado.fecha_nacimiento)
                     m.VinculoCiudadano.objects.create(afiliado=afiliado, ciudadano=ciudadano, verificado_por=sede["personal"]["adm"])
                     sede.setdefault("pacientes", []).append(ciudadano)
+
+    def _reingreso(self):
+        """Afiliado ficticio finalizado el 31/10/2026 con plan activo (#185).
+
+        El archivo `reingreso_demo` de `ostel_synthetic` lo trae de vuelta con
+        FECING 15/11/2026; la importación lo agrupa como reingreso. No se suma
+        a `self.afiliados`: no participa de casos ni de la actividad clínica.
+        """
+        documento = "99019025"
+        afiliado = registrar_afiliado(
+            financiador=self.org, usuario=self.cuentas["admin"], numero="OSTEL-REING-001",
+            documento=documento, nombre="PERSONA FICTICIA OSTEL 0525", plan=self.planes[0], desde=date(2026, 1, 1),
+        )
+        afiliado.numero_interno = "000525"
+        afiliado.tipo_documento, afiliado.cuil = "DNI", identificador_fiscal(int(documento))
+        afiliado.save(update_fields=["numero_interno", "tipo_documento", "cuil"])
+        vigencias.finalizar_afiliacion(
+            usuario=self.cuentas["admin"], afiliado=afiliado, fecha=date(2026, 10, 31),
+            motivo="Baja administrativa ficticia de la demo para probar el reingreso",
+        )
 
     def _caso(self, codigo, prestacion, indice):
         sede = self.sedes[codigo]
@@ -410,6 +447,34 @@ class Command(BaseCommand):
         motor.asignar_cama(caso, Cama.objects.get(area=flujo.area, nombre="101").pk, autor=sede["personal"]["adm"])
         existencia = sede["botiquin"].existencias.filter(cantidad__gt=0).select_related("insumo", "lote").first()
         farmacia_motor.consumir(sede["botiquin"], existencia.insumo, 1, caso=caso, autor=sede["personal"]["enfermeria"], lote=existencia.lote, motivo="Consumo ficticio trazable")
+        self._reparto_internacion(sede, flujo)
+
+    def _reparto_internacion(self, sede, flujo):
+        """Gasto de Internación del mes anterior repartido por horas (4 h y 8 h).
+
+        Con $ 1.000,00 de gasto, el caso de 4 h recibe $ 333,33 y el de 8 h
+        $ 666,67. Los casos y los hechos son ficticios y de un mes ya cerrado,
+        así las horas no cambian con el día de la carga.
+        """
+        admin, area, inst = sede["personal"]["adm"], flujo.area, sede["inst"]
+        periodo = (self.hoy.replace(day=1) - timedelta(days=1)).replace(day=1)
+        concepto = ConceptoGasto.objects.create(institucion=inst, codigo="OSTEL-INT", nombre="Costos de internación · Demo", registrado_por=admin)
+        registrar_regla_reparto(concepto=concepto, institucion=inst, area=area, vigente_desde=periodo,
+                                registrado_por=admin, base=ReglaRepartoActividad.Base.HORAS_INTERNACION)
+        inicio = timezone.make_aware(datetime.combine(periodo.replace(day=10), time(8, 0)))
+        for indice, (cama, horas) in enumerate((("102", 4), ("103", 8))):
+            caso = Caso.objects.create(institucion=inst, area_actual=area, version=flujo.version_publicada,
+                                        ciudadano=sede["pacientes"][13 + indice], asignado_a=sede["personal"]["medico"])
+            EstadiaCama.objects.create(cama=Cama.objects.get(area=area, nombre=cama), caso=caso, desde=inicio,
+                                       hasta=inicio + timedelta(hours=horas), motivo_egreso="alta")
+            HechoAtencionCosteable.objects.create(
+                institucion=inst, area=area, area_origen_id=area.pk, caso=caso, caso_origen_id=caso.pk,
+                evento_origen_id=910000 + inst.pk * 10 + indice, nodo_origen_id=flujo.version_publicada.nodos.first().pk,
+                ocurrida_en=inicio,
+            )
+        registrar_gasto(concepto, inst, area, Decimal("1000.00"), periodo, admin, aprobado=True)
+        while procesar_siguiente():
+            pass
 
     def _finanzas(self, sede):
         admin = sede["personal"]["adm"]
@@ -428,13 +493,16 @@ class Command(BaseCommand):
     def _red(self):
         red = Red.objects.create(nombre="Red de prestadores · Demo OSTEL", descripcion="Red ficticia; los convenios con OSTEL son independientes de la red de traslados.")
         red.instituciones.set([s["inst"] for s in self.sedes.values()])
-        for indice, decision in ((16, None), (17, "aceptar"), (18, "rechazar")):
+        for indice, decision in ((16, None), (17, "aceptar"), (18, "rechazar"), (19, "recibir")):
             caso = self._caso("ambulatorio", "CONS", indice)
             traslado = red_motor.solicitar(caso, self.sedes["sanatorio"]["inst"], "complejidad",
                 detalle="Evaluación ficticia en institución de mayor complejidad", autor=self.sedes["ambulatorio"]["personal"]["adm"],
                 area_destino=self.sedes["sanatorio"]["area"])
-            if decision == "aceptar":
+            if decision in ("aceptar", "recibir"):
                 red_motor.aceptar(traslado, autor=self.sedes["sanatorio"]["personal"]["adm"])
+                if decision == "recibir":
+                    # Traslado concretado: genera su hecho costeable (#11).
+                    red_motor.marcar_recibido(traslado, autor=self.sedes["sanatorio"]["personal"]["adm"])
             elif decision == "rechazar":
                 red_motor.rechazar(traslado, "Sin disponibilidad ficticia para evaluar rechazo", autor=self.sedes["sanatorio"]["personal"]["adm"])
 

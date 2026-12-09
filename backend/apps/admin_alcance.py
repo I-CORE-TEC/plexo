@@ -14,6 +14,7 @@ Los mixins solo restringen: cada Admin conserva sus propias protecciones
 (solo lectura de grafos, formularios congelados, firmas, credenciales).
 """
 from django.contrib import admin
+from django.contrib.admin.widgets import ForeignKeyRawIdWidget
 from django.contrib.admin.utils import get_fields_from_path
 from django.core.exceptions import FieldDoesNotExist
 
@@ -35,6 +36,8 @@ RUTA_INSTITUCION = {
     "casos.valorcampo": "caso__institucion",
     "casos.itemfila": "caso__institucion",
     "casos.eventocaso": "caso__institucion",
+    # Entregas de integración (AUD-006): sólo lectura y sin URL ni cuerpo en su Admin.
+    "casos.entregaintegracion": "caso__institucion",
     "flujos.flujo": "institucion",
     "flujos.versionflujo": "flujo__institucion",
     "flujos.nodo": "version__flujo__institucion",
@@ -52,6 +55,21 @@ RUTA_INSTITUCION = {
     "simulacion.sesionsimulacion": "institucion",
     "simulacion.operacionsimulada": "sesion__institucion",
 }
+
+
+# Modelos con datos de pacientes (#172, AUD-042). Un select de FK hacia ellos
+# listaría nombres sin pasar por `admin_lecturas`: se muestran como raw id, y la
+# búsqueda abre el listado auditado del modelo.
+MODELOS_PACIENTE = {
+    "registros.ciudadano", "registros.historiaclinica", "registros.entradahistoria",
+    "registros.estudio", "registros.receta", "casos.caso", "portal.cuentapaciente",
+}
+
+
+def sin_listar_pacientes(modelo_admin, db_field, kwargs):
+    """Una FK hacia un modelo de pacientes se edita como raw id, nunca como select."""
+    if db_field.related_model._meta.label_lower in MODELOS_PACIENTE and "widget" not in kwargs:
+        kwargs["widget"] = ForeignKeyRawIdWidget(db_field.remote_field, modelo_admin.admin_site)
 
 
 def ruta_institucion(modelo):
@@ -96,6 +114,7 @@ class _AcotaChoices:
         return formfield
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        sin_listar_pacientes(self, db_field, kwargs)
         return self._acotar(super().formfield_for_foreignkey(db_field, request, **kwargs), db_field, request)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):

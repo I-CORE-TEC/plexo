@@ -3,8 +3,9 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
-from django.db.models import Case, CharField, DateField, DecimalField, Exists, F, OuterRef, Prefetch, Q, Subquery, Sum, Value, When
+from django.db.models import Case, CharField, Count, DateField, DecimalField, Exists, F, OuterRef, Prefetch, Q, Subquery, Sum, Value, When
 from django.db.models.functions import Coalesce, TruncMonth
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import MethodNotAllowed, NotFound, PermissionDenied, ValidationError
@@ -27,6 +28,7 @@ from .models import (
     Gasto,
     HechoAtencionCosteable,
     ObligacionFinanciera,
+    PendienteCosteo,
     Prestacion,
     TrabajoReparto,
     ValorComponente,
@@ -46,12 +48,13 @@ from .serializers import (
     DefinicionComponenteSerializer,
     GastoSerializer,
     HechoAtencionCosteableSerializer,
+    PendienteValorComponenteSerializer,
     PrestacionSerializer,
     RechazoGastoSerializer,
     ValorComponenteSerializer,
 )
 from .reportes_costos import rango_mes_local
-from .services import aprobar_gasto, corregir_snapshot_componentes, decidir_ajuste, rechazar_gasto, registrar_ajuste_costo, registrar_ajuste_gasto, registrar_gasto
+from .services import ConflictoClaveReintento, aprobar_gasto, corregir_snapshot_componentes, decidir_ajuste, rechazar_gasto, registrar_ajuste_costo, registrar_ajuste_gasto, registrar_gasto
 
 
 class PuedeVerCostosPaciente(BasePermission):
@@ -145,12 +148,36 @@ class PuedeGestionarValoresComponentes(BasePermission):
         )
 
 
+MENSAJE_PRESTACION_INACTIVA = "La prestación está inactiva: no admite nuevos componentes ni valores."
+
+
+class PuedeVerPendientesValor(BasePermission):
+    """Configurar componentes en alguna institución, explícito o heredado por el admin.
+
+    El alcance por institución lo valida la acción con `tiene_concesion_financiera`.
+    """
+
+    def has_permission(self, request, view):
+        usuario = request.user
+        accion = ConcesionFinanciera.Accion.CONFIGURAR_COMPONENTES
+        return bool(
+            usuario and usuario.is_authenticated and (
+                usuario.is_superuser
+                or instituciones_admin_financiero(usuario, accion).exists()
+                or concesiones_financieras_de(usuario, accion).filter(todas_las_areas=True).exists()
+            )
+        )
+
+
 class PuedeCorregirCosto(BasePermission):
     def has_permission(self, request, view):
         usuario = request.user
         return bool(
             usuario and usuario.is_authenticated and (
                 usuario.is_superuser
+                # El admin institucional hereda corregir costos (con sensibles);
+                # el alcance por institución lo valida el servicio.
+                or instituciones_admin_financiero(usuario, ConcesionFinanciera.Accion.CORREGIR_COSTOS).exists()
                 or concesiones_financieras_de(
                     usuario,
                     ConcesionFinanciera.Accion.CORREGIR_COSTOS,
@@ -515,10 +542,48 @@ class DefinicionComponenteViewSet(CatalogoCostosInstitucionalMixin, BaseModelVie
     filter_fields = ("prestacion", "fuente", "activo", "sensible")
     ordering_fields = ("codigo", "nombre", "orden", "id")
 
-    def perform_create(self, serializer):
-        self.verificar_institucion_configurable(
-            serializer.validated_data["prestacion"].institucion_id
+    @extend_schema(
+        parameters=[OpenApiParameter("institucion", int, required=True)],
+        responses=PendienteValorComponenteSerializer(many=True),
+    )
+    @action(detail=False, methods=["get"], url_path="pendientes-valor", permission_classes=[IsAuthenticated, PuedeVerPendientesValor])
+    def pendientes_valor(self, request):
+        """Componentes con atenciones abiertas por falta de valor vigente.
+
+        `PuedeVerPendientesValor` incluye la herencia del admin institucional;
+        el alcance por institución lo valida `verificar_institucion_configurable`.
+        """
+        try:
+            institucion_id = int(request.query_params.get("institucion", ""))
+        except (TypeError, ValueError):
+            raise ValidationError({"institucion": "Indicá la institución."})
+        self.verificar_institucion_configurable(institucion_id)
+        componentes = DefinicionComponente.objects.filter(prestacion__institucion_id=institucion_id)
+        if not tiene_concesion_financiera(
+            request.user, ConcesionFinanciera.Accion.CONFIGURAR_COMPONENTES,
+            institucion_id, sensible=True,
+        ):
+            componentes = componentes.exclude(sensible=True)
+        abiertos = Q(
+            pendientes__motivo=PendienteCosteo.Motivo.SIN_VALOR, pendientes__resuelto=False,
         )
+        filas = (
+            componentes.filter(abiertos)
+            .annotate(atenciones=Count("pendientes__hecho", filter=abiertos, distinct=True))
+            .select_related("prestacion")
+            .order_by("-atenciones", "nombre", "id")
+        )
+        return Response([{
+            "componente": c.id, "componente_codigo": c.codigo, "componente_nombre": c.nombre,
+            "prestacion": c.prestacion_id, "prestacion_nombre": c.prestacion.nombre,
+            "sensible": c.sensible, "atenciones": c.atenciones,
+        } for c in filas])
+
+    def perform_create(self, serializer):
+        prestacion = serializer.validated_data["prestacion"]
+        self.verificar_institucion_configurable(prestacion.institucion_id)
+        if not prestacion.activo:
+            raise ValidationError({"prestacion": MENSAJE_PRESTACION_INACTIVA})
         serializer.save()
 
     def perform_update(self, serializer):
@@ -701,10 +766,15 @@ class GastoViewSet(AuditaLecturaFinanciera, BaseModelViewSet):
                 request.user,
                 serializer.validated_data.get("reemplaza"),
                 aprobado=serializer.validated_data.get("aprobado"),
+                clave_reintento=serializer.validated_data.get("clave_reintento"),
+                referencia_documento=serializer.validated_data.get("referencia_documento", ""),
             )
+        except ConflictoClaveReintento as error:
+            return Response({"clave_reintento": error.messages}, status=status.HTTP_409_CONFLICT)
         except DjangoValidationError as error:
             raise ValidationError(self._error_validacion(error)) from error
-        return Response(self.get_serializer(gasto).data, status=status.HTTP_201_CREATED)
+        codigo = status.HTTP_200_OK if getattr(gasto, "reutilizado", False) else status.HTTP_201_CREATED
+        return Response(self.get_serializer(gasto).data, status=codigo)
 
     @action(detail=True, methods=["post"], url_path="aprobar")
     def aprobar(self, request, pk=None):
@@ -832,6 +902,8 @@ class ValorComponenteViewSet(BaseModelViewSet):
             sensible=componente.sensible,
         ):
             raise PermissionDenied("No tenés autorización para registrar este valor.")
+        if not componente.prestacion.activo:
+            raise ValidationError({"componente": MENSAJE_PRESTACION_INACTIVA})
         serializer.save(registrado_por=self.request.user)
 
 

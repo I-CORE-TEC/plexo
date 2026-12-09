@@ -537,7 +537,7 @@ def subsanar_importacion(*, importacion, usuario, fila, revision, motivo, valore
     columnas = encabezados(lote.tipo, lote.version)
     actual = next((f for f in lote.filas if f["fila"] == fila), None)
     if not actual or actual["estado"] in ("aplicada", "omitida") or actual.get("revision", 1) != revision:
-        raise ValidationError("La fila cambió o ya fue aplicada. Recargá el lote.")
+        raise padron.RevisionObsoleta("La fila cambió o ya fue aplicada. Recargá el lote.")
     if accion not in ("corregir", "omitir"):
         raise ValidationError("Acción no admitida.")
     motivo = (motivo or "").strip()
