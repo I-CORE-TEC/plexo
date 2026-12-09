@@ -151,6 +151,53 @@ class GastosIdentidadConcurrenciaTests(Preparacion, TransactionTestCase):
         self.assertCountEqual(resultados, ["ok", "conflicto"])
         self.assertEqual(Gasto.objects.count(), 1)
 
+    def test_colision_de_base_despues_de_validar_clave_se_mapea_a_conflicto(self):
+        otro = ConceptoGasto.objects.create(institucion=self.institucion, codigo="GAS", nombre="Gas")
+        clave = uuid4()
+        validar = Gasto.full_clean
+        ganador_id = []
+
+        def insertar_competidor_despues_de_validar(gasto, *args, **kwargs):
+            resultado = validar(gasto, *args, **kwargs)
+            if gasto.pk is None and gasto.clave_reintento == clave and gasto.concepto_id == self.concepto.pk:
+                def registrar_competidor():
+                    connections.close_all()
+                    try:
+                        return registrar_gasto(
+                            otro,
+                            self.institucion,
+                            self.area,
+                            Decimal("100"),
+                            self.mes,
+                            self.admin,
+                            clave_reintento=clave,
+                        ).pk
+                    finally:
+                        connections.close_all()
+
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    ganador_id.append(pool.submit(registrar_competidor).result(timeout=10))
+            return resultado
+
+        with patch.object(Gasto, "full_clean", insertar_competidor_despues_de_validar):
+            with self.assertRaises(ConflictoClaveReintento):
+                registrar_gasto(
+                    self.concepto,
+                    self.institucion,
+                    self.area,
+                    Decimal("100"),
+                    self.mes,
+                    self.admin,
+                    clave_reintento=clave,
+                )
+
+        self.assertEqual(len(ganador_id), 1)
+        self.assertEqual(Gasto.objects.count(), 1)
+        ganador = Gasto.objects.get(institucion=self.institucion, clave_reintento=clave)
+        self.assertEqual(ganador.pk, ganador_id[0])
+        self.assertEqual(ganador.concepto_id, otro.pk)
+        self.assertEqual(ganador.importe, Decimal("100.00"))
+
     def test_colision_antes_de_insert_usa_conflicto_de_negocio(self):
         otro = ConceptoGasto.objects.create(institucion=self.institucion, codigo="GAS", nombre="Gas")
         clave = uuid4()
