@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('financiadores', '0022_retirar_borradorregladerechos'),
+        ('financiadores', '0023_tipo_documento_ostel'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
