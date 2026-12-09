@@ -10,6 +10,7 @@ from rest_framework.test import APITestCase
 from apps.accounts.models import Usuario
 from . import models as m
 from .ostel_synthetic import COLUMNAS, Lote, generar_xlsx, _persona
+from .test_equivalencias_ostel import cargar_catalogo_ostel
 
 
 class FamiliaOstelFixture:
@@ -18,6 +19,7 @@ class FamiliaOstelFixture:
         self.user = Usuario.objects.create_user("familia-ostel@example.invalid")
         self.member = m.MembresiaFinanciador.objects.create(financiador=self.org, usuario=self.user, rol="operador")
         self.client.force_authenticate(self.user)
+        cargar_catalogo_ostel(self.org)
         self.base = f"/api/financiadores/{self.org.pk}/"
         self.raiz = dict(zip(COLUMNAS, _persona(1)))
 
@@ -226,7 +228,7 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
         historia = m.HistorialAfiliacion.objects.filter(afiliado=self.familiar).latest("pk")
         self.assertEqual(historia.cambios, {"titular_id": {"anterior": None, "nuevo": titular.pk},
                                             "parentesco": {"anterior": "", "nuevo": "hija"}})
-        self.assertIn("Parentesco por equivalencia interna CODPAR v2026-12-02-interna.", historia.motivo)
+        self.assertIn("Parentesco por catálogo PARIENTE de OSTEL v2026-12-09-catalogo-ostel.", historia.motivo)
 
     def test_nroref_discordante_con_cuiltit_requiere_revision_sin_mutar(self):
         self.importar((_persona(3, NUMERO="000003"),), integrante_extra={"NROREF": "000003"})
@@ -264,7 +266,7 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
         self.assertEqual(self.confirmar(self.proponer().data).status_code, 200)
 
     def test_confirmar_completa_parentesco_vacio(self):
-        self.importar(integrante_extra={"CODPAR": "CO", "SEXO": "M"})
+        self.importar(integrante_extra={"CODPAR": "CO1", "SEXO": "M"})
         propuesta = self.proponer().data
         self.assertEqual(propuesta["parentesco"], "conyuge")
         self.assertEqual(self.confirmar(propuesta).data["parentesco"], "conyuge")
@@ -272,7 +274,7 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
         self.assertEqual(self.familiar.parentesco, "conyuge")
 
     def test_parentesco_existente_no_se_reemplaza(self):
-        self.importar(integrante_extra={"CODPAR": "CO", "SEXO": "M"})
+        self.importar(integrante_extra={"CODPAR": "CO1", "SEXO": "M"})
         self.familiar.parentesco = "conviviente"
         self.familiar.save(update_fields=["parentesco"])
         propuesta = self.proponer().data
