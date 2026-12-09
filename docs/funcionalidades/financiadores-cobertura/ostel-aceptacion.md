@@ -345,7 +345,7 @@ Decisiones del usuario:
 - El lote conserva las 40 columnas.
 - Al aplicar, OSTEL actualiza la ficha (sexo, fecha de nacimiento y domicilio),
   con historial.
-- CODPROV se traduce como ISO 3166-2:AR. Es un supuesto pendiente de confirmación.
+- CODPROV se traducía como ISO 3166-2:AR (supuesto; confirmado y reemplazado por el catálogo PROVIN en #318, ver DI-6).
 - El diccionario se carga en `CodigoFinanciador` con `cargar_diccionario_ostel`.
 
 Las familias no se arman todavía: #181 las construirá a partir de CUILTIT y CODPAR.
@@ -2289,7 +2289,7 @@ original de cada fila sigue guardado en el lote).
 | DI-3 | CODPAR (#318): ya no es una decisión interna. Se traduce a la clase genérica `parentesco` con las claves oficiales de la fila de la tabla `parentescos` del diccionario de OSTEL, nunca por el prefijo del código. Hijo/hija sólo se resuelve con SEXO. Código fuera del catálogo o sexo desconocido: queda sin clasificar. | La clase genérica no revela discapacidad; CODPAR sigue sólo en el bloque protegido de salud. | Recargar el diccionario con `cargar_diccionario_ostel`; sólo cambia el código si OSTEL cambia el significado de CODSSS o CODAFIP. |
 | DI-4 | CUILTIT identifica al titular y NROREF lo corrobora. Si discrepan o NROREF es ambiguo, revisión humana. NROREF vacío o ausente del lote: gobierna CUILTIT con una nota visible. | Es la regla más conservadora: no elige, corrige ni fusiona nada sin evidencia. | `familia_ostel._resolver`; las pruebas de `test_familia_ostel.py` fijan cada caso. |
 | DI-5 | Un legajo está completo cuando una persona del financiador marca `estado_tramite=completo` tras verificar los documentos como referencias. El padrón no guarda archivos binarios. La credencial es un registro externo (tipo y fecha); no se emite una propia en esta fase. | Mantiene el padrón administrativo y evita almacenar documentos sensibles. | Si OSTEL exige emisión propia o binarios, se abre una brecha separada con formato, canal y validación. |
-| DI-6 | Geografía: se mantiene la letra ISO de CODPROV y el catálogo Georef; PROVIN/LOCALIDA no son requisito. Planes: se conserva el COD_PLAN original en la evidencia de la fila, sin recodificar. | Ya hay un supuesto documentado y funcionando; recodificar perdería procedencia. | Si OSTEL entrega los DBF, mapear provincia y localidad por clave y subir versión. |
+| DI-6 | Geografía (#318, 09/12/2026): ya no es un supuesto. Provincia y localidad salen de los catálogos PROVIN y LOCALIDA de OSTEL, cargados como datos del financiador (tablas `provincias` y `localidades`); el nombre de la provincia sigue siendo el oficial de Georef. Planes: se conserva el COD_PLAN original en la evidencia de la fila, sin recodificar. | Es el catálogo oficial de OSTEL; confirma que CODPROV es la letra de ISO 3166-2:AR. La localidad es CODPROV + CODLOCA (o CODPROV + CODPOS), nunca el código postal solo. | Recargar el zip ERIC con `cargar_diccionario_ostel`; no hace falta tocar código. |
 
 ### Equivalencias vigentes (versión `2026-12-09-catalogo-ostel`)
 
@@ -2318,6 +2318,43 @@ TIPODOC (acepta número de Excel como `1.0`; se ignoran mayúsculas y espacios):
 Al aplicar un lote, el tipo se recalcula desde el TIPODOC original con el
 catálogo vigente: una fila previsualizada con una equivalencia anterior no
 escribe el valor viejo.
+
+Provincia y localidad (#318): salen de las tablas `provincias` (PROVIN) y
+`localidades` (LOCALIDA) del financiador. Las filas guardan todas las columnas
+del archivo, incluido CODSSS; el CODSSS no tiene campo propio en el afiliado y
+se deriva siempre de la fila `original` (CODPROV, CODLOCA) contra el catálogo
+(supuesto A2, evita una segunda migración).
+
+| Caso | Resultado |
+|---|---|
+| CODPROV en el catálogo y con nombre Georef (letras ISO) | `provincia` = nombre oficial de Georef |
+| CODPROV que no está en el catálogo | advertencia "CODPROV X no está en el catálogo de provincias de OSTEL; no se actualiza la provincia." |
+| CODPROV `I` (NO IDENTIFICADA) | advertencia; no se actualiza la provincia |
+| CODPROV + CODLOCA en el catálogo (CODLOCA se completa a 6 dígitos) | `localidad` = nombre del catálogo; si el archivo no trae CODPOS, `codigo_postal` = el del catálogo |
+| CODLOCA informado que no está en el catálogo (o sin CODPROV) | advertencia "CODPROV+CODLOCA B-999999 no está en el catálogo de localidades de OSTEL; no se traduce la localidad."; no se toma ni DESLOCA |
+| Sin CODLOCA: CODPROV + CODPOS da una sola localidad | esa localidad |
+| Sin CODLOCA: CODPROV + CODPOS da varias | advertencia; se conserva el texto DESLOCA |
+| Sin CODLOCA: CODPROV + CODPOS sin coincidencia | se conserva el texto DESLOCA, sin advertencia |
+| CODPOS sin CODPROV | nunca resuelve una localidad |
+
+Las advertencias usan los campos `provincia` y `localidad`: al corregirlos en
+la revisión dejan de aplicar. Un financiador sin catálogo de provincias cargado
+conserva el comportamiento anterior (letra ISO para la provincia, texto DESLOCA
+para la localidad, sin advertir CODLOCA): la geografía ya funcionaba así y
+cargar el catálogo es lo que activa la validación.
+
+Carga del zip de OSTEL (`ERIC_pariente.csv`, `ERIC_tablas.csv`,
+`ERIC_provin.csv`, `ERIC_localida.csv`, `ERIC_tab_nove.csv`; separador `;`,
+UTF-8, ACTIVO `T`/`F`). El comando decide por el contenido si recibe el zip ERIC
+o el xlsx del diccionario:
+
+```bash
+python manage.py cargar_diccionario_ostel <Informacion_complementaria.zip> --financiador <id>
+```
+
+TAB_NOVE (38 novedades SSSalud) se carga como tabla `novedades_sss` (codigo =
+CODMOV; ACCION, TIPAC e INFORMA en `atributos`) y no cambia ningún
+comportamiento: se usa en #146.
 
 #### Re-homologación de lotes ya aplicados (#318)
 
@@ -2411,7 +2448,7 @@ Estado: disponible, parcial o pendiente. Los ejemplos son ficticios.
 | Identidad: sexo | Parcial | SEXO F/M se aplica; otro valor avisa y no actualiza | `X` queda sin dato |
 | Identidad: nacimiento | Disponible | FEC_NAC válida y no futura (`ostel_importacion._ficha`) | 1990-01-01 |
 | Identidad: nacionalidad y estado civil | Parcial | Campos del modelo con carga manual; CODNAC y CODEST de OSTEL no tienen catálogo | Nacionalidad "Argentina" cargada a mano |
-| Domicilio y contacto | Disponible | `FICHA` en `ostel_importacion.py` (calle, altura, piso, depto, CP, localidad, teléfonos, email); provincia por letra ISO supuesta (DI-6) | Calle Ficticia 123 |
+| Domicilio y contacto | Disponible | `FICHA` en `ostel_importacion.py` (calle, altura, piso, depto, CP, localidad, teléfonos, email); provincia y localidad desde el catálogo de OSTEL (DI-6) | Calle Ficticia 123 |
 | Grupo familiar: CODPAR | Disponible (catálogo de OSTEL) | catálogo PARIENTE de OSTEL vía `equivalencias_ostel.parentesco`; vínculo en `familia_ostel.py`; CODPAR sólo en `SaludPadron.codpar_ostel` | `H01` con SEXO F: hija |
 | Grupo familiar: casos ambiguos | Parcial | Se frenan para revisión humana (NROREF/CUILTIT); la resolución es manual | NROREF y CUILTIT a titulares distintos |
 | Régimen laboral y empleador | Parcial | `regimen`, `empleador`, `cuit_empleador`, `actividad_laboral` en `padron.py`; el archivo OSTEL no los trae, se cargan a mano | Régimen `monotributo` |

@@ -43,7 +43,8 @@ COLUMNA = dict(zip(CAMPOS, ("NUMERO", "NROAFI", "NRODOC", "CUIL", "APENOM")))
 # aparte (familia_ostel) con CUILTIT y NROREF. TIPODOC se homologa con el
 # catálogo de OSTEL cargado como datos del financiador (equivalencias_ostel,
 # tabla `tipos_documento`); CODPAR sólo se clasifica al vincular la familia,
-# con la tabla `parentescos`. CODLOCA no se homologa.
+# con la tabla `parentescos`. Provincia y localidad salen de las tablas
+# `provincias` y `localidades` del mismo catálogo (CODPROV, CODPROV+CODLOCA).
 ORIGINAL = COLUMNAS
 
 # Ficha que OSTEL actualiza al aplicar (nuevos y existentes). Un valor vacío
@@ -52,9 +53,10 @@ ORIGINAL = COLUMNAS
 FICHA = (("calle", "A_CALLE"), ("altura", "A_NRO"), ("piso", "A_PISO"),
          ("departamento", "A_DPTO"), ("codigo_postal", "CODPOS"), ("localidad", "DESLOCA"),
          ("telefono", "A_TEL1"), ("celular", "CELU1"), ("email", "EMAIL1"))
-# SUPUESTO pendiente de confirmación de OSTEL: CODPROV usa la letra de provincia
-# de ISO 3166-2:AR (la del DNI). Nombres oficiales de Georef, como texto libre
-# en `provincia`. Una letra desconocida no se traduce. CODLOCA no se homologa.
+# Nombre oficial de Georef de cada CODPROV, como texto libre en `provincia`.
+# Sólo nombra: la validez del código la da el catálogo PROVIN de OSTEL, que
+# confirma que CODPROV es la letra de ISO 3166-2:AR (la del DNI). `I` (NO
+# IDENTIFICADA) no tiene provincia.
 PROVINCIAS = {
     "A": "Salta", "B": "Buenos Aires", "C": "Ciudad Autónoma de Buenos Aires",
     "D": "San Luis", "E": "Entre Ríos", "F": "La Rioja", "G": "Santiago del Estero",
@@ -154,12 +156,50 @@ def _ficha(raw, catalogo=None):
         ficha["fecha_nacimiento"] = nacimiento.isoformat()
     elif nacimiento not in (None, ""):
         avisar("fecha_nacimiento", "FEC_NAC no es una fecha válida; no se actualiza la fecha de nacimiento.")
-    provincia = raw.get("CODPROV")
-    if isinstance(provincia, str) and provincia.strip() in PROVINCIAS:
-        ficha["provincia"] = PROVINCIAS[provincia.strip()]
-    elif provincia not in (None, ""):
-        avisar("provincia", "CODPROV sin equivalencia de provincia; no se actualiza la provincia.")
+    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
+    if equivalencias_ostel.hay_geografia(catalogo):
+        _geografia(raw, ficha, avisar, catalogo)
+    else:
+        # Financiador sin catálogo geográfico: letra de ISO y texto DESLOCA, sin advertir CODLOCA.
+        provincia = raw.get("CODPROV")
+        if isinstance(provincia, str) and provincia.strip() in PROVINCIAS:
+            ficha["provincia"] = PROVINCIAS[provincia.strip()]
+        elif provincia not in (None, ""):
+            avisar("provincia", "CODPROV sin equivalencia de provincia; no se actualiza la provincia.")
     return ficha, avisos, campos
+
+
+def _geografia(raw, ficha, avisar, catalogo):
+    """Provincia y localidad desde el catálogo de OSTEL (S4); lo que no está, advierte sin traducir."""
+    from . import equivalencias_ostel
+    codprov, codloca, codpos = (_dato(raw, c) for c in ("CODPROV", "CODLOCA", "CODPOS"))
+    if codprov:
+        letra = codprov.upper()
+        if equivalencias_ostel.provincia(letra, catalogo) is None:
+            avisar("provincia", f"CODPROV {codprov} no está en el catálogo de provincias de OSTEL; "
+                                "no se actualiza la provincia.")
+        elif letra not in PROVINCIAS:
+            avisar("provincia", f"CODPROV {codprov} (no identificada) no corresponde a una provincia; "
+                                "no se actualiza la provincia.")
+        else:
+            ficha["provincia"] = PROVINCIAS[letra]
+    fila, aviso = equivalencias_ostel.localidad(codprov, codloca, codpos, catalogo)
+    if fila is not None:
+        largo = Afiliado._meta.get_field("localidad").max_length
+        ficha["localidad"] = fila["DESCRIPCION"][:largo]
+        if not codpos and str(fila.get("CODPOS") or "").strip():
+            ficha["codigo_postal"] = str(fila["CODPOS"]).strip()
+    elif aviso:
+        if codloca:  # CODLOCA informado y no resuelto: no se toma tampoco el texto; el ambiguo conserva DESLOCA
+            ficha.pop("localidad", None)
+        avisar("localidad", aviso)
+
+
+def _dato(raw, columna):
+    try:
+        return _texto(raw.get(columna))
+    except ValidationError:
+        return ""
 
 
 def _rehomologar_tipo(ficha, original, catalogo):
@@ -456,7 +496,7 @@ def previsualizar(*, financiador, usuario, archivo, clave, fuente="base", cobert
     filas = []
     existentes = {o.documento: o for o in Afiliado.objects.filter(financiador=financiador)}
     from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
-    catalogo = equivalencias_ostel.catalogo(financiador)  # una vez por lote
+    catalogo = equivalencias_ostel.catalogo(financiador, geografia=True)  # una vez por lote
     try:
         for hoja in libro:
             posiciones = {f.numero for f in lectura.filas[hoja.title]}

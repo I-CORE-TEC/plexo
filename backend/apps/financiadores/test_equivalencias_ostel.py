@@ -3,7 +3,7 @@ from django.test import SimpleTestCase, TestCase
 
 from . import equivalencias_ostel as eq
 from .diccionario import cargar_codigos, leer_diccionario_ostel
-from .models import Financiador
+from .models import CodigoFinanciador, Financiador
 from .test_codigos_financiador import diccionario
 
 # (CODPAR, DESCRI, GRUPO, VENCE, MOTIVO, TITULAR, PMI, ACTIVO, CODSSS, QUIEN, FECMOD, PAR, CODAFIP, MARCA, USADO)
@@ -52,6 +52,12 @@ class CatalogoOstelTests(TestCase):
     def test_catalogo_se_arma_con_pocas_consultas(self):
         with self.assertNumQueries(1):
             eq.catalogo(self.org)
+
+    def test_geografia_solo_se_carga_cuando_se_pide(self):
+        CodigoFinanciador.objects.create(financiador=self.org, tabla="localidades", codigo="B-000001",
+                                         descripcion="LOCALIDAD FICTICIA", atributos={"CODPROV": "B"})
+        self.assertNotIn("localidades", eq.catalogo(self.org))
+        self.assertIn("B-000001", eq.catalogo(self.org, geografia=True)["localidades"])
 
     def test_catalogo_es_por_financiador(self):
         self.assertIsNone(eq.tipo_documento("4", self.vacio))

@@ -1,4 +1,4 @@
-"""Equivalencias OSTEL -> modelo genérico (TIPODOC y CODPAR), leídas del catálogo.
+"""Equivalencias OSTEL -> modelo genérico (TIPODOC, CODPAR, provincia y localidad), leídas del catálogo.
 
 La fuente es el diccionario de códigos de OSTEL, cargado como datos del
 financiador (`CodigoFinanciador`, tablas `tipos_documento` y `parentescos`) con
@@ -16,6 +16,10 @@ VERSION_EQUIVALENCIAS = "2026-12-09-catalogo-ostel"
 
 TABLA_TIPOS = "tipos_documento"
 TABLA_PARENTESCOS = "parentescos"
+TABLA_PROVINCIAS = "provincias"
+TABLA_LOCALIDADES = "localidades"
+# Índice (CODPROV, CODPOS) -> claves de localidades, armado una vez por lote.
+INDICE_CP = "localidades_por_cp"
 # Valores del modelo `Afiliado.tipo_documento` que el archivo puede traer tal cual.
 TIPOS_LITERALES = ("DNI", "LE", "LC", "CI", "PAS", "OTRO", "DU", "ET", "CM")
 # CODSSS de TIPODOC -> modelo; el único alias es PA (pasaporte) -> PAS.
@@ -41,14 +45,69 @@ def _atributo(fila, nombre, ancho=0):
     return codigo.zfill(ancho) if codigo.isdigit() else codigo
 
 
-def catalogo(financiador):
-    """Catálogo del financiador, cargado una vez (una consulta) para todo un lote."""
+def catalogo(financiador, geografia=False):
+    """Catálogo del financiador, cargado una vez (una consulta) para todo un lote.
+
+    Con `geografia` trae también provincias y localidades (unas 18.000 filas),
+    que sólo necesita la previsualización; sus filas llevan además la
+    descripción oficial en `DESCRIPCION`.
+    """
     resultado = {TABLA_TIPOS: {}, TABLA_PARENTESCOS: {}}
+    if geografia:
+        resultado.update({TABLA_PROVINCIAS: {}, TABLA_LOCALIDADES: {}})
+    geografia = (TABLA_PROVINCIAS, TABLA_LOCALIDADES)
+    indice = {}
     filas = CodigoFinanciador.objects.filter(
-        financiador=financiador, tabla__in=tuple(resultado)).values_list("tabla", "codigo", "atributos")
-    for tabla, codigo, atributos in filas:
-        resultado[tabla][codigo.strip().upper()] = atributos or {}
+        financiador=financiador, tabla__in=tuple(resultado)).values_list("tabla", "codigo", "atributos", "descripcion")
+    for tabla, codigo, atributos, descripcion in filas:
+        clave = codigo.strip().upper()
+        fila = atributos or {}
+        if tabla in geografia:
+            fila = {**fila, "DESCRIPCION": descripcion}
+        resultado[tabla][clave] = fila
+        if tabla == TABLA_LOCALIDADES:
+            indice.setdefault((_atributo(fila, "CODPROV"), _atributo(fila, "CODPOS")), []).append(clave)
+    resultado[INDICE_CP] = indice
     return resultado
+
+
+def hay_geografia(catalogo):
+    """True si el financiador tiene cargado el catálogo de provincias de OSTEL."""
+    return bool((catalogo or {}).get(TABLA_PROVINCIAS))
+
+
+def provincia(codprov, catalogo):
+    """Fila de `provincias` para un CODPROV, o None si no está en el catálogo."""
+    return ((catalogo or {}).get(TABLA_PROVINCIAS) or {}).get(_codigo(codprov))
+
+
+def localidad(codprov, codloca, codpos, catalogo):
+    """(fila, aviso) de `localidades`. Nunca se deriva del código postal solo.
+
+    Con CODLOCA: clave CODPROV+CODLOCA (CODLOCA se completa a 6 dígitos); si no
+    existe, fila None y aviso. Sin CODLOCA: CODPROV+CODPOS debe dar una sola
+    localidad; si hay varias, fila None y aviso; si no hay ninguna, fila None
+    y sin aviso (queda el texto del archivo).
+    """
+    prov, loca, cp = _codigo(codprov), _atributo({"v": codloca}, "v", 6), _codigo(codpos)
+    filas = (catalogo or {}).get(TABLA_LOCALIDADES) or {}
+    if loca:
+        if not prov:
+            return None, f"CODLOCA {loca} viene sin CODPROV; no se traduce la localidad."
+        fila = filas.get(f"{prov}-{loca}")
+        if fila is None:
+            return None, (f"CODPROV+CODLOCA {prov}-{loca} no está en el catálogo de localidades de OSTEL; "
+                          "no se traduce la localidad.")
+        return fila, ""
+    if not (prov and cp):
+        return None, ""
+    claves = ((catalogo or {}).get(INDICE_CP) or {}).get((prov, cp)) or []
+    if len(claves) == 1:
+        return filas[claves[0]], ""
+    if claves:
+        return None, (f"CODPROV {prov} con CODPOS {cp} corresponde a más de una localidad del catálogo de "
+                      "OSTEL; no se traduce la localidad (se conserva DESLOCA).")
+    return None, ""
 
 
 def tipo_documento(valor, catalogo):
