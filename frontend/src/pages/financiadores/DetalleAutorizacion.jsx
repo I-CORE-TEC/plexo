@@ -6,6 +6,7 @@ import { POR_PAGINA } from "@/api/queries";
 import { errorFinanciador } from "@/api/financiadores";
 import { Ayuda, Badge, Button, Field, Input, Modal, Select, Spinner, Textarea } from "@/components/ui";
 import EtiquetaPlazo from "@/components/financiadores/EtiquetaPlazo";
+import { Paginacion } from "@/components/ui/paginacion";
 import { fechaHora, plural } from "@/lib/format";
 import { textoSinAcciones } from "@/lib/plazoAutorizacion";
 
@@ -26,16 +27,10 @@ export function ErrorAutorizacion({ error, reintentar }) {
   </div>;
 }
 
+// Envoltorio de la paginación compartida: lo usan la bandeja, el caso y la ficha del afiliado.
 export function PaginasAutorizacion({ consulta, pagina, cambiar }) {
-  const total = consulta.data?.count ?? 0;
-  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
-  return <div className="flex flex-wrap items-center justify-between gap-3 border-t border-division p-4 text-sm">
-    <span>{plural(total, "solicitud", "solicitudes")} · {total === 0 ? "Sin páginas" : `Página ${pagina} de ${paginas}`}</span>
-    <div className="flex gap-2">
-      <Button type="button" size="sm" variant="secondary" disabled={pagina <= 1 || consulta.isFetching} onClick={() => cambiar(pagina - 1)}>Anterior</Button>
-      <Button type="button" size="sm" variant="secondary" disabled={total === 0 || !consulta.data?.next || consulta.isFetching} onClick={() => cambiar(pagina + 1)}>Siguiente</Button>
-    </div>
-  </div>;
+  return <Paginacion pagina={pagina} total={consulta.data?.count ?? 0} tamanio={POR_PAGINA} onCambiar={cambiar}
+    etiqueta={["solicitud", "solicitudes"]} cargando={consulta.isFetching} />;
 }
 
 export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuardado, onVerSolicitud, ocupadoClinica = false, consultaPrescripciones = false }) {
