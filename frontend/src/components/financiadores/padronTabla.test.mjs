@@ -116,3 +116,4 @@ test("derecho enviado por el servidor prevalece; financiador inactivo no se mues
   // Ficha histórica: `estado` del servidor sin `vigente`.
   assert.equal(derechoAfiliacionPadron({ estado: "financiador_inactivo", derecho: "financiador_inactivo" }), "financiador_inactivo");
 });
+

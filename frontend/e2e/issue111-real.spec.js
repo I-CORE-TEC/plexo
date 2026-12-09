@@ -52,7 +52,7 @@ test("solicitud manual, ficha, aprobación y traza hospitalaria persistidas", as
   expect((await ficha.json()).results.some((s) => s.id === solicitud.id && s.prestacion_nombre)).toBe(true);
   await sesion(page, headers);
   await page.goto(`/financiadores/padron/${datos.afiliado}?financiador=${datos.financiador}`);
-  await expect(page.getByRole("heading", { name: "Ficha del afiliado", exact: true })).toBeVisible();
+  await expect(page.getByText("Ficha del afiliado", { exact: true })).toBeVisible();
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
   const resolver = await request.post(`${base}${solicitud.id}/resolver/?financiador=${datos.financiador}`, { headers,
     data: { revision: solicitud.revision, decision: "aprobar", motivo: "Validación administrativa del ensayo",

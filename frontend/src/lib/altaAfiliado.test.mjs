@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cuerpoAlta, cuitValido, formatoCuit, obligatoriosCompletos, pasoConDatos, tieneDatos, validarPaso, datosIniciales } from "./altaAfiliado.js";
+import { CAMPOS_ALTA, estadoPasoAlta, cuerpoAlta, cuitValido, formatoCuit, obligatoriosCompletos, pasoConDatos, tieneDatos, validarPaso, datosIniciales } from "./altaAfiliado.js";
 
 const HOY = "2026-10-13";
 const paso1 = { tipo_documento: "DNI", documento: "30123456", cuil: "20-30123456-3", apellidos: "González Pérez", nombres: "María José", numero: "00025" };
@@ -71,4 +71,26 @@ test("el alta habilita cobertura por defecto y admite registro administrativo si
   assert.equal(cuerpoAlta(administrativo).cobertura_habilitada, false);
   assert.equal("plan" in cuerpoAlta(administrativo), false);
   assert.ok(validarPaso(1, { ...administrativo, cobertura_habilitada: true }, HOY).plan);
+});
+
+test("pasos opcionales sin datos figuran «omitido», no «pendiente»", () => {
+  const base = { ...paso1, ...paso2 };
+  const ctx = (extra) => ({ paso: 4, conErrores: new Set(), visitados: new Set([0, 1, 2, 3]), datos: base, ...extra });
+  assert.equal(estadoPasoAlta(2, ctx()), "omitido");
+  assert.equal(estadoPasoAlta(3, ctx()), "omitido");
+  assert.equal(estadoPasoAlta(2, ctx({ datos: { ...base, telefono: "1155550000" } })), "completo");
+  // Un paso opcional que todavía no se alcanzó sigue «pendiente».
+  assert.equal(estadoPasoAlta(3, ctx({ paso: 1, visitados: new Set([0, 1]) })), "pendiente");
+  // Obligatorios: sin visitar, pendiente; visitados y válidos, completo; el actual, en curso.
+  assert.equal(estadoPasoAlta(0, ctx({ paso: 2 })), "completo");
+  assert.equal(estadoPasoAlta(1, ctx({ paso: 0, visitados: new Set([0]) })), "pendiente");
+  assert.equal(estadoPasoAlta(2, ctx({ paso: 2 })), "actual");
+  assert.equal(estadoPasoAlta(4, ctx({ paso: 1 })), "pendiente");
+  assert.equal(estadoPasoAlta(0, ctx({ conErrores: new Set([0]) })), "revisar");
+});
+
+test("el CUIL de ejemplo no lleva guiones y cabe en el campo", () => {
+  const cuil = CAMPOS_ALTA.find((c) => c.name === "cuil");
+  assert.doesNotMatch(cuil.placeholder, /-/);
+  assert.ok(cuil.maxLength >= formatoCuit(cuil.placeholder).length);
 });
