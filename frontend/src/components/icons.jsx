@@ -14,6 +14,10 @@ const PATHS = {
   handshake: "M2 12l4-4 4 1 3-2 5 1 4 4-5 6-3-1-2 2-3-1-3-3-2 1zM8 12l4 3 2-2M6 8l2-3 4-1 3 3M18 8l-2-3-3-1",
   layers: "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83ZM2 12.65l9.17 4.16a2 2 0 0 0 1.66 0L22 12.65M2 17.65l9.17 4.16a2 2 0 0 0 1.66 0L22 17.65",
   users: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+  // Tres puntos (con `strokeLinecap="round"`): «Más acciones».
+  mas: "M5 12h.01M12 12h.01M19 12h.01",
+  // Una sola persona: «Mi cuenta». `users` (grupo) queda para listados de usuarios.
+  user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2",
   activity: "M22 12h-4l-3 9L9 3l-3 9H2",
   power: "M12 2v10M18.36 6.64a9 9 0 1 1-12.73 0",
   x: "M18 6 6 18M6 6l12 12",
@@ -77,6 +81,7 @@ const PATHS = {
 // Para `users` hace falta un círculo que no entra en el path simple.
 const EXTRA = {
   users: <circle cx="9" cy="7" r="4" />,
+  user: <circle cx="12" cy="7" r="4" />,
   sol: <circle cx="12" cy="12" r="4" />,
 };
 

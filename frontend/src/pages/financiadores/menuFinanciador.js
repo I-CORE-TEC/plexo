@@ -1,11 +1,13 @@
 // Menú lateral del financiador. Lo comparten el portal y las pantallas hijas
 // (ficha del afiliado) para que el sidebar no cambie al entrar a un detalle.
+// «Mi cuenta» usa su propio ícono (persona), distinto del de «Usuarios».
+export const ICONO_MI_CUENTA = "user";
 export const ROLES = { admin: "Administración", operador: "Operación", auditor: "Sólo lectura" };
 export const SECCIONES = [
   { key: "inicio", label: "Inicio", icon: "home" },
   { key: "planes", label: "Planes", icon: "layers" },
   { key: "derechos", label: "Derechos", icon: "idCard", menu: false },
-  { key: "reglas", label: "Reglas de cobertura", icon: "clipboard" },
+  { key: "reglas", label: "Reglas de cobertura", icon: "shieldCheck" },
   { key: "aranceles", label: "Aranceles", icon: "list" },
   { key: "padron", label: "Padrón de afiliados", icon: "idCard" },
   { key: "consumos", label: "Consumos externos", icon: "fileText" },
