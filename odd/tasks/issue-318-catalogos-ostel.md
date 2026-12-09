@@ -25,8 +25,8 @@ Delivery: local work-unit commits; push/PR only when the user asks. Runner: `pyt
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1, S3, S5, S7 | delegated writer (Layered delegation; parallel with T2) | done (no RED observed; code written before tests) | |
-| T2 | S2 | inline by coordinator (high risk item 1: rewrites stored afiliado data) | done: 7 tests green; no RED observed (code before tests); QA execution pending authorization | |
+| T1 | S1, S3, S5, S7 | delegated writer (Layered delegation; parallel with T2) | done (no RED observed; code written before tests) | 98a6fd7 |
+| T2 | S2 | inline by coordinator (high risk item 1: rewrites stored afiliado data) | done; verifier no blockers; QA execution pending authorization | 53e34c8 |
 | T3 | S4, S6 | blocked: PROVIN/LOCALIDA/TAB_NOVE data not available locally | blocked | |
 
 ## Log
@@ -37,3 +37,5 @@ Delivery: local work-unit commits; push/PR only when the user asks. Runner: `pyt
 - L4 T1 writer report: equivalencias read `CodigoFinanciador`; DU/ET/CM choices + migration 0023; `aplicar` recomputes tipo from original; `validar_generales` CUIL check extended to DU; frontend options; docs. Full suite 930 tests, 3 errors (names partly unread).
 - L5 Parent check: `test_codpar_importacion` 2 errors (`pg_backend_pid`, Postgres-only on SQLite) also fail on base 4f049a0 with identical names. T2 tests: 22 OK (with equivalencias). Full branch suite rerun to identify the 3rd error. T2 docs added to ostel-aceptacion.md.
 - L6 Independent verifier (T2, item 1): no blockers; S1/S2/S3/S5/S7 met. Fixed note 1 (a later applied row without TIPODOC hid the row that wrote it): RED `{'sin_equivalencia': 1} != {'corregida': 1}` -> GREEN; focused 81 tests OK. Accepted notes: lots ordered by pk (no apply timestamp; out-of-order case ends as conflicto), CUIL check now also on DU (message still says DNI), funder without dictionary no longer maps numeric TIPODOC (D4), migration 0023 clashes with #320's 0023 (renumber whichever merges second), S3 136-code check was manual (no xlsx in repo).
+- L7 Full suite on branch (snapshot before the L6 fix; L6 covered by the focused 81-test run): 930 tests, 2 errors, 50 skipped (~60 min). Both errors are `test_codpar_importacion.CodparImportacionConcurrenciaTests` (Postgres-only `pg_backend_pid` under SQLite) and fail identically on base 4f049a0. No third error reproduced. Frontend `altaAfiliado.test.mjs` 8/8 (T1). `makemigrations --check`: no changes (T1).
+- L8 Next: T3 needs OSTEL's 04/12 zip (PROVIN, LOCALIDA, TAB_NOVE). Running the re-homologation in QA needs user authorization (load dictionary + dry-run + --aplicar). No push/PR requested.
