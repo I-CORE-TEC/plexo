@@ -32,7 +32,7 @@ Delivery: local work-unit commits; push/PR only when the user asks. Runner: `pyt
 |---|---|---|---|---|
 | T1 | S1, S3, S5, S7 | delegated writer (Layered delegation; parallel with T2) | done (no RED observed; code written before tests) | 98a6fd7 |
 | T2 | S2 | inline by coordinator (high risk item 1: rewrites stored afiliado data) | done; verifier no blockers; QA execution pending authorization | 53e34c8 |
-| T3 | S4, S6 | delegated writer (Layered delegation) | in progress | |
+| T3 | S4, S6 | delegated writer (Layered delegation) | done (RED observed for geography import; loader written before tests) | 65234b6 |
 
 ## Log
 
@@ -45,3 +45,5 @@ Delivery: local work-unit commits; push/PR only when the user asks. Runner: `pyt
 - L7 Full suite on branch (snapshot before the L6 fix; L6 covered by the focused 81-test run): 930 tests, 2 errors, 50 skipped (~60 min). Both errors are `test_codpar_importacion.CodparImportacionConcurrenciaTests` (Postgres-only `pg_backend_pid` under SQLite) and fail identically on base 4f049a0. No third error reproduced. Frontend `altaAfiliado.test.mjs` 8/8 (T1). `makemigrations --check`: no changes (T1).
 - L8 Next: T3 needs OSTEL's 04/12 zip (PROVIN, LOCALIDA, TAB_NOVE). Running the re-homologation in QA needs user authorization (load dictionary + dry-run + --aplicar). No push/PR requested.
 - L9 (2026-12-09) User provided `Información complementaria – Afiliaciones OSTEL.zip` (ERIC CSVs + ERIC_catalogos.pdf). A1 confirmed: TIPODOC identical; PARIENTE 136 rows, 0 differences in CODSSS/CODAFIP/VENCE vs the xlsx; MOTIVO 46 rows incl. the 9 priority codes. PROVIN 25 rows (ISO letters + I NO IDENTIFICADA), LOCALIDA 18169 rows (no duplicate CODPROV+CODLOCA), TAB_NOVE 38 rows. T3 unblocked (D5-D7, A2).
+- L10 T3 writer: ERIC zip loader, province/locality from catalog, TAB_NOVE as `novedades_sss`. Real zip smoke load: 18421 rows (localidades 18169, parentescos 136, motivos_baja 46, novedades_sss 38, provincias 25, tipos_documento 7); reload idempotent. Parent fix: geography loaded only with `catalogo(..., geografia=True)` (preview), so family/apply/re-homologation avoid 18k rows; test added. Focused 113 OK.
+- L11 Full suite (apps.financiadores + geografia.issue136_test_ostel): 964 tests, 2 errors, 50 skipped — same two Postgres-only `test_codpar_importacion` concurrency errors as base 4f049a0. Next: push/PR to qa and QA dictionary load + re-homologation need user authorization.
