@@ -2383,3 +2383,23 @@ sin separar, sexo `X` o vacío, CODNAC/CODEST/CODLOCA sin catálogo, régimen y
 empleador ausentes del archivo, claves PROVIN/LOCALIDA no recibidas, y planes
 con igual CC e importe (se conserva el COD_PLAN original). Ninguno se completa
 por inferencia: quedan pendientes de la fuente o de carga manual.
+
+## Base local de auditoría ERIC (#322) — 09/12/2026
+
+`backend/apps/financiadores/ostel_auditoria_eric.py` define una interfaz interna
+para eventos ya normalizados: código exacto y los literales TABVAL, FACTURA,
+NROBENE, NROPENS, CODEST, CODZON y LOGICO como texto o nulo. Conserva el orden
+y las repeticiones recibidos; no interpreta un archivo, agrupa eventos, asigna
+fechas o afiliados, ni modifica el padrón o la cobertura. Los literales se
+mantienen fuera de `repr` y de los mensajes de error.
+
+La clasificación no convierte B (eliminación lógica) en baja; V permanece como
+baja o vencimiento sin afirmar fecha ni finalización prestacional; F sólo se
+clasifica como auditoría futura. Los códigos M/N y C/D mantienen sus mitades
+anterior/posterior como clasificaciones distintas, sin emparejamiento. No hay
+diccionario de homologación disponible,
+por lo que esos siete valores permanecen sin homologar. La lectura del export,
+el historial por afiliado y su uso operativo esperan los contratos de OSTEL.
+
+Atlas F1: sin impacto — esta base local no modifica pantallas, decisiones o rutas de cobertura.
+Atlas F4: sin impacto — esta base local no modifica pantallas, decisiones o rutas de autorizaciones.
