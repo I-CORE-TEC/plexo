@@ -459,5 +459,5 @@ test("tras resolver avanza a la siguiente solicitud resoluble de la bandeja", as
   await page.getByLabel("Motivo de la decisión", { exact: true }).fill("No corresponde");
   await page.getByRole("button", { name: "Registrar decisión" }).click();
   await expect(page.getByRole("dialog", { name: "Solicitud de autorización 93" })).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("Solicitud actualizada");
+  await expect(page.getByRole("status").filter({ hasText: "Solicitud actualizada" })).toBeVisible();
 });

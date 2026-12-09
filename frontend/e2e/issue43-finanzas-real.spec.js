@@ -35,7 +35,7 @@ async function decidir(page, id, decision) {
   await page.goto(`/financiadores/autorizaciones?financiador=${datos.financiador}`);
   // En cada escenario hay una sola solicitud pendiente en esta bandeja.
   // El id se comprueba al abrir el diálogo, sin depender del orden de filas.
-  await page.getByRole("button", { name: "Revisar", exact: true }).click();
+  await page.getByRole("button", { name: "Resolver", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: `Solicitud de autorización ${id}`, exact: true });
   await dialog.getByRole("button", { name: "Resolver solicitud", exact: true }).click();
   await dialog.getByRole("combobox", { name: "Decisión", exact: true }).selectOption(decision);
