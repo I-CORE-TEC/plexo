@@ -36,10 +36,10 @@ Quoted fragments are verbatim from issue #321 (Spanish); everything else is Engl
 ## Tasks
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1, S2, S7, S8, S17 | delegated writer W-BE (parallel units, disjoint surfaces) | in progress | |
-| T2 | S3, S4, S5, S9, S10-S16 | delegated writer W-BE (same backend unit as T1: one behavior) | in progress | |
-| T3 | S6 (API: W-BE; screen: W-FE) | split by surface: API in W-BE, screen in W-FE | in progress | |
-| T4 | S4 ficha UI, S3 motivo notificado UI (W-FE); S18 docs (W-BE) | delegated writers | in progress | |
+| T1 | S1, S2, S7, S8, S17 | delegated writer W-BE (parallel units, disjoint surfaces) | done | 1e3c0a9, 2116c8a |
+| T2 | S3, S4, S5, S9, S10-S16 | delegated writer W-BE (same backend unit as T1: one behavior) | done | 1e3c0a9 |
+| T3 | S6 (API: W-BE; screen: W-FE) | split by surface: API in W-BE, screen in W-FE | done | 1e2bcc4, 702c870, 2116c8a |
+| T4 | S4 ficha UI, S3 motivo notificado UI (W-FE); S18 docs (W-BE) | delegated writers | done | 702c870, a5c7a3f, 2116c8a |
 
 ## Log
 - L1 (2026-12-09, user): "Revisa el issue #321, analizalo, planifica su implementacion y orquesta su desarrollo."
@@ -58,3 +58,4 @@ Quoted fragments are verbatim from issue #321 (Spanish); everything else is Engl
 - L6 (2026-12-09, verifier, sonnet, read-only over c8ca7a1..a5c7a3f): no blockers; S1-S16, S18 PASS, S17 PARTIAL (exclusive-end boundary not asserted, code correct). Non-blocking notes adopted: equivalence matrix test; versioning guards (a version keeps motivo/régimen; a new rule cannot overlap a closed version). Notes kept as residual risks: unlocked titular read when titular and familiar bajas commit concurrently (fixing the lock order would risk deadlocks with the import's per-row locks); titular reactivation does not undo inherited familiar fins; OSTEL import cannot apply motivo 20 bajas (no motivo notificado column) — rows stay in review for manual baja; `fecha` on finalizar-afiliacion is open to operadores (same permission as before).
 - L7 (2026-12-09, planner, inline UI polish after browser run): régimen labels («Relación de dependencia», «Monotributo»…), vigentes ordered by motivo then régimen (specific first), distinct aria-labels on Editar/Retirar, motivo input fallback when the financiador has no tabla 02 catalog. RED: 2 node tests failed → GREEN 8/8. Frontend build OK; all node tests 149 → 30 failures identical to baseline c8ca7a1 (141 → 30; client.test.mjs, padronTabla.test.mjs, environment).
 - L8 (2026-12-09, browser, Orca built-in, local demo seed): fin-cobertura screen desktop + mobile (no page horizontal overflow 390/390, table scrolls in its card), edit opened by keyboard (focus + Enter), new version saved and listed in history; ficha shows «Fin prestacional 31/01/2027 · Fin de mes + 3 meses (04)» with derechos vigentes; finalize dialog: motivo 20 without notificado → «Registrá el motivo notificado para aplicar la regla de la baja.»; with notificado 03, baja 15/03/2026 → fin 30/06/2026, regla 03 (S15 end to end).
+- L9 (2026-12-09, planner): full backend suite `apps.financiadores apps.demo --parallel 4` on a5c7a3f → Ran 1002, OK (63 min). Guard fix 2116c8a: RED on committed code (2 failures: overlap, re-key) → GREEN test_fin_cobertura + test_fin_cobertura_api 35 OK; with test_tiene_cobertura + test_vigencias 94 OK. Risk: item 3 (contracts others consume: who is covered for autorizaciones, consulta_derechos, padrón, hospital search) and item 1 (migration 0023, additive). Verifier run once (L6). Push/PR not done (not requested).
