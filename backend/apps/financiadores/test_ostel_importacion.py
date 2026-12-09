@@ -11,6 +11,7 @@ from openpyxl import load_workbook
 from apps.accounts.models import Usuario
 from .models import Afiliado, Financiador, MembresiaFinanciador, Importacion, HistorialAfiliacion
 from .ostel_synthetic import Lote, generar_xlsx, _persona
+from .test_equivalencias_ostel import cargar_catalogo_ostel
 
 
 class ImportacionAdministrativaTests(TestCase):
@@ -308,6 +309,7 @@ class ImportacionAdministrativaTests(TestCase):
                          "SIN-DICCIONARIO")
 
     def test_tipodoc_numerico_se_homologa_al_aplicar(self):
+        cargar_catalogo_ostel(self.org)
         r = self.preview([_persona(1, NUMERO="000001", TIPODOC="2")])
         self.assertEqual(r.status_code, 200, r.data)
         self.assertFalse([a for a in r.data["filas"][0]["advertencias"] if "TIPODOC" in a])
@@ -320,7 +322,53 @@ class ImportacionAdministrativaTests(TestCase):
         self.assertEqual(cambios["tipo_documento"]["nuevo"], "LE")
         self.assertEqual(Importacion.objects.get(pk=r.data["id"]).filas[0]["original"]["TIPODOC"], "2")
 
+    def test_tipodoc_4_es_du_y_0_y_6_no_advierten(self):
+        cargar_catalogo_ostel(self.org)
+        filas = [_persona(n, NUMERO=f"00000{n}", TIPODOC=codigo) for n, codigo in ((1, "4"), (2, "0"), (3, "6"), (4, "1"), (5, "5"))]
+        r = self.preview(filas)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual([f["ficha"]["tipo_documento"] for f in r.data["filas"]], ["DU", "ET", "CM", "CI", "PAS"])
+        self.assertFalse([a for f in r.data["filas"] for a in f["advertencias"] if "TIPODOC" in a])
+        self.assertEqual(self.aplicar(r.data).data["resumen"]["aplicada"], 5)
+        self.assertEqual(Afiliado.objects.get(numero_interno="000001").tipo_documento, "DU")
+        self.assertEqual(Afiliado.objects.get(numero_interno="000002").tipo_documento, "ET")
+        self.assertEqual(Afiliado.objects.get(numero_interno="000003").tipo_documento, "CM")
+
+    def test_tipodoc_literal_sigue_aceptado_con_catalogo(self):
+        cargar_catalogo_ostel(self.org)
+        r = self.preview([_persona(1, NUMERO="000001", TIPODOC="DNI")])
+        self.assertEqual(r.data["filas"][0]["ficha"]["tipo_documento"], "DNI")
+        self.assertFalse([a for a in r.data["filas"][0]["advertencias"] if "TIPODOC" in a])
+
+    def test_tipodoc_numerico_sin_diccionario_cargado_advierte_explicitamente(self):
+        r = self.preview([_persona(1, NUMERO="000001", TIPODOC="4")])
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertIn("TIPODOC sin equivalencia: el financiador no tiene cargado el diccionario de tipos de "
+                      "documento; no se actualiza el tipo de documento.", r.data["filas"][0]["advertencias"])
+        self.assertNotIn("tipo_documento", r.data["filas"][0]["ficha"])
+
+    def test_aplicar_recalcula_el_tipo_desde_el_original_con_el_catalogo_vigente(self):
+        cargar_catalogo_ostel(self.org)
+        r = self.preview([_persona(1, NUMERO="000001", TIPODOC="4"), _persona(2, NUMERO="000002", TIPODOC="6")])
+        lote = Importacion.objects.get(pk=r.data["id"])
+        # Lote previsualizado con la equivalencia anterior: 4 = CI y 6 desconocido.
+        lote.filas[0]["ficha"]["tipo_documento"] = "CI"
+        lote.filas[1]["ficha"].pop("tipo_documento", None)
+        lote.save()
+        self.assertEqual(self.aplicar(r.data).data["resumen"]["aplicada"], 2)
+        self.assertEqual(Afiliado.objects.get(numero_interno="000001").tipo_documento, "DU")
+        self.assertEqual(Afiliado.objects.get(numero_interno="000002").tipo_documento, "CM")
+
+    def test_aplicar_no_escribe_el_tipo_si_el_catalogo_ya_no_lo_reconoce(self):
+        cargar_catalogo_ostel(self.org)
+        r = self.preview([_persona(1, NUMERO="000001", TIPODOC="4")])
+        self.assertEqual(r.data["filas"][0]["ficha"]["tipo_documento"], "DU")
+        self.org.codigos.all().delete()
+        self.assertEqual(self.aplicar(r.data).data["resumen"]["aplicada"], 1)
+        self.assertEqual(Afiliado.objects.get(numero_interno="000001").tipo_documento, "")
+
     def test_tipodoc_desconocido_advierte_y_conserva_el_valor(self):
+        cargar_catalogo_ostel(self.org)
         existente = Afiliado.objects.create(
             financiador=self.org, numero="FIC185-0001-AAA", numero_interno="000001",
             documento="99018501", nombre="PERSONA FICTICIA OSTEL 0001", desde=timezone.localdate(),

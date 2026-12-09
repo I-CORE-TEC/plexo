@@ -26,6 +26,13 @@ test("paso 1 exige identidad y número de afiliado, y cruza CUIL con DNI", () =>
   assert.deepEqual(validarPaso(0, { ...paso1, tipo_documento: "PAS", documento: "AB123", cuil: "" }, HOY), {});
 });
 
+test("paso 1: DU (OSTEL) valida como DNI; ET y CM no tienen regla numérica", () => {
+  assert.deepEqual(validarPaso(0, { ...paso1, tipo_documento: "DU" }, HOY), {});
+  assert.match(validarPaso(0, { ...paso1, tipo_documento: "DU", documento: "123" }, HOY).documento, /7 u 8/);
+  assert.match(validarPaso(0, { ...paso1, tipo_documento: "DU", cuil: "20-12345678-6" }, HOY).cuil, /no coincide/);
+  for (const tipo of ["ET", "CM"]) assert.deepEqual(validarPaso(0, { ...paso1, tipo_documento: tipo, documento: "AB123", cuil: "" }, HOY), {});
+});
+
 test("paso 2: familiar vuelve obligatorios titular y parentesco", () => {
   assert.deepEqual(validarPaso(1, paso2, HOY), {});
   assert.deepEqual(Object.keys(validarPaso(1, { ...paso2, grupo: "familiar" }, HOY)), ["titular", "parentesco"]);
