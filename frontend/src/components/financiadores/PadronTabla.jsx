@@ -57,7 +57,7 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
       const texto = valorColumnaPadron(fila, col, planes);
       const contenido = destino ? <Link className="font-medium text-accent hover:underline" to={destino}>{texto}</Link> : texto;
       const avisos = col.key === "nombre" ? [avisoVencimientoEdad(fila.vencimiento_edad), avisoCambioTitular(fila.vence_cambio_titular)].filter(Boolean) : [];
-      return avisos.length ? <div className="flex flex-wrap items-center gap-2">{contenido}{avisos.map((aviso) => <Badge key={aviso.titulo} tone={aviso.tono} className="h-auto whitespace-normal py-0.5">{aviso.texto}</Badge>)}</div> : contenido;
+      return avisos.length ? <div className="flex flex-wrap items-center gap-2">{contenido}{avisos.map((aviso) => <Badge key={aviso.titulo} tone={aviso.tono} className="max-sm:h-auto max-sm:whitespace-normal max-sm:py-0.5">{aviso.texto}</Badge>)}</div> : contenido;
     },
   }));
   if (renderAcciones) columnas.push({ key: "acciones", label: "Acciones", fija: true, render: renderAcciones });
