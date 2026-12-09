@@ -161,6 +161,14 @@
   --radius-sm: 4px;
   --radius-md: 4px;
   --radius-lg: 4px;
+  /* Radios fijos del login y del portal: también 4 px; el asa, radius-xxs (2 px). */
+  --radius-login-tarjeta: 4px;
+  --radius-portal-tarjeta: 4px;
+  --radius-portal-hoja: 4px;
+  --radius-portal-marco: 4px;
+  --radius-portal-selector: 4px;
+  --radius-portal-pestana: 4px;
+  --radius-portal-asa: 2px;
 
   /* Elevación: superficies planas; sólo los overlays llevan sombra. */
   --shadow-card: none;

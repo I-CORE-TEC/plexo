@@ -67,7 +67,7 @@ export default function Login() {
           <path d="M0 32 H75 L86 9 L99 57 L111 0 L122 42 L132 32 H1045" stroke="currentColor" strokeWidth="1.3" vectorEffect="non-scaling-stroke" />
         </svg>
 
-        <section className="relative z-[1] w-full max-w-[350px] rounded-[15px] border border-borde bg-superficie p-[29px] shadow-card sm:p-[30px]" aria-labelledby="login-titulo">
+        <section className="relative z-[1] w-full max-w-[350px] rounded-[var(--radius-login-tarjeta)] border border-borde bg-superficie p-[29px] shadow-card sm:p-[30px]" aria-labelledby="login-titulo">
           <h1 id="login-titulo" className="text-xl font-bold tracking-tight">Iniciá sesión</h1>
           <p className="mt-1 text-xs text-texto-suave">Usá el email y la contraseña de tu institución.</p>
 
