@@ -33,12 +33,14 @@ MembresiaFinanciador.objects.create(financiador=org, usuario=usuario, rol="opera
 casos = {}
 for i, caso in enumerate(("normal", "conflicto", "perdida", "movil")):
     titular = dict(zip(COLUMNAS, _persona(100 + i * 2)))
+    # Regla OSTEL (#320): grupo por NROAFI + CODEMP; el titular es la fila CODPAR AAA (NIV 00).
+    # CODPAR "02" (hijo/a) no se resuelve con SEXO "X": el parentesco queda pendiente ("").
     archivo = destino / f"{caso}.xlsx"
     archivo.write_bytes(generar_xlsx(Lote(caso, (
         _persona(101 + i * 2, NUMERO=f"{marca}-{caso}-I", APENOM=f"Integrante ficticio {caso}",
-                 CUILTIT=titular["CUIL"], NROAFI="FAMILIA-COMPARTIDA"),
+                 CUILTIT=titular["CUIL"], NROAFI="FAMILIA-COMPARTIDA", CODPAR="02"),
         _persona(100 + i * 2, NUMERO=f"{marca}-{caso}-T", APENOM=f"Titular ficticio {caso}",
-                 CUILTIT=titular["CUIL"], NROAFI="FAMILIA-COMPARTIDA"),
+                 CUILTIT=titular["CUIL"], NROAFI="FAMILIA-COMPARTIDA", CODPAR="AAA", NIV="00"),
     ))))
     casos[caso] = str(archivo)
 (destino / "manifiesto.json").write_text(json.dumps({"escenario": "familia-ostel-v1",
