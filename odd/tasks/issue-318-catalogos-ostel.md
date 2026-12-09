@@ -1,0 +1,39 @@
+# Issue #318 — OSTEL official catalogs (TIPODOC, PARIENTE, MOTIVO, PROVIN/LOCALIDA, TAB_NOVE)
+
+Objective: replace internal equivalences DI-2/DI-3 with OSTEL's official catalogs, read as data from the funder code dictionary (`CodigoFinanciador`). Branch `juanikitro/issue-318-catalogos-ostel` (base `qa` 4f049a0), worktree `SistemaDeSalud-worktrees/issue-318-catalogos`.
+Delivery: local work-unit commits; push/PR only when the user asks. Runner: `python manage.py test apps.financiadores --settings=config.settings_financiadores_test --noinput` (SQLite, in a disposable container).
+
+## Specs
+
+- S1 TIPODOC: «0 = ET en trámite, 1 = CI inactivo, 2 = LE, 3 = LC, 4 = DU, 5 = PA, 6 = CM. Hoy están cruzados el 1 (DNI) y el 4 (CI), y el 0 y el 6 caen como desconocidos. Subir `VERSION_EQUIVALENCIAS` y sacar el comentario de «decisión interna en nombre de OSTEL».» Acceptance: «Un archivo con TIPODOC 4 queda como DU; con 0 y 6 no se generan advertencias de código desconocido.»
+- S2 «Re-homologar los lotes ya aplicados a partir de `original` (se conserva la fila completa).»
+- S3 «PARIENTE (136 códigos) como tabla de datos versionada: CODPAR, descripción, GRUPO, VENCE, TITULAR (AAA), CODSSS y CODAFIP. Reemplaza la clasificación por prefijo (`_CONYUGE`, `_HIJO_SEGUN_SEXO`, …).» Acceptance: «Todos los CODPAR del catálogo se clasifican sin heurística, y uno que no está en el catálogo queda pendiente de clasificar.»
+- S4 «PROVIN / LOCALIDA: reemplazar el supuesto «CODPROV = letra ISO del DNI» (`PROVINCIAS` en `ostel_importacion.py`) por el catálogo de OSTEL. La localidad es CODPROV + CODLOCA (o + CODPOS), **nunca solo el código postal**. Guardar CODSSS.» Acceptance: «Provincia y localidad salen del catálogo; un código que no existe queda como advertencia sin traducir.»
+- S5 «MOTIVO (TABLAS, tabla 02) con su descripción, incluidos los 9 prioritarios (02, 06, 09, 12, 20, 38, 73, 80, 89). La columna LOGICO se guarda tal cual; su significado está pendiente.»
+- S6 «TAB_NOVE (38 novedades SSSalud): solo cargarlo como catálogo. Se usa en #146.»
+- S7 «Los catálogos se actualizan con datos, sin tocar código.»
+
+### Design decisions (coordinator, 2026-12-09)
+
+- D1 Source of truth = `CodigoFinanciador` rows of the funder, loaded by the existing `cargar_diccionario_ostel` command from OSTEL's xlsx (tables `tipos_documento` = TABLAS 03, `parentescos` = PARIENTE, `motivos_baja` = TABLAS 02; all columns kept raw in `atributos`). No new JSON/copy of the catalog in code. Issue #320 already reads PARIENTE VENCE/MOTIVO from the same table (one source).
+- D2 TIPODOC: model value = row's `CODSSS` (ET, CI, LE, LC, DU, PA, CM) with the single alias `PA` -> existing model value `PAS`. Model choices gain `DU`, `ET`, `CM` (additive). Literal model values in the file (`DNI`, `PAS`…) keep being accepted as today.
+- D3 PARIENTE generic class from official SSS/AFIP codes of the row, never from the CODPAR prefix: CODSSS `00` titular; `01` conyuge; `02` conviviente; `03`,`04`,`05`,`09` hijo/hija by SEXO; `07`,`08` otro. Empty CODSSS -> CODAFIP `1` conyuge, `2` hijo/hija by SEXO, `3`,`5`,`6`,`7`,`9` otro. Code not in the dictionary, or unmapped value -> "" (pending). Checked: all 136 OSTEL rows classify (68 hijo/hija, 58 otro, 5 conviviente, 4 conyuge, 1 titular) and match the old prefix result for every catalog code, so already-confirmed `parentesco` values need no re-homologation.
+- D4 Funder without a loaded dictionary: TIPODOC keeps today's behavior for literal values; numeric codes warn «TIPODOC sin equivalencia: el financiador no tiene cargado el diccionario de tipos de documento» (explicit, no silent fallback).
+- Assumption A1: `OSTEL_Diccionario_de_codigos.xlsx` (ERIC export) matches the 04/12 zip for these tables (TIPODOC identical to the table quoted in #223 QA; PARIENTE has 136 rows; MOTIVO has the 9 priority codes). PROVIN, LOCALIDA and TAB_NOVE are NOT in it.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|---|---|---|---|---|
+| T1 | S1, S3, S5, S7 | delegated writer (Layered delegation; parallel with T2) | done (no RED observed; code written before tests) | |
+| T2 | S2 | inline by coordinator (high risk item 1: rewrites stored afiliado data) | done: 7 tests green; no RED observed (code before tests); QA execution pending authorization | |
+| T3 | S4, S6 | blocked: PROVIN/LOCALIDA/TAB_NOVE data not available locally | blocked | |
+
+## Log
+
+- L1 (2026-12-09) User: «Revisa el issue #318, analizalo, planifica su implementacion y orquesta su desarrollo.»
+- L2 Found `OSTEL_Diccionario_de_codigos.xlsx` in Downloads with Parentescos (136), Tipos_documento (7), Motivos_baja (46) and Catalogo_completo (tables 01-13, 99). No PROVIN/LOCALIDA/TAB_NOVE anywhere on disk.
+- L3 Concurrency incident: another session (#320) works in the `discus` worktree; my branch switch briefly carried its uncommitted changes. Restored that worktree to `feat/issue-320-padron-identidad` with its changes intact and moved this work to its own worktree.
+- L4 T1 writer report: equivalencias read `CodigoFinanciador`; DU/ET/CM choices + migration 0023; `aplicar` recomputes tipo from original; `validar_generales` CUIL check extended to DU; frontend options; docs. Full suite 930 tests, 3 errors (names partly unread).
+- L5 Parent check: `test_codpar_importacion` 2 errors (`pg_backend_pid`, Postgres-only on SQLite) also fail on base 4f049a0 with identical names. T2 tests: 22 OK (with equivalencias). Full branch suite rerun to identify the 3rd error. T2 docs added to ostel-aceptacion.md.
+- L6 Independent verifier (T2, item 1): no blockers; S1/S2/S3/S5/S7 met. Fixed note 1 (a later applied row without TIPODOC hid the row that wrote it): RED `{'sin_equivalencia': 1} != {'corregida': 1}` -> GREEN; focused 81 tests OK. Accepted notes: lots ordered by pk (no apply timestamp; out-of-order case ends as conflicto), CUIL check now also on DU (message still says DNI), funder without dictionary no longer maps numeric TIPODOC (D4), migration 0023 clashes with #320's 0023 (renumber whichever merges second), S3 136-code check was manual (no xlsx in repo).
