@@ -16,7 +16,7 @@ from django.test import SimpleTestCase
 from apps.auditoria.periodicas import TAREAS
 
 RAIZ = Path(__file__).resolve().parents[3]
-WORKERS = ("tiempos", "repartos", "costos", "integraciones", "monitor")
+WORKERS = ("tiempos", "repartos", "costos", "integraciones", "monitor", "respaldos")
 
 
 def _comandos_iac():
@@ -64,3 +64,11 @@ class WorkersRailwayTest(SimpleTestCase):
         # Secrets are Railway references to the API service, never literals.
         self.assertIn('DJANGO_SECRET_KEY: api("DJANGO_SECRET_KEY")', iac)
         self.assertIn('DATABASE_URL: api("DATABASE_URL")', iac)
+
+    def test_respaldos_escribe_en_un_volumen_con_rotacion(self):
+        iac, _ = _comandos_iac()
+        compose = yaml.safe_load((RAIZ / "docker-compose.yml").read_text(encoding="utf-8"))
+        destino = compose["services"]["respaldos"]["volumes"][0].split(":")[1]
+        self.assertRegex(iac, r'respaldos: \{ comando: "[^"]+",[^}]*volumen: "%s"' % re.escape(destino))
+        self.assertIn("volumeMounts: { [montaje]: volume(", iac)
+        self.assertRegex(iac, r'respaldos: \{ RESPALDOS_CONSERVAR: "\d+" \}')

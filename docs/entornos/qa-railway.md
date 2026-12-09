@@ -9,7 +9,7 @@ entorno **QA** (`99fa9ab6-f0d7-4cc7-813e-60fd5a86d3e4`).
 | `plexo-qa-web` | SPA (nginx, `frontend/`) | <https://plexo-qa-web-qa.up.railway.app> |
 | `plexo-qa-api` | Django + gunicorn (`backend/`) | <https://plexo-qa-api-qa.up.railway.app/api/health/> |
 | `plexo-qa-db` | PostgreSQL 16 | solo red privada |
-| `plexo-qa-tiempos`, `-repartos`, `-costos`, `-integraciones`, `-monitor` | Procesos de fondo ([workers en Railway](workers-railway.md)) | sin dominio |
+| `plexo-qa-tiempos`, `-repartos`, `-costos`, `-integraciones`, `-monitor`, `-respaldos` | Procesos de fondo ([workers en Railway](workers-railway.md)) | sin dominio |
 | `plexo-qa-geografia` | Cron de Georef ([Georef en Railway](geografia-railway.md)) | sin dominio |
 
 ## Flujo de ramas
