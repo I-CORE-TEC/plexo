@@ -1,11 +1,12 @@
 # Background workers on Railway
 
-PLEXO needs five long-running background processes besides the API. They were
+PLEXO needs six long-running background processes besides the API. They were
 defined only in `docker-compose.yml` and never existed in Railway, so in QA
 Finanzas showed «Sin repartos procesados» and «El servicio de repartos no
 registra actividad reciente» (#37), and expired authorizations stayed
 «Pendiente» because `correr_tiempos` never ran (#17). Since 09/12/2026 they are
-versioned in [`.railway/workers.ts`](../../.railway/workers.ts) and run in QA.
+versioned in [`.railway/workers.ts`](../../.railway/workers.ts) and run in QA
+(`respaldos` since the same day, after the other five).
 
 ## Quick path
 
@@ -31,6 +32,7 @@ heartbeats move (see [Verify](#verify)).
 | `plexo-qa-costos` | `correr_periodicas procesar_costos --intervalo 120` (`COSTOS_LOTE=100`) | Economic cost recovery, kept apart from the clinical clock. |
 | `plexo-qa-integraciones` | `procesar_integraciones` | Dispatches queued integration POSTs with `Idempotency-Key` and bounded retries. |
 | `plexo-qa-monitor` | `vigilar_estado --intervalo 60` | Evaluates `/api/estado/` and the API `/api/health/`; logs alerts. |
+| `plexo-qa-respaldos` | `correr_periodicas respaldar --intervalo 86400` (`RESPALDOS_CONSERVAR=14`) | Daily verified backup: `pg_dump` to `/respaldos/salud-<UTC stamp>.sql.gz`, restored into a throwaway database to compare row counts, then rotated. |
 
 All run `python manage.py …` through `/entrypoint.sh`, which waits for the
 database and drops root before the command.
@@ -46,11 +48,15 @@ database and drops root before the command.
 | integraciones | `SALUD_INTEGRACIONES_PERMITIDAS` references the API value; the egress defaults (`SALUD_EGRESO_*`) are the same as the API's. |
 | monitor | `MONITOR_HEALTH_URL=https://${{plexo-qa-api.RAILWAY_PUBLIC_DOMAIN}}/api/health/`. No `ALERTA_ESTADO_CORREOS` or webhook (owner decision pending): alerts are only `ERROR` lines in its log. |
 | Restart and size | `ON_FAILURE` (10 retries), 1 replica, cap of 1 vCPU and 1 GiB (`tiempos`, `costos`, which start one child process per task) or 512 MiB (the rest). Railway bills actual usage, not the cap. |
-| Shutdown | `tiempos` and `costos` get 60 s of draining, like `stop_grace_period` in compose. |
+| Shutdown | `tiempos`, `costos` and `respaldos` get 60 s of draining, like `stop_grace_period` in compose. |
+| respaldos storage | Volume `plexo-qa-respaldos-volumen` (5 GB) mounted at `/respaldos`; `entrypoint.sh` gives it to the app user. Only the newest 14 `salud-*.sql.gz` files are kept, so usage is about 14 times one compressed dump. Railway bills the space used. |
+| respaldos verification | Each run creates a database `<name>_verif_<stamp>_<token>` on the same Postgres server, restores the dump there and drops it (only if it carries this run's marker). While it runs, the server needs room for a second copy of the data. |
+| pg_dump version | The image pins `postgresql-client-16`, matching QA's Postgres 16. `respaldar` refuses to run if client and server majors differ. |
 
 `apps/auditoria/test_workers_railway.py` fails when the commands drift from
 `docker-compose.yml`, when a command or task does not exist, or when the
-safety literals or secret references disappear.
+safety literals or secret references disappear, or when `respaldos` loses
+its volume or rotation.
 
 ## Verify
 
@@ -62,15 +68,20 @@ railway logs -p $P -e $E -s plexo-qa-tiempos --lines 50
 ```
 
 - `tiempos` logs `[correr_tiempos] inicio` and `fin ok` every 2 minutes.
+- `respaldos` logs `Respaldando … → /respaldos/salud-….sql.gz`, the size,
+  `Restauración verificada.` and `[respaldar] fin ok` once a day and on every
+  redeploy.
 - In the app, Finanzas no longer shows the repartos warning, and
   `/api/estado/` (administrators and operations) lists `repartos_eventos`, `correr_tiempos`,
-  `procesar_costos` and `integraciones` as up to date.
+  `procesar_costos`, `integraciones` and `respaldar` as up to date.
 
 ## Known limitations
 
-- `respaldos` is not deployed: on Railway it needs a volume and an owner
-  decision. Until then `/api/estado/` and the monitor report `respaldar` as
-  overdue.
+- Backups stay inside the same Railway project (volume next to the
+  database). They protect against data mistakes, not against losing the
+  project; an off-site copy needs storage credentials and an owner decision.
+- Every backend push to `qa` redeploys `respaldos`, which takes one more
+  backup; with 14 kept, frequent deploys shorten the history in days.
 - Alerts have no recipient (owner decision pending).
 - On a deploy, the workers and the API build in parallel. A worker can start
   on the old schema for a moment; if it crashes, `ON_FAILURE` restarts it after
@@ -87,3 +98,4 @@ railway logs -p $P -e $E -s plexo-qa-tiempos --lines 50
   deletions) and `railway config apply --file .railway/workers.ts
   --confirm-destructive`. Removing a worker deletes only its service; the
   queues live in the database and are processed when the worker comes back.
+  Removing `respaldos` also plans the deletion of its volume and its backups.
