@@ -282,7 +282,8 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_NOMBRE_SISTEMA: ${NOMBRE_SISTEMA:-PLEXO}
+        VITE_NOMBRE_SISTEMA: ${NOMBRE_SISTEMA:-}
+        VITE_CLIENTE: ${CLIENTE:-}
     ports:
       - "${WEB_PORT:-8080}:80"
     # Sin el volumen `media`: nginx no sirve archivos clínicos (ver

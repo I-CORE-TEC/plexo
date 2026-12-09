@@ -20,7 +20,7 @@ El compose la reparte a las dos partes:
 | Parte | Variable | Cuándo se lee | Dónde se usa |
 |---|---|---|---|
 | Backend | `NOMBRE_SISTEMA` | Al arrancar | `settings.NOMBRE_SISTEMA`: título y descripción de `/api/docs/`, remitente por defecto de los correos (si `DEFAULT_FROM_EMAIL` no está definido) |
-| Frontend | `VITE_NOMBRE_SISTEMA` | **Al construir** (Vite lo incrusta en el bundle) | `src/lib/marca.js`: inicial de la marca cuadrada, título por defecto de la barra superior, textos de la landing, portal del financiador, reporte PDF de finanzas, calendario `.ics` del portal; `vite.config.js`: `<title>` y favicon de `index.html` |
+| Frontend | `VITE_NOMBRE_SISTEMA` (opcional; por defecto toma el nombre del perfil de cliente) | **Al construir** (Vite lo incrusta en el bundle) | `src/lib/marca.js`: inicial de la marca cuadrada, título por defecto de la barra superior, textos de la landing, portal del financiador, reporte PDF de finanzas, calendario `.ics` del portal; `vite.config.js`: `<title>` y favicon de `index.html` |
 
 Fuera de compose (Railway, servidor propio) hay que definir las dos: `NOMBRE_SISTEMA`
 en el servicio del backend y `VITE_NOMBRE_SISTEMA` como variable de **build** del
@@ -28,13 +28,23 @@ frontend (build arg del `frontend/Dockerfile`). Definirla sólo en tiempo de
 ejecución del frontend no tiene efecto. En desarrollo local sin Docker van en
 `backend/.env` y `frontend/.env`.
 
-El logotipo de Plexo (`frontend/src/assets/marca/`, usado por `LogoFull` en
-`frontend/src/components/Logo.jsx`) es **fijo y no sigue a la variable**: cambiar
-`NOMBRE_SISTEMA` cambia títulos y textos, pero el logotipo sigue diciendo «plexo»
-hasta que se reemplacen esos archivos. Se usa la versión color en tema claro y la
-blanca en tema oscuro; el paquete original (blanco, negro, verdes, PNG) quedó fuera
-del repositorio. El paquete no trae isotipo: la marca cuadrada (menú colapsado) y el
-favicon muestran la inicial del nombre sobre el verde de la marca (`#079B9D`).
+Si `VITE_NOMBRE_SISTEMA` está vacía, el frontend usa el nombre del **perfil de
+cliente** (`VITE_CLIENTE`: `PLEXO` por defecto, `OSTEL` con `ostel`); si está
+definida, gana como override. En el `frontend/Dockerfile` su valor por defecto es
+vacío (antes `PLEXO`) para que gane el perfil. Ver
+[`TEMAS-POR-CLIENTE.md`](TEMAS-POR-CLIENTE.md).
+
+El logotipo, el isotipo y el favicon **dependen del perfil de cliente**, no de la
+variable del nombre. Con el perfil `plexo` el logotipo es el de Plexo
+(`frontend/src/assets/marca/`, usado por `LogoFull` en
+`frontend/src/components/Logo.jsx`) y sigue diciendo «plexo» aunque cambie
+`NOMBRE_SISTEMA`, hasta que se reemplacen esos archivos. Se usa la versión color en
+tema claro y la blanca en tema oscuro; el paquete original (blanco, negro, verdes,
+PNG) quedó fuera del repositorio. Ese paquete no trae isotipo: la marca cuadrada
+(menú colapsado) y el favicon muestran la inicial del nombre sobre el verde de la
+marca (`#079B9D`). Con el perfil `ostel`, logos, isotipo y favicon salen de
+`frontend/src/clientes/ostel/`. La landing comercial conserva siempre la identidad
+base.
 
 ## Identificadores internos
 

@@ -21,9 +21,16 @@ COPY . .
 ARG VITE_API_URL=""
 ENV VITE_API_URL=$VITE_API_URL
 
+# Perfil de cliente (tema, fuentes, logos, favicon y nombre; ver
+# docs/TEMAS-POR-CLIENTE.md). Se elige en build: cambiarlo exige reconstruir la
+# imagen. Vacío = Plexo. Un valor desconocido hace fallar el build.
+ARG VITE_CLIENTE=""
+ENV VITE_CLIENTE=$VITE_CLIENTE
+
 # Nombre visible del sistema (docs/NOMBRE-DEL-SISTEMA.md). Por la misma razón
-# entra como build arg: cambiarlo exige reconstruir la imagen.
-ARG VITE_NOMBRE_SISTEMA=PLEXO
+# entra como build arg. Vacío = el nombre del perfil de cliente (PLEXO en el base);
+# con valor, lo pisa.
+ARG VITE_NOMBRE_SISTEMA=""
 ENV VITE_NOMBRE_SISTEMA=$VITE_NOMBRE_SISTEMA
 
 RUN npm run build
