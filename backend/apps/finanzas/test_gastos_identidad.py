@@ -3,8 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from threading import Barrier
 from unittest import skipUnless
+from unittest.mock import patch
 from uuid import uuid4
 
+from django.core.exceptions import ValidationError
 from django.db import connection, connections
 from django.test import TransactionTestCase
 from django.utils import timezone
@@ -62,6 +64,19 @@ class GastosIdentidadApiTests(Preparacion, APITestCase):
 
     def test_clave_invalida_se_rechaza(self):
         self.assertEqual(self.crear(clave_reintento="no-es-uuid").status_code, 400)
+
+    def test_clave_no_convierte_otra_validacion_del_gasto_en_conflicto_de_reintento(self):
+        with self.assertRaises(ValidationError):
+            registrar_gasto(
+                self.concepto,
+                self.institucion,
+                self.area,
+                Decimal("100"),
+                self.mes.replace(day=2),
+                self.admin,
+                clave_reintento=uuid4(),
+            )
+        self.assertEqual(Gasto.objects.count(), 0)
 
     def test_comprobante_repetido_crea_y_advierte_sin_bloquear(self):
         primero = self.crear(referencia_documento="FC-0001-123")
@@ -134,4 +149,72 @@ class GastosIdentidadConcurrenciaTests(Preparacion, TransactionTestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             resultados = list(pool.map(alta, [self.concepto, otro]))
         self.assertCountEqual(resultados, ["ok", "conflicto"])
+        self.assertEqual(Gasto.objects.count(), 1)
+
+    def test_colision_antes_de_insert_usa_conflicto_de_negocio(self):
+        otro = ConceptoGasto.objects.create(institucion=self.institucion, codigo="GAS", nombre="Gas")
+        clave = uuid4()
+        guardar = Gasto.save
+
+        def guardar_con_competidor(gasto, *args, **kwargs):
+            if gasto.pk is None and gasto.clave_reintento == clave and gasto.concepto_id == self.concepto.pk:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(
+                        registrar_gasto,
+                        otro,
+                        self.institucion,
+                        self.area,
+                        Decimal("100"),
+                        self.mes,
+                        self.admin,
+                        clave_reintento=clave,
+                    ).result()
+            return guardar(gasto, *args, **kwargs)
+
+        with patch.object(Gasto, "save", guardar_con_competidor):
+            with self.assertRaises(ConflictoClaveReintento):
+                registrar_gasto(
+                    self.concepto,
+                    self.institucion,
+                    self.area,
+                    Decimal("100"),
+                    self.mes,
+                    self.admin,
+                    clave_reintento=clave,
+                )
+
+        self.assertEqual(Gasto.objects.count(), 1)
+
+    def test_colision_no_oculta_otra_validacion_del_gasto(self):
+        otro = ConceptoGasto.objects.create(institucion=self.institucion, codigo="GAS", nombre="Gas")
+        clave = uuid4()
+        guardar = Gasto.save
+
+        def guardar_con_competidor(gasto, *args, **kwargs):
+            if gasto.pk is None and gasto.clave_reintento == clave and gasto.concepto_id == self.concepto.pk:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(
+                        registrar_gasto,
+                        otro,
+                        self.institucion,
+                        self.area,
+                        Decimal("100"),
+                        self.mes,
+                        self.admin,
+                        clave_reintento=clave,
+                    ).result()
+            return guardar(gasto, *args, **kwargs)
+
+        with patch.object(Gasto, "save", guardar_con_competidor):
+            with self.assertRaises(ValidationError):
+                registrar_gasto(
+                    self.concepto,
+                    self.institucion,
+                    self.area,
+                    Decimal("100"),
+                    self.mes.replace(day=2),
+                    self.admin,
+                    clave_reintento=clave,
+                )
+
         self.assertEqual(Gasto.objects.count(), 1)
