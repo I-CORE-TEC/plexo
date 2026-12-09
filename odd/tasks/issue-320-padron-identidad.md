@@ -26,9 +26,9 @@ Branch: `feat/issue-320` in worktree `worktrees/SistemaDeSalud/issue-320` (base 
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1, S2, S3, S4, S6 (backend), S7 | delegated writer A (parallel with T2), importer re-ported by writer C | written; port in progress | |
-| T2 | S5 (backend + frontend) | delegated writer B (parallel with T1) | written; 25 backend tests + 21 node tests pass | |
-| T3 | S6 display in ficha/listado | delegated writer D (parallel with port) | in progress | |
+| T1 | S1, S2, S3, S4, S6 (backend), S7 | delegated writer A; importer re-ported by writer C | done, verifier PASS | 9d3f06f |
+| T2 | S5 (backend + frontend) | delegated writer B; salud-permission fix by writer E | done, verifier PASS | df8b682 |
+| T3 | S6 display in ficha/listado | delegated writer D | done | df8b682 |
 
 Risk: T1 item 1 (migration on `Afiliado`, import changes applied to stored afiliados) → independent verifier.
 
@@ -37,3 +37,5 @@ Risk: T1 item 1 (migration on `Afiliado`, import changes applied to stored afili
 - L1 (09/12/2026, user): "Revisa el issue #320, analizalo, planifica su implementacion y orquesta su desarrollo."
 - L2: Explorer map: grouping today keys on CUILTIT only (`familia_ostel._resolver`), CARNET/NIV/CODEMP only live in `Importacion.filas[].original`, no age logic, no titular-change handling, no auditoría import. Assumptions A1–A6 taken to proceed without blocking.
 - L3: Writers A and B finished in the shared `discus` worktree. Another session (#319, optional CUILTIT/MOROSO) was editing the same files at the same time. #320 was moved to its own worktree: the #320-only files were copied/patched, and `ostel_importacion.py` plus `ostel-aceptacion.md` are re-ported without the #319 hunks. The 8 failures seen in `discus` (column counts, MOROSO, Postgres-only SQL, the codigos admin list) get re-checked on the clean base.
+- L4: Independent verifier: S1-S7 PASS (8 probes; 2 kept as regression tests). Finding: `vencimiento_edad` exposed `motivo`/`edad_limite` (derived from the protected salud block) without salud access. Fixed: users without salud access get only `{estado, vence}`, and the ficha now passes the request context. Also `hoy` defaults to `timezone.localdate()`.
+- L5: Evidence: focused backend suites OK (155 + 33 tests), node tests 22/22, `makemigrations --check` clean. Full `apps.financiadores`: 953 tests, 3 errors, 50 skipped. The same 3 errors reproduce on pristine origin/qa (staticfiles manifest; 2 Postgres-only concurrency tests on SQLite), so they are environmental. Not done: browser check and screenshots (no frontend node_modules in the worktree, Docker daemon unstable), `vite build`. RDD globally off. Next: push/PR when the user asks; rebase against #319 if it merges first.
