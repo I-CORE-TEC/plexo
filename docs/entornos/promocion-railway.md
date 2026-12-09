@@ -29,3 +29,10 @@ El origen del PR se revisa explícitamente: esos checks se asocian al commit
 y no garantizan por sí solos que la rama de origen sea `qa`.
 `Wait for CI` no está activo en Railway; los checks de QA se exigen al
 promover a AGC, no como requisito del trigger de Railway.
+## Tema por cliente (`VITE_CLIENTE`)
+
+El tema del frontend se elige en build con `VITE_CLIENTE` (ver
+[`../TEMAS-POR-CLIENTE.md`](../TEMAS-POR-CLIENTE.md)). Al promover a AGC hay que
+definir `VITE_CLIENTE=ostel` como variable de *build* de `plexo-agc-web`; QA queda
+sin la variable (tema Plexo). Es un paso pendiente de la promoción: este
+documento no registra que ya esté configurada.

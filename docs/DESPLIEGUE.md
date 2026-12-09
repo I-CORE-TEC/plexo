@@ -227,6 +227,9 @@ quedar en su valor de ejemplo:
 - [ ] **Nombre del sistema.** `NOMBRE_SISTEMA` en el backend y `VITE_NOMBRE_SISTEMA`
       como variable de *build* del frontend (por defecto, PLEXO). Ver
       [`NOMBRE-DEL-SISTEMA.md`](NOMBRE-DEL-SISTEMA.md).
+- [ ] **Cliente (tema).** `VITE_CLIENTE` como variable de *build* del frontend
+      (vacía = Plexo; `ostel` = tema OSTEL). Un valor desconocido hace fallar el
+      build. Ver [`TEMAS-POR-CLIENTE.md`](TEMAS-POR-CLIENTE.md).
 - [ ] **`SALUD_PROXIES_DE_CONFIANZA`** con la cantidad de proxies propios delante
       del backend, contándolos todos: 1 si el nginx del compose recibe directo,
       2 si además hay un proxy TLS delante. Con menos, el cliente puede inventar

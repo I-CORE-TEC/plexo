@@ -52,6 +52,10 @@ blanco tienen que ser oscuros.
 
 Con un token solo, el número de la fila destacada quedaba en 2,7:1 en tema oscuro.
 
+Si trabajás con el tema de un cliente (OSTEL), la tabla de mapeo token OSTEL → token
+Plexo está en [`TEMAS-POR-CLIENTE.md`](TEMAS-POR-CLIENTE.md): ahí se audita qué valor
+del kit toma cada token y qué quedó pendiente de diseño.
+
 ## 3. Las capturas: cuál es cuál
 
 Hay tres carpetas y sirven para cosas distintas. Es la confusión más común.
