@@ -91,12 +91,17 @@ railway logs -p $P -e $E -s plexo-qa-tiempos --lines 50
 
 ## History
 
-- 09/12/2026: the first apply created the five workers, but the next plan
-  showed `deploy.restartPolicyType (null → "ON_FAILURE")` and
-  `deploy.restartPolicyMaxRetries (null → 10)` on all of them: the restart
-  policy in the file was not kept on creation. The respaldos apply set it
-  again. After any apply, run `railway config plan --file .railway/workers.ts`
-  once more; it must say `0 to add, 0 to change, 0 to destroy`.
+- 09/12/2026: after creating the workers, every plan shows
+  `deploy.restartPolicyType (null → "ON_FAILURE")` and
+  `deploy.restartPolicyMaxRetries (null → 10)` on each of them, even right
+  after an apply. It is a false drift: the live services do have
+  `ON_FAILURE` with 10 retries (checked through the GraphQL
+  `serviceInstances` of the QA environment), but because that is Railway's
+  default the stored configuration keeps `null`, and the plan compares
+  against it. Applying it only redeploys the workers. A plan with only these
+  lines is clean; anything else must be reviewed.
+- 09/12/2026: the respaldos volume was created in region `ams`; the file now
+  pins it so the plan does not propose clearing it.
 
 ## Rollback
 
