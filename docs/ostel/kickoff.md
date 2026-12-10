@@ -113,9 +113,11 @@ OSTEL pidió **nueve módulos** sobre PLEXO. Hoy hay documentación funcional **
 
     ---
 
-    Pedidos, compras, proveedores e insumos.
+    Compras de medicamentos, prótesis y órtesis autorizados por Auditoría, y recupero ante la Superintendencia (SURGE).
 
-    :material-circle:{ style="color: #dc2626" } Sin documentación
+    :material-circle:{ style="color: #f59e0b" } Documentado — validación pendiente
+
+    [:octicons-arrow-right-16: Ver documento funcional](propuestas/ostel-m6-compras-recupero-v1.html)
 
 -   :material-chart-bar:{ .lg .middle } **7 · Estadísticas**
 
