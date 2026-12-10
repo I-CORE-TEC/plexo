@@ -66,7 +66,7 @@
 
 | ID | Qué se necesita | Para qué | Responsable OSTEL | Primer pedido | Escalado | Estado |
 |---|---|---|---|---|---|:-:|
-| P-21 | Documentación del módulo: circuito actual, normativa, formularios, reportes y ejemplos sin datos personales | Relevar y definir el alcance | A designar | Kick off | — | :material-circle:{ style="color: #dc2626" } |
+| P-21 | Documentación del módulo: circuito actual, normativa, formularios, reportes y ejemplos sin datos personales | Relevar y definir el alcance | A designar | Kick off | — | :material-circle:{ style="color: #f59e0b" } Circuito y respuestas recibidos; faltan listado de proveedores y ejemplos |
 
 ## :material-chart-bar: 7 · Estadísticas { #m7 }
 

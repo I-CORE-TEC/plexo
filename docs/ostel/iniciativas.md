@@ -17,7 +17,7 @@
 | 3 | :material-stethoscope: **Auditoría Médica** | :material-circle:{ style="color: #f59e0b" } Parcial — validación pendiente | 16 – 40 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am3-autorizaciones) | [Ver](pendientes.md#m3) |
 | 4 | :material-cash-multiple: **Liquidaciones y Reintegros** | :material-circle:{ style="color: #f59e0b" } Parcial — validación pendiente | 31 – 50 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am4-liquidaciones) | [Ver](pendientes.md#m4) |
 | 5 | :material-wheelchair-accessibility: **Integración / Discapacidad** | :material-circle:{ style="color: #dc2626" } Sin documentación | 41 – 60 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am5-discapacidad) | [Ver](pendientes.md#m5) |
-| 6 | :material-package-variant: **Compras y Suministros** | :material-circle:{ style="color: #dc2626" } Sin documentación | 51 – 70 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am6-compras) | [Ver](pendientes.md#m6) |
+| 6 | :material-package-variant: **Compras y Suministros** | :material-circle:{ style="color: #f59e0b" } Documentado — validación pendiente | 51 – 70 (*) | [Ver](propuestas/ostel-m6-compras-recupero-v1.html) | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am6-compras) | [Ver](pendientes.md#m6) |
 | 7 | :material-chart-bar: **Estadísticas** | :material-circle:{ style="color: #dc2626" } Sin documentación | 61 – 80 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am7-estadisticas) | [Ver](pendientes.md#m7) |
 | 8 | :material-bank-outline: **Administración, Contabilidad y Finanzas** | :material-circle:{ style="color: #dc2626" } Sin documentación | 61 – 80 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am8-administracion) | [Ver](pendientes.md#m8) |
 | 9 | :material-scale-balance: **Legales** | :material-circle:{ style="color: #dc2626" } Sin documentación | 51 – 65 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am9-legales) | [Ver](pendientes.md#m9) |
@@ -107,7 +107,7 @@ El alcance de estos módulos se define cuando OSTEL entregue su documentación: 
 
     ---
 
-    Pedidos, compras, proveedores e insumos de la obra social.
+    Compras de medicamentos, prótesis y órtesis autorizados por Auditoría, y recupero ante la Superintendencia (SURGE).
 
 -   :material-chart-bar:{ .lg .middle } **7 · Estadísticas**
 
