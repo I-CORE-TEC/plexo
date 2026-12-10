@@ -125,7 +125,7 @@ class RespuestaImportacionTests(DatosRespuesta, TestCase):
         self.assertIn("email", advertida["advertidos"])
         self.assertTrue(advertida["advertencias"])
         self.assertEqual(advertida["original"]["EMAIL1"], "correo-invalido")
-        self.assertEqual(len(advertida["original"]), 39)
+        self.assertEqual(len(advertida["original"]), 40)  # 41 de ORIGINAL (con MOROSO, #319) sin CODPAR
         self.assertNotIn("CODPAR", advertida["original"])
         self.assertEqual(primera["filas"][100]["estado"], "omitida")
         self.assertIn("CUIL", primera["filas"][102]["columnas_error"])
