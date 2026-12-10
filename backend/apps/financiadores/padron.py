@@ -86,7 +86,7 @@ def validar_cbu(valor):
 def validar_generales(obj):
     validar_cuit(obj.cuil)
     validar_cuit(obj.cuit_empleador, "cuit_empleador")
-    if obj.cuil and obj.tipo_documento == "DNI":
+    if obj.cuil and obj.tipo_documento in ("DNI", "DU"):
         if not obj.documento.isascii() or not obj.documento.isdecimal() or len(obj.documento) > 8 or obj.cuil[2:10] != obj.documento.zfill(8):
             raise ValidationError({"cuil": "El CUIL no coincide con el DNI. No se fusionan identidades."})
     if obj.fecha_nacimiento and obj.fecha_nacimiento > timezone.localdate():

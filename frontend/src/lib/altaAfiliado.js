@@ -3,7 +3,8 @@
 import { PARENTESCOS, REGIMENES } from "../components/financiadores/padronCampos.js";
 
 const opciones = (valores) => Object.entries(valores).map(([id, nombre]) => ({ id, nombre }));
-const TIPOS_DOCUMENTO = opciones({ DNI: "DNI", LE: "LE", LC: "LC", CI: "CI", PAS: "Pasaporte", OTRO: "Otro" });
+const esDni = (tipo) => tipo === "DNI" || tipo === "DU"; // DU (OSTEL) valida igual que DNI
+const TIPOS_DOCUMENTO = opciones({ DNI: "DNI", LE: "LE", LC: "LC", CI: "CI", PAS: "Pasaporte", OTRO: "Otro", DU: "DU", ET: "ET (en trámite)", CM: "CM (cert. migratorio)" });
 const SEXOS = opciones({ F: "Femenino", M: "Masculino", X: "X" });
 
 export const hoyAR = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
@@ -105,11 +106,11 @@ export function validarPaso(paso, datos, hoy = hoyAR()) {
     const texto = String(valor).trim();
     if (campo.maxLength && texto.length > campo.maxLength) errores[campo.name] = `Hasta ${campo.maxLength} caracteres.`;
     else if (campo.type === "email" && !EMAIL.test(texto)) errores[campo.name] = "Ingresá un correo válido, como nombre@correo.com.";
-    else if (campo.name === "documento" && datos.tipo_documento === "DNI" && !/^\d{7,8}$/.test(soloDigitos(texto))) errores[campo.name] = "El DNI tiene 7 u 8 números.";
+    else if (campo.name === "documento" && esDni(datos.tipo_documento) && !/^\d{7,8}$/.test(soloDigitos(texto))) errores[campo.name] = "El DNI tiene 7 u 8 números.";
     else if (campo.name === "cuil") {
       if (soloDigitos(texto).length !== 11) errores.cuil = "El CUIL tiene 11 números.";
       else if (!cuitValido(texto)) errores.cuil = "El CUIL no es válido: revisá el dígito verificador.";
-      else if (datos.tipo_documento === "DNI" && datos.documento && soloDigitos(texto).slice(2, 10) !== soloDigitos(datos.documento).padStart(8, "0")) errores.cuil = "El CUIL no coincide con el número de documento.";
+      else if (esDni(datos.tipo_documento) && datos.documento && soloDigitos(texto).slice(2, 10) !== soloDigitos(datos.documento).padStart(8, "0")) errores.cuil = "El CUIL no coincide con el número de documento.";
     } else if (campo.name === "cuit_empleador") {
       if (soloDigitos(texto).length !== 11) errores.cuit_empleador = "El CUIT tiene 11 números.";
       else if (!cuitValido(texto)) errores.cuit_empleador = "El CUIT no es válido: revisá el dígito verificador.";
