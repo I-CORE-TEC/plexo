@@ -12,6 +12,7 @@ export const SECCIONES = [
   { key: "autorizaciones", label: "Autorizaciones", icon: "clipboard" },
   { key: "facturas", label: "Facturas", icon: "wallet" },
   { key: "actividad", label: "Actividad en hospitales", icon: "activity" },
+  { key: "fin-cobertura", label: "Fin de cobertura", icon: "power" },
   { key: "convenios", label: "Convenios", icon: "building" },
   { key: "usuarios", label: "Usuarios", icon: "users" },
   { key: "catalogo", label: "Catálogo común", icon: "cube" },

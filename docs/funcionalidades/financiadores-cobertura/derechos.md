@@ -3,7 +3,8 @@
 **Una persona tiene cobertura si cumple estas cuatro condiciones a la vez:**
 
 1. Su registro tiene la cobertura habilitada.
-2. Su afiliación no está finalizada.
+2. Su afiliación no está finalizada, o está finalizada pero todavía dentro de su
+   **fin prestacional** calculado ([fin de cobertura](fin-de-cobertura.md)).
 3. Su fecha de alta (`desde`) ya llegó.
 4. Su financiador está activo.
 
@@ -24,7 +25,7 @@ propias condiciones, por ejemplo el convenio vigente o el plan activo.
 |---|---|
 | `vigente` | Tiene cobertura. |
 | `sin_cobertura` | Es un registro sólo administrativo: la cobertura no está habilitada. |
-| `finalizada` | La afiliación se finalizó. |
+| `finalizada` | La afiliación se finalizó y la fecha es posterior al fin prestacional (o el financiador no tiene reglas de fin de cobertura, y no hay fin prestacional). |
 | `futura` | La fecha de alta todavía no llegó. |
 | `financiador_inactivo` | El financiador está desactivado. |
 
@@ -53,14 +54,14 @@ hace un vencimiento (FECVTO).
 - MOTIVO puede estar cargado antes de que la baja se ejecute.
 - Se admiten bajas fuera de fin de mes.
 
-## Pregunta abierta a OSTEL
+## Fin de cobertura tras la baja (#321)
 
-> ¿La baja (FECBAJ) corta la cobertura asistencial ese mismo día, o hay gracia
-> o mora? ¿Cuántos días y para qué régimen?
-
-Cuando llegue la respuesta, se agrega un parámetro por financiador dentro de
-`tiene_cobertura`, con pruebas que usen los ejemplos de OSTEL. Hasta entonces,
-la cobertura se corta a mano con **Finalizar afiliación**.
+OSTEL respondió cuánto se extiende la cobertura después de una baja según el
+motivo y el régimen. Esa respuesta vive en una tabla de reglas editable por el
+administrador del financiador, y `tiene_cobertura` la usa a través del fin
+prestacional que se calcula al registrar la baja. Está explicado en
+[fin-de-cobertura.md](fin-de-cobertura.md). Un financiador sin reglas conserva el
+comportamiento anterior: finalizada es sin cobertura.
 
 ## Padrón: etiqueta «Financiador inactivo» (#216)
 
