@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion } from "./helpers/combobox";
 
 const lista = (results, extra = {}) => ({ count: results.length, next: null, previous: null, results, ...extra });
 const organizaciones = [{ id: 21, nombre: "Mutual del Río", rol: "admin" }, { id: 22, nombre: "Mutual Norte", rol: "admin" }];
@@ -102,19 +103,19 @@ test("bandeja en sidebar conserva filtros y paginación y descarta otro financia
   await expect(page.getByRole("navigation", { name: "Menú del financiador" }).getByRole("link", { name: "Autorizaciones", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("30 solicitudes · Página 2")).toBeVisible();
   await page.getByRole("button", { name: "Más filtros", exact: true }).click();
-  await page.getByRole("combobox", { name: "Estado de autorización", exact: true }).selectOption("pendiente");
-  await page.getByRole("combobox", { name: "Institución", exact: true }).selectOption("2");
-  await page.getByRole("combobox", { name: "Urgencia", exact: true }).selectOption("true");
+  await elegirOpcion(page.getByRole("combobox", { name: "Estado de autorización", exact: true }), "pendiente");
+  await elegirOpcion(page.getByRole("combobox", { name: "Institución", exact: true }), "2");
+  await elegirOpcion(page.getByRole("combobox", { name: "Urgencia", exact: true }), "true");
   await page.getByLabel("Solicitada desde", { exact: true }).fill("2026-09-01");
   await page.getByRole("button", { name: "Aplicar filtros", exact: true }).click();
   await expect(page.getByText("30 solicitudes · Página 1")).toBeVisible();
   expect(lecturas.filter((r) => r.path === "/autorizaciones-cobertura/").at(-1).params).toMatchObject({ financiador: "21", estado: "pendiente", hospital: "2", urgente: "true", desde: "2026-09-01", page: "1" });
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Urgencia", exact: true })).toHaveValue("true");
-  await page.getByRole("combobox", { name: "Financiador", exact: true }).selectOption("22");
+  await expect(page.getByRole("combobox", { name: "Urgencia", exact: true })).toHaveAttribute("data-value", "true");
+  await elegirOpcion(page.getByRole("combobox", { name: "Financiador", exact: true }), "22");
   await expect(page.getByText("No hay solicitudes para estos filtros", { exact: true })).toBeVisible();
   await expect(filaSolicitud(page)).toHaveCount(0);
-  await expect(page.getByRole("combobox", { name: "Urgencia", exact: true })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Urgencia", exact: true })).toHaveAttribute("data-value", "");
 });
 
 test("auditor sin concesión consulta historial sin resolver ni abrir historia clínica", async ({ page }) => {
@@ -170,7 +171,7 @@ async function abrirResolucion(page) {
 test("aprobar exige evidencia, conserva clave al reintentar y no realiza la prestación", async ({ page }, testInfo) => {
   const { escrituras } = await escenario(page, { fallo: "transitorio" });
   await abrirResolucion(page);
-  await page.getByRole("combobox", { name: "Decisión", exact: true }).selectOption("aprobar");
+  await elegirOpcion(page.getByRole("combobox", { name: "Decisión", exact: true }), "aprobar");
   await page.getByLabel("Motivo de la decisión", { exact: true }).fill("Revisión administrativa conforme");
   await page.getByLabel("Válida desde", { exact: true }).fill("2026-09-16");
   await page.getByLabel("Válida hasta", { exact: true }).fill("2026-09-30");
@@ -192,7 +193,7 @@ test("aprobar exige evidencia, conserva clave al reintentar y no realiza la pres
 test("conflicto de revisión bloquea reenvío ciego y actualiza la decisión vigente", async ({ page }) => {
   const { escrituras } = await escenario(page, { fallo: "revision" });
   await abrirResolucion(page);
-  await page.getByRole("combobox", { name: "Decisión", exact: true }).selectOption("observar");
+  await elegirOpcion(page.getByRole("combobox", { name: "Decisión", exact: true }), "observar");
   await page.getByLabel("Motivo de la decisión", { exact: true }).fill("Falta referencia de la prestación");
   await page.getByRole("button", { name: "Registrar decisión" }).click();
   await expect(page.getByRole("alert")).toContainText("La solicitud cambió");
@@ -207,7 +208,7 @@ test("el caso solicita con intento estable y justificación mínima sin enviar h
   estado.listaVacia = true;
   await page.goto("/casos/41");
   await page.getByRole("button", { name: "Solicitar autorización", exact: true }).click();
-  await page.getByRole("combobox", { name: "Prestación a autorizar", exact: true }).selectOption("7");
+  await elegirOpcion(page.getByRole("combobox", { name: "Prestación a autorizar", exact: true }), "7");
   await page.getByLabel("Cantidad solicitada", { exact: true }).fill("2");
   await page.getByLabel("Justificación para el financiador", { exact: false }).fill("Consulta por continuidad del tratamiento");
   await page.getByRole("button", { name: "Enviar solicitud", exact: true }).click();
@@ -226,7 +227,7 @@ test("un nuevo intento de atención descarta la solicitud que todavía no se env
   const { estado, escrituras } = await escenario(page, { hospital: true });
   await page.goto("/casos/41");
   await page.getByRole("button", { name: "Solicitar autorización", exact: true }).click();
-  await page.getByRole("combobox", { name: "Prestación a autorizar", exact: true }).selectOption("7");
+  await elegirOpcion(page.getByRole("combobox", { name: "Prestación a autorizar", exact: true }), "7");
   await page.getByLabel("Justificación para el financiador", { exact: false }).fill("Borrador del intento anterior");
   estado.contexto.intento = "22222222-2222-4222-8222-222222222222";
   await page.getByRole("button", { name: "Actualizar solicitudes", exact: true }).click();
@@ -284,7 +285,7 @@ test("regla exige autorización sólo al marcarla y convenio admite plazo vacío
   const requiere = page.getByRole("checkbox", { name: "Requiere autorización previa", exact: true });
   await expect(requiere).not.toBeChecked();
   await requiere.check();
-  await page.getByRole("combobox", { name: "Prestación o categoría", exact: true }).selectOption("prestacion:3");
+  await elegirOpcion(page.getByRole("combobox", { name: "Prestación o categoría", exact: true }), "prestacion:3");
   await page.getByLabel("Porcentaje de cobertura", { exact: true }).fill("80");
   await page.getByRole("button", { name: "Guardar regla", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Registro guardado");
@@ -301,13 +302,13 @@ test("editor permite esperar sólo en atención programada configurada explícit
   const { escrituras } = await escenario(page, { hospital: true, editor: true });
   await page.goto("/flujos/4");
   const tipo = page.getByRole("combobox", { name: "Tipo de circuito de esta versión", exact: true });
-  await expect(tipo).toHaveValue("no_definido");
+  await expect(tipo).toHaveAttribute("data-value", "no_definido");
   await page.locator('[data-nodo="10"]').dblclick();
   const espera = page.getByRole("checkbox", { name: "Esperar autorización antes de registrar la atención", exact: true });
   await expect(espera).toBeDisabled();
   await page.getByRole("button", { name: "Cerrar", exact: true }).click();
-  await tipo.selectOption("programado");
-  await expect(tipo).toHaveValue("programado");
+  await elegirOpcion(tipo, "programado");
+  await expect(tipo).toHaveAttribute("data-value", "programado");
   await page.locator('[data-nodo="10"]').dblclick();
   await expect(espera).not.toBeChecked();
   await espera.check();
@@ -331,7 +332,7 @@ test("resolver autorización financiera pendiente identifica importe financiador
   const modal = page.getByRole("dialog");
   await expect(modal).toContainText("Importe del financiador pendiente de autorización: ARS 8.000,00");
   await expect(modal).toContainText("La decisión no modifica el copago ni aprueba la autorización");
-  await modal.getByRole("combobox", { name: "Decisión", exact: true }).selectOption("paciente");
+  await elegirOpcion(modal.getByRole("combobox", { name: "Decisión", exact: true }), "paciente");
   await modal.getByLabel("Motivo", { exact: true }).fill("Acuerdo posterior expreso por esta consulta");
   await modal.getByLabel("Evidencia del acuerdo expreso", { exact: false }).fill("Paciente acepta ARS 8.000,00 por Consulta según constancia 1");
   await modal.getByRole("button", { name: "Registrar decisión", exact: true }).click();
@@ -349,8 +350,8 @@ test("solicitud manual abre sin error y elige al afiliado desde un único buscad
   await modal.getByRole("button", { name: /Ana Ficticia/ }).click();
   await expect(modal.getByText("00031 · Doc. 00999888")).toBeVisible();
   await expect(modal.getByRole("searchbox")).toHaveCount(0);
-  await modal.getByRole("combobox", { name: "Institución" }).selectOption("2");
-  await modal.getByRole("combobox", { name: "Prestación común que requiere autorización" }).selectOption("3");
+  await elegirOpcion(modal.getByRole("combobox", { name: "Institución" }), "2");
+  await elegirOpcion(modal.getByRole("combobox", { name: "Prestación común que requiere autorización" }), "3");
   await modal.getByRole("textbox", { name: "Motivo o justificación" }).fill("Orden médica para resonancia");
   await modal.getByRole("button", { name: "Crear solicitud", exact: true }).click();
   const alta = escrituras.find((e) => e.path === "/autorizaciones-cobertura/manual/");

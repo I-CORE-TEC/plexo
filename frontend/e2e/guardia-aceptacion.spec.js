@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { abrirSesion, paso, pasoActual, tomarDeLaBandeja } from "./guardia/apoyo.js";
+import { elegirOpcion, opcionesDe } from "./helpers/combobox";
 
 /**
  * Aceptación E2E del recorrido clínico de Guardia (#5).
@@ -56,7 +57,8 @@ test("Guardia: admisión, triage, fila, conducta, estudio, retorno e internació
       await expect(page.getByText(`Doc. ${PACIENTE.documento}`), "el paciente nuevo no quedó elegido").toBeVisible();
 
       const flujo = page.getByLabel("Flujo *");
-      await flujo.selectOption({ label: await flujo.locator("option", { hasText: "Ingreso a Guardia" }).textContent() });
+      const opcionFlujo = (await opcionesDe(flujo)).find((o) => o.label.includes("Ingreso a Guardia"));
+      await elegirOpcion(flujo, { value: opcionFlujo.value });
       await page.getByRole("button", { name: "Crear e iniciar" }).click();
       await page.waitForURL(/\/casos\/\d+/);
       caso.guardia = Number(page.url().match(/\/casos\/(\d+)/)[1]);
@@ -65,7 +67,7 @@ test("Guardia: admisión, triage, fila, conducta, estudio, retorno e internació
       await expect(prioridadDeLaFicha(page), "un ingreso recién admitido tiene prioridad normal").toHaveText("Normal");
 
       await page.getByRole("textbox", { name: "Motivo de consulta *" }).fill("Dolor torácico opresivo de 40 minutos");
-      await page.getByRole("combobox", { name: "Forma de llegada" }).selectOption("Ambulancia");
+      await elegirOpcion(page.getByRole("combobox", { name: "Forma de llegada" }), "Ambulancia");
       await page.getByRole("button", { name: "Completar y avanzar" }).click();
 
       // El caso pasó a enfermería: el administrativo ya no puede operarlo.
@@ -80,7 +82,7 @@ test("Guardia: admisión, triage, fila, conducta, estudio, retorno e internació
       await expect(pasoActual(page, "Triage de enfermería")).toBeVisible();
       await expect(prioridadDeLaFicha(page), "antes del triage la prioridad es normal").toHaveText("Normal");
 
-      await page.getByRole("combobox", { name: "Nivel de triage *" }).selectOption("Rojo - Emergencia");
+      await elegirOpcion(page.getByRole("combobox", { name: "Nivel de triage *" }), "Rojo - Emergencia");
       await page.getByRole("spinbutton", { name: /Frecuencia cardíaca/ }).fill("118");
       await page.getByRole("button", { name: "Completar y avanzar" }).click();
 
@@ -134,8 +136,8 @@ test("Guardia: admisión, triage, fila, conducta, estudio, retorno e internació
       await expect(pasoActual(medico, "Conducta médica"), "tras la atención el caso debía pasar a la conducta médica").toBeVisible();
 
       await medico.getByRole("textbox", { name: "Diagnóstico presuntivo *" }).fill("Síndrome coronario agudo");
-      await medico.getByRole("combobox", { name: "Conducta *" }).selectOption("Derivar a especialidad");
-      await medico.getByRole("combobox", { name: "Especialidad de derivación" }).selectOption("Cardiología");
+      await elegirOpcion(medico.getByRole("combobox", { name: "Conducta *" }), "Derivar a especialidad");
+      await elegirOpcion(medico.getByRole("combobox", { name: "Especialidad de derivación" }), "Cardiología");
       await medico.getByRole("button", { name: "Completar y avanzar" }).click();
 
       await expect(medico.getByText("Caso cerrado"), "derivar debía cerrar el ingreso de Guardia").toBeVisible();
@@ -159,7 +161,7 @@ test("Guardia: admisión, triage, fila, conducta, estudio, retorno e internació
       await expect(cardiologo.getByText(/Paciente llamado a/)).toContainText("Box 1");
 
       await cardiologo.getByPlaceholder("Ej.: Radiografía de tórax").fill(ESTUDIO);
-      await cardiologo.getByRole("combobox", { name: "Destino del estudio" }).selectOption({ label: "Derivar a Laboratorio (el caso espera la vuelta)" });
+      await elegirOpcion(cardiologo.getByRole("combobox", { name: "Destino del estudio" }), { label: "Derivar a Laboratorio (el caso espera la vuelta)" });
       await cardiologo.getByRole("button", { name: "Solicitar", exact: true }).click();
       await expect(cardiologo.getByText("esperando el resultado de un estudio"), "pedir el estudio debía dejar el caso esperando").toBeVisible();
     });
@@ -169,12 +171,12 @@ test("Guardia: admisión, triage, fila, conducta, estudio, retorno e internació
       const page = await como("laboratorio");
       await tomarDeLaBandeja(page, PACIENTE.apellido);
       await expect(pasoActual(page, "Toma de muestra")).toBeVisible();
-      await page.getByRole("combobox", { name: "Tipo de muestra *" }).selectOption("Sangre");
+      await elegirOpcion(page.getByRole("combobox", { name: "Tipo de muestra *" }), "Sangre");
       await page.getByRole("button", { name: "Completar y avanzar" }).click();
 
       await expect(pasoActual(page, "Procesamiento e informe")).toBeVisible();
       await expect(page.getByText(ESTUDIO, { exact: true }), "el laboratorio no ve el estudio que se pidió").toBeVisible();
-      await page.getByRole("combobox", { name: "Resultado del estudio" }).selectOption("alterado");
+      await elegirOpcion(page.getByRole("combobox", { name: "Resultado del estudio" }), "alterado");
       await page.getByRole("button", { name: "Registrar sin firmar y cerrar paso" }).click();
       await expect(page.getByText("Caso cerrado"), "informar el resultado debía cerrar el caso de laboratorio").toBeVisible();
     });
@@ -195,7 +197,7 @@ test("Guardia: admisión, triage, fila, conducta, estudio, retorno e internació
     // ------------------------------------------------------------------ 8
     await paso(8, "Internación: cama asignada", async () => {
       await cardiologo.getByRole("textbox", { name: "Diagnóstico *" }).fill("Infarto sin elevación del ST");
-      await cardiologo.getByRole("combobox", { name: "Disposición *" }).selectOption("Internación");
+      await elegirOpcion(cardiologo.getByRole("combobox", { name: "Disposición *" }), "Internación");
       await cardiologo.getByRole("button", { name: "Completar y avanzar" }).click();
       await expect(cardiologo.getByText("Caso cerrado"), "decidir la internación debía cerrar el caso de Cardiología").toBeVisible();
       await expect(cardiologo.getByRole("button", { name: /Derivado a.*Internación/ }), "no figura la derivación a Internación").toBeVisible();

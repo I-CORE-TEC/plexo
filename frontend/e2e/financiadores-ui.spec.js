@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion, opcionesDe } from "./helpers/combobox";
 
 const lista = (results) => ({ count: results.length, next: null, previous: null, results });
 const organizaciones = [{ id: 21, nombre: "Mutual del Río", tipo: "mutual", rol: "admin" }, { id: 22, nombre: "Obra Social del Norte", tipo: "obra_social", rol: "admin" }];
@@ -41,18 +42,18 @@ test("actividad aplica filtros en servidor y conserva página, recarga y navegac
   await masFiltros(page).click();
   await page.getByLabel("Desde", { exact: true }).fill("2026-08-01");
   await page.getByLabel("Hasta", { exact: true }).fill("2026-08-31");
-  await page.getByRole("combobox", { name: "Hospital", exact: true }).selectOption("2");
-  await page.getByRole("combobox", { name: "Plan registrado", exact: true }).selectOption("31");
-  await page.getByRole("combobox", { name: "Prestación", exact: true }).selectOption("3");
-  await page.getByRole("combobox", { name: "Estado", exact: true }).selectOption("realizada");
-  await page.getByRole("combobox", { name: "Discrepancias", exact: true }).selectOption("true");
+  await elegirOpcion(page.getByRole("combobox", { name: "Hospital", exact: true }), "2");
+  await elegirOpcion(page.getByRole("combobox", { name: "Plan registrado", exact: true }), "31");
+  await elegirOpcion(page.getByRole("combobox", { name: "Prestación", exact: true }), "3");
+  await elegirOpcion(page.getByRole("combobox", { name: "Estado", exact: true }), "realizada");
+  await elegirOpcion(page.getByRole("combobox", { name: "Discrepancias", exact: true }), "true");
   await page.getByLabel("Buscar afiliado o prestación").fill("  00025  ");
   await expect(page.getByRole("button", { name: "Exportar CSV" })).toBeDisabled();
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
   await expect(page.getByText("30 registros · Página 1 de 3", { exact: true })).toBeVisible();
   expect(consultas.at(-1)).toEqual({ desde: "2026-08-01", hasta: "2026-08-31", institucion: "2", plan: "31", prestacion: "3", estado: "realizada", discrepancia: "true", search: "00025", page: "1", page_size: "10" });
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Plan registrado", exact: true })).toHaveValue("31");
+  await expect(page.getByRole("combobox", { name: "Plan registrado", exact: true })).toHaveAttribute("data-value", "31");
   await masFiltros(page, true).click();
   await expect(page.getByLabel("Buscar afiliado o prestación")).toHaveValue("00025");
   await page.goBack();
@@ -96,12 +97,12 @@ test("actividad filtra sin plan sin enviar un plan contradictorio", async ({ pag
     return route.fulfill({ json: actividadRespuesta() });
   });
   await page.goto("/financiadores/actividad?financiador=21&plan=31");
-  await page.getByRole("combobox", { name: "Plan registrado", exact: true }).selectOption("sin_plan");
+  await elegirOpcion(page.getByRole("combobox", { name: "Plan registrado", exact: true }), "sin_plan");
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
   await expect.poll(() => consultas.at(-1)).toEqual({ sin_plan: "true", page: "1", page_size: "10" });
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Plan registrado", exact: true })).toHaveValue("sin_plan");
-  await page.getByRole("combobox", { name: "Plan registrado", exact: true }).selectOption("31");
+  await expect(page.getByRole("combobox", { name: "Plan registrado", exact: true })).toHaveAttribute("data-value", "sin_plan");
+  await elegirOpcion(page.getByRole("combobox", { name: "Plan registrado", exact: true }), "31");
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
   await expect.poll(() => consultas.at(-1)).toEqual({ plan: "31", page: "1", page_size: "10" });
 });
@@ -190,7 +191,7 @@ test("cambiar financiador en actividad separa datos y filtros y vuelve con el na
   });
   await page.goto("/financiadores/actividad?financiador=21&desde=2026-09-01&hasta=2026-09-30&search=00025&page=2");
   await expect(page.getByText("Ana Ficticia", { exact: true })).toBeVisible();
-  await page.getByRole("combobox", { name: "Financiador", exact: true }).selectOption("22");
+  await elegirOpcion(page.getByRole("combobox", { name: "Financiador", exact: true }), "22");
   await expect(page.getByText("Paciente Norte", { exact: true })).toBeVisible();
   await expect(page.getByText("Ana Ficticia", { exact: true })).toHaveCount(0);
   await masFiltros(page).click();
@@ -376,11 +377,11 @@ test("usa el sidebar compartido sin consultar ni mostrar módulos del hospital",
 test("organización y sección se conservan al recargar y al volver", async ({ page }) => {
   await escenario(page);
   await page.goto("/financiadores/planes");
-  await page.getByRole("combobox", { name: "Financiador", exact: true }).selectOption("22");
+  await elegirOpcion(page.getByRole("combobox", { name: "Financiador", exact: true }), "22");
   await page.getByRole("link", { name: "Aranceles", exact: true }).click();
   await expect(page).toHaveURL(/\/financiadores\/aranceles\?financiador=22$/);
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Financiador", exact: true })).toHaveValue("22");
+  await expect(page.getByRole("combobox", { name: "Financiador", exact: true })).toHaveAttribute("data-value", "22");
   await expect(page.getByRole("heading", { level: 1, name: "Aranceles", exact: true })).toBeVisible();
   await page.goBack();
   await expect(celdaPlan(page, "Plan Norte", "NOR")).toBeVisible();
@@ -418,12 +419,12 @@ test("configura porcentaje y cupo calendario sobre una prestación común", asyn
   await page.getByRole("link", { name: "Reglas de cobertura", exact: true }).click();
   await page.getByRole("button", { name: "Nueva regla de cobertura" }).click();
   const regla = page.getByRole("dialog", { name: "Nueva regla de cobertura" });
-  await regla.getByRole("combobox", { name: "Plan", exact: true }).selectOption("31");
-  await regla.getByRole("combobox", { name: "Prestación o categoría", exact: true }).selectOption("prestacion:3");
+  await elegirOpcion(regla.getByRole("combobox", { name: "Plan", exact: true }), "31");
+  await elegirOpcion(regla.getByRole("combobox", { name: "Prestación o categoría", exact: true }), "prestacion:3");
   await regla.getByLabel("Porcentaje de cobertura", { exact: true }).fill("80");
   await regla.getByRole("checkbox", { name: "Limitar la cantidad cubierta", exact: true }).check();
   await regla.getByLabel("Cantidad máxima", { exact: true }).fill("6");
-  await expect(regla.getByRole("combobox", { name: "Período", exact: true })).toHaveValue("anio");
+  await expect(regla.getByRole("combobox", { name: "Período", exact: true })).toHaveAttribute("data-value", "anio");
   await regla.getByLabel("Vigente desde").fill("2027-01-01");
   await regla.getByRole("button", { name: "Guardar regla", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Registro guardado.");
@@ -436,14 +437,14 @@ test("cambiar organización descarta formularios y respuestas de la anterior", a
   const espera = new Promise((resolve) => { liberar = resolve; });
   await page.route("**/api/financiadores/21/planes/**", async (route) => { await espera; await route.fulfill({ json: lista([{ id: 31, codigo: "SECRETO", nombre: "Plan privado Río" }]) }); });
   await page.goto("/financiadores/planes");
-  await page.getByRole("combobox", { name: "Financiador", exact: true }).selectOption("22");
+  await elegirOpcion(page.getByRole("combobox", { name: "Financiador", exact: true }), "22");
   await expect(celdaPlan(page, "Plan Norte", "NOR")).toBeVisible();
   liberar();
   await expect(page.getByText("Plan privado Río", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Nuevo plan", exact: true }).click();
   await page.getByLabel("Nombre del plan").fill("Borrador de Norte");
   await page.getByRole("button", { name: "Cancelar", exact: true }).click();
-  await page.getByRole("combobox", { name: "Financiador", exact: true }).selectOption("21");
+  await elegirOpcion(page.getByRole("combobox", { name: "Financiador", exact: true }), "21");
   await page.getByRole("button", { name: "Nuevo plan", exact: true }).click();
   await expect(page.getByLabel("Nombre del plan")).toHaveValue("");
 });
@@ -535,7 +536,7 @@ test("plantilla del sistema revisa una fila rechazada en su diálogo", async ({ 
   });
   await page.goto("/financiadores/padron?financiador=21");
   await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
-  await page.getByLabel("Formato del archivo", { exact: true }).selectOption("sistema");
+  await elegirOpcion(page.getByLabel("Formato del archivo", { exact: true }), "sistema");
   await page.getByLabel("Archivo Excel (.xlsx)", { exact: true }).setInputFiles({ name: "padron.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("ficticio") });
   await page.getByRole("button", { name: "Revisar archivo", exact: true }).click();
   await expect(page.getByRole("tab", { name: /^A revisar/ })).toHaveAttribute("aria-selected", "true");
@@ -617,8 +618,8 @@ test("hospital conserva importe aceptado por prestación y descarta evaluación 
   const { escritos } = await hospital(page);
   await page.goto("/finanzas/coberturas");
   await page.getByRole("tab", { name: "Evaluar una prestación" }).click();
-  await page.getByRole("combobox", { name: "Caso", exact: true }).selectOption("41");
-  await page.getByRole("combobox", { name: "Prestación", exact: true }).selectOption("7");
+  await elegirOpcion(page.getByRole("combobox", { name: "Caso", exact: true }), "41");
+  await elegirOpcion(page.getByRole("combobox", { name: "Prestación", exact: true }), "7");
   await page.getByRole("button", { name: "Consultar cobertura" }).click();
   const resultado = page.getByRole("region", { name: "Evaluación de cobertura" });
   await expect(resultado).toContainText("ARS 200,00");
@@ -637,7 +638,7 @@ test("rechazar asunción guarda decisión sin afirmar que el saldo esté pagado"
   const { escritos } = await hospital(page);
   await page.goto("/finanzas/coberturas");
   await page.getByRole("button", { name: "Resolver saldo" }).click();
-  await page.getByRole("combobox", { name: "Decisión", exact: true }).selectOption("rechazar");
+  await elegirOpcion(page.getByRole("combobox", { name: "Decisión", exact: true }), "rechazar");
   await page.getByLabel("Motivo", { exact: true }).fill("El hospital solicita mantener el saldo pendiente.");
   await page.getByRole("button", { name: "Registrar decisión" }).click();
   await expect(page.getByRole("status")).toContainText("Decisión administrativa registrada");
@@ -668,7 +669,7 @@ test("revisión de contexto admite afiliación pendiente sin inventar afiliado",
   const { escritos } = await hospital(page, { recuperables: [{ id: 81, caso: 41, fecha: "2026-01-01", contexto_pendiente: true, afiliaciones: [], prestaciones: [{ id: 7, nombre: "Radiografía" }] }] });
   await page.goto("/finanzas/coberturas");
   await page.getByRole("button", { name: "Revisar contexto" }).click();
-  await expect(page.getByRole("combobox", { name: "Afiliación de la atención", exact: true })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Afiliación de la atención", exact: true })).toHaveAttribute("data-value", "");
   await page.getByRole("checkbox", { name: "Radiografía", exact: true }).check();
   await page.getByLabel("Motivo de la revisión").fill("Prestación realizada; afiliación aún por verificar.");
   await page.getByRole("button", { name: "Registrar contexto verificado" }).click();
@@ -876,7 +877,7 @@ test("administrador modifica rol y desactiva acceso sin enviar contraseña", asy
   await page.goto("/financiadores/planes");
   await page.getByRole("link", { name: "Usuarios", exact: true }).click();
   await page.getByRole("button", { name: "Cambiar acceso" }).click();
-  await page.getByRole("combobox", { name: "Rol", exact: true }).selectOption("auditor");
+  await elegirOpcion(page.getByRole("combobox", { name: "Rol", exact: true }), "auditor");
   await page.getByRole("checkbox", { name: "Acceso activo a este financiador" }).uncheck();
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Acceso actualizado.");
@@ -921,7 +922,7 @@ test("desactivar un plan conserva su código y lo retira de nuevas afiliaciones"
   await page.getByRole("button", { name: "Registrar afiliación", exact: true }).click();
   await completarIdentificacion(page);
   await page.getByRole("button", { name: "Siguiente: Afiliación" }).click();
-  await expect(page.getByRole("combobox", { name: /^Plan/ }).locator("option")).toHaveText(["Seleccionar"]);
+  expect((await opcionesDe(page.getByRole("combobox", { name: /^Plan/ }))).map((o) => o.label)).toEqual(["Seleccionar"]);
 });
 
 async function completarIdentificacion(page) {
@@ -955,7 +956,7 @@ test("registrar afiliación es una pantalla por pasos con borrador, descarte y a
   await page.reload();
   await expect(page.getByRole("status").filter({ hasText: "Retomaste el borrador" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "2. Afiliación" })).toBeVisible();
-  await page.getByRole("combobox", { name: /^Plan/ }).selectOption("31");
+  await elegirOpcion(page.getByRole("combobox", { name: /^Plan/ }), "31");
   await page.getByLabel("Delegación").fill("Sede Central");
   await page.getByLabel("Motivo del alta").fill("Adhesión voluntaria");
   await page.getByRole("radio", { name: "Familiar de un titular existente" }).check();
@@ -1015,8 +1016,8 @@ test("finalizar afiliación exige motivo y permite reactivarla sin reiniciar cup
   await dialogo.getByRole("button", { name: "Ver ayuda", exact: true }).click();
   await expect(dialogo).toContainText("el cupo no se reinicia");
   await page.keyboard.press("Escape");
-  await expect(dialogo.getByRole("combobox", { name: "Plan", exact: true }).locator("option")).toHaveText(["Sin plan", "Plan Río"]);
-  await dialogo.getByRole("combobox", { name: "Plan", exact: true }).selectOption("31");
+  expect((await opcionesDe(dialogo.getByRole("combobox", { name: "Plan", exact: true }))).map((o) => o.label)).toEqual(["Sin plan", "Plan Río"]);
+  await elegirOpcion(dialogo.getByRole("combobox", { name: "Plan", exact: true }), "31");
   await dialogo.getByLabel("Motivo", { exact: true }).fill("Reingreso confirmado por el afiliado.");
   await dialogo.getByRole("button", { name: "Confirmar reactivación" }).click();
   await expect(afiliado.getByText("Vigente", { exact: true })).toBeVisible();
@@ -1227,7 +1228,7 @@ test("auditoría del hospital filtra las consultas de financiadores y explica su
   await expect(page.getByRole("heading", { name: "Registro de accesos" })).toBeVisible();
   await page.getByText("Qué registra este listado", { exact: true }).click();
   await expect(page.getByText(/Consultar esa actividad no permite abrir la historia clínica/)).toBeVisible();
-  await page.getByRole("combobox").filter({ has: page.locator('option[value="financiador"]') }).selectOption("financiador");
+  await elegirOpcion(page.getByRole("combobox", { name: "Todo tipo de acceso", exact: true }), "financiador");
   await expect(page).toHaveURL(/tipo=financiador/);
   await expect(page.getByText("actividad hospitalaria del afiliado", { exact: true })).toBeVisible();
   await expect(page.getByText(/1 resultado.*financiador 21.*histórico pendiente/)).toBeVisible();
@@ -1290,7 +1291,7 @@ test("exportación tardía no entrega archivo tras cambiar de organización", as
   await page.getByRole("button", { name: "Exportar XLSX", exact: true }).click();
   await solicitud;
   await expect(page.getByRole("button", { name: "Exportando…", exact: true })).toBeDisabled();
-  await page.getByRole("combobox", { name: "Financiador", exact: true }).selectOption("22");
+  await elegirOpcion(page.getByRole("combobox", { name: "Financiador", exact: true }), "22");
   await expect(page).toHaveURL(/financiador=22/);
   const descarga = page.waitForEvent("download", { timeout: 1000 }).catch(() => null);
   liberar();
@@ -1344,21 +1345,21 @@ test("búsqueda global de padrón envía DNI CUIL apellido y número por GET pre
 test("Plan y Estado globales de padrón vuelven a página uno sin perder búsqueda filtros columnas ni orden", async ({ page }) => {
   const { consultas, escrituras } = await consultaPadronMock(page);
   await page.goto(`/financiadores/padron?${contextoBusquedaPadron}&search=previo&derecho=finalizadas`);
-  await expect(page.getByRole("combobox", { name: "Estado", exact: true })).toHaveValue("finalizadas");
-  await page.getByRole("combobox", { name: "Plan", exact: true }).selectOption("31");
+  await expect(page.getByRole("combobox", { name: "Estado", exact: true })).toHaveAttribute("data-value", "finalizadas");
+  await elegirOpcion(page.getByRole("combobox", { name: "Plan", exact: true }), "31");
   await expect.poll(() => consultas.at(-1)).toEqual({ method: "GET", params: { ...filtrosBusquedaPadron, estado: "todos", derecho: "finalizadas", search: "previo", plan: "31", page: "1" } });
   expect(new URL(page.url()).searchParams.has("page")).toBe(false);
   const segundaPagina = new URL(page.url()); segundaPagina.searchParams.set("page", "2");
   await page.goto(segundaPagina.href);
   await expect.poll(() => consultas.at(-1)?.params.page).toBe("2");
-  await page.getByRole("combobox", { name: "Estado", exact: true }).selectOption("vigentes");
+  await elegirOpcion(page.getByRole("combobox", { name: "Estado", exact: true }), "vigentes");
   await expect.poll(() => consultas.at(-1)).toEqual({ method: "GET", params: { ...filtrosBusquedaPadron, estado: "vigentes", search: "previo", plan: "31", page: "1" } });
   expect(new URL(page.url()).searchParams.has("derecho")).toBe(false);
-  await page.getByRole("combobox", { name: "Plan", exact: true }).selectOption("");
+  await elegirOpcion(page.getByRole("combobox", { name: "Plan", exact: true }), "");
   await expect.poll(() => consultas.at(-1)).toEqual({ method: "GET", params: { ...filtrosBusquedaPadron, estado: "vigentes", search: "previo", page: "1" } });
   await page.reload();
   await expect(page.getByRole("searchbox", { name: "Buscar por afiliado, documento o nombre", exact: true })).toHaveValue("previo");
-  await expect(page.getByRole("combobox", { name: "Estado", exact: true })).toHaveValue("vigentes");
+  await expect(page.getByRole("combobox", { name: "Estado", exact: true })).toHaveAttribute("data-value", "vigentes");
   expect(escrituras).toEqual([]);
 });
 
@@ -1395,14 +1396,14 @@ test("Estado global respeta Finalizadas y Futuras por alias sin imponer Vigentes
   });
   for (const estado of ["finalizadas", "futuras"]) {
     await page.goto(`/financiadores/padron?financiador=21&flt_derecho=${estado}`);
-    await expect(page.getByRole("combobox", { name: "Estado", exact: true })).toHaveValue(estado);
+    await expect(page.getByRole("combobox", { name: "Estado", exact: true })).toHaveAttribute("data-value", estado);
     const fila = page.getByRole("row").filter({ hasText: "Persona Ficticia" });
     await expect(fila).toBeVisible();
     await expect(fila.getByRole("button", { name: estado === "finalizadas" ? "Reactivar" : "Finalizar", exact: true })).toBeVisible();
     expect(consultas.at(-1).method).toBe("GET");
     expect(consultas.at(-1).params).toMatchObject({ flt_derecho: estado });
     expect(consultas.at(-1).params).not.toHaveProperty("estado");
-    await page.getByRole("combobox", { name: "Estado", exact: true }).selectOption("vigentes");
+    await elegirOpcion(page.getByRole("combobox", { name: "Estado", exact: true }), "vigentes");
     await expect.poll(() => consultas.at(-1)?.params.estado).toBe("vigentes");
     expect(new URL(page.url()).searchParams.has("flt_derecho")).toBe(false);
     expect(new URL(page.url()).searchParams.has("derecho")).toBe(false);
@@ -1447,7 +1448,7 @@ test("filtro de columna agrupa teclas y bloquea XLSX hasta aplicar criterios", a
   await page.getByRole("textbox", { name: "Filtrar Documento", exact: true }).fill("999");
   await expect(exportar).toBeDisabled();
   const antesCambio = consultas.length;
-  await page.getByRole("combobox", { name: "Financiador", exact: true }).selectOption("22");
+  await elegirOpcion(page.getByRole("combobox", { name: "Financiador", exact: true }), "22");
   await expect(page).toHaveURL(/financiador=22/);
   await page.clock.fastForward(300);
   await expect(exportar).toBeEnabled();
@@ -1530,12 +1531,13 @@ test("búsqueda de afiliado en factura ignora espacios y recorta el criterio", a
   await page.getByRole("button", { name: "Nueva factura", exact: true }).click();
   const dialogo = page.getByRole("dialog");
   await expect(dialogo).toBeVisible();
-  await dialogo.getByRole("combobox", { name: "Tipo de contraparte", exact: true }).selectOption("afiliado");
+  await elegirOpcion(dialogo.getByRole("combobox", { name: "Tipo de contraparte", exact: true }), "afiliado");
   await dialogo.getByRole("textbox", { name: "Buscar afiliado", exact: true }).fill("  ");
   await page.waitForTimeout(300);
   expect(consultas).toEqual([]);
   await dialogo.getByRole("textbox", { name: "Buscar afiliado", exact: true }).fill("  Ficticia  ");
-  await expect(dialogo.getByRole("combobox", { name: "Afiliación (opcional)" })).toContainText("Persona Ficticia");
+  const afiliacion = dialogo.getByRole("combobox", { name: "Afiliación (opcional)" });
+  await expect.poll(async () => (await opcionesDe(afiliacion)).map((o) => o.label).join(" | ")).toContain("Persona Ficticia");
   expect(consultas).toEqual(["Ficticia"]);
 });
 
@@ -1552,7 +1554,7 @@ test("importación muestra instrucciones en ayuda sin repetir el financiador", a
   await page.keyboard.press("Escape");
   await expect(dialogo).toBeVisible();
   await expect(dialogo.getByRole("tooltip")).toHaveCount(0);
-  await dialogo.getByLabel("Formato del archivo", { exact: true }).selectOption("ostel");
+  await elegirOpcion(dialogo.getByLabel("Formato del archivo", { exact: true }), "ostel");
   await expect(dialogo.getByRole("checkbox", { name: "Habilitar cobertura", exact: true })).toBeChecked();
   await expect(dialogo.getByRole("combobox", { name: "Contenido del archivo", exact: true })).toHaveCount(0);
   await expect(dialogo).not.toContainText("La carga agrega o actualiza afiliados");
@@ -1570,22 +1572,22 @@ test("formato elegido conserva preferencia y descarta archivo al cambiar", async
   const abrir = () => page.getByRole("button", { name: "Importar Excel", exact: true }).click();
   await abrir();
   const selector = page.getByLabel("Formato del archivo", { exact: true });
-  await selector.selectOption("ostel");
+  await elegirOpcion(selector, "ostel");
   const descarga = page.waitForEvent("download");
   await page.getByRole("button", { name: "Descargar plantilla", exact: true }).click();
   await descarga;
   expect(consultas).toEqual([{ tipo: "padron", formato: "ostel" }]);
   await page.getByLabel("Archivo Excel (.xlsx)", { exact: true }).setInputFiles({ name: "ficticio.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("ficticio") });
   await expect(page.getByRole("button", { name: "Revisar archivo", exact: true })).toBeEnabled();
-  await selector.selectOption("sistema");
-  await selector.selectOption("ostel");
+  await elegirOpcion(selector, "sistema");
+  await elegirOpcion(selector, "ostel");
   await expect(page.getByLabel("Archivo Excel (.xlsx)", { exact: true })).toHaveValue("");
   await page.keyboard.press("Escape");
   await abrir();
-  await expect(selector).toHaveValue("ostel");
+  await expect(selector).toHaveAttribute("data-value", "ostel");
   await page.reload();
   await abrir();
-  await expect(selector).toHaveValue("ostel");
+  await expect(selector).toHaveAttribute("data-value", "ostel");
 });
 
 
@@ -1596,7 +1598,7 @@ test("historial vacío permanece entre formatos sin paginación", async ({ page 
   await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
   const historial = page.getByRole("region", { name: "Importaciones registradas" });
   for (const formato of ["sistema", "ostel"]) {
-    await page.getByLabel("Formato del archivo", { exact: true }).selectOption(formato);
+    await elegirOpcion(page.getByLabel("Formato del archivo", { exact: true }), formato);
     await expect(historial).toHaveCount(0);
     await page.getByRole("button", { name: "Importaciones registradas", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Importaciones registradas", exact: true })).toBeVisible();
@@ -1631,7 +1633,7 @@ test("historial permite retomar lote desde OSTEL sin cambiar preferencia guardad
   const abrir = () => page.getByRole("button", { name: "Importar Excel", exact: true }).click();
   await abrir();
   const selector = page.getByLabel("Formato del archivo", { exact: true });
-  await selector.selectOption("ostel");
+  await elegirOpcion(selector, "ostel");
   await page.getByLabel("Archivo Excel (.xlsx)", { exact: true }).setInputFiles({ name: "conservar.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("seleccion local sin enviar") });
   await page.getByRole("button", { name: "Importaciones registradas", exact: true }).click();
   await page.getByRole("region", { name: "Importaciones registradas" }).getByRole("button", { name: /Importación 99/ }).click();
@@ -1639,11 +1641,11 @@ test("historial permite retomar lote desde OSTEL sin cambiar preferencia guardad
   await expect(page.getByRole("region", { name: "Resumen de importación" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Importar 1 fila válida", exact: true })).toBeEnabled();
   await page.keyboard.press("Escape");
-  await expect(selector).toHaveValue("ostel");
+  await expect(selector).toHaveAttribute("data-value", "ostel");
   await expect(page.getByLabel("Archivo Excel (.xlsx)", { exact: true })).toHaveValue(/conservar.xlsx$/);
   await page.keyboard.press("Escape");
   await abrir();
-  await expect(selector).toHaveValue("ostel");
+  await expect(selector).toHaveAttribute("data-value", "ostel");
 });
 
 
@@ -1689,7 +1691,7 @@ test("OSTEL aplica válidas y subsana pendientes sin habilitar cobertura", async
   });
   await page.goto("/financiadores/padron?financiador=21");
   await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
-  await page.getByLabel("Formato del archivo", { exact: true }).selectOption("ostel");
+  await elegirOpcion(page.getByLabel("Formato del archivo", { exact: true }), "ostel");
   await page.getByLabel("Archivo Excel (.xlsx)", { exact: true }).setInputFiles({ name: "base-ficticia.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("ficticio") });
   await page.getByRole("checkbox", { name: "Habilitar cobertura", exact: true }).uncheck();
   await page.getByRole("button", { name: "Revisar archivo", exact: true }).click();
@@ -1742,7 +1744,7 @@ test("OSTEL: una fila desactualizada responde 409 y ofrece recargar el lote", as
   });
   await page.goto("/financiadores/padron?financiador=21");
   await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
-  await page.getByLabel("Formato del archivo", { exact: true }).selectOption("ostel");
+  await elegirOpcion(page.getByLabel("Formato del archivo", { exact: true }), "ostel");
   await page.getByLabel("Archivo Excel (.xlsx)", { exact: true }).setInputFiles({ name: "base-ficticia.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("ficticio") });
   await page.getByRole("button", { name: "Revisar archivo", exact: true }).click();
   await page.getByRole("tab", { name: /^Conflictos/ }).click();
@@ -1799,7 +1801,7 @@ for (const formato of ["sistema", "ostel"]) {
     });
     await page.goto("/financiadores/padron?financiador=21");
     await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
-    await page.getByLabel("Formato del archivo", { exact: true }).selectOption(formato);
+    await elegirOpcion(page.getByLabel("Formato del archivo", { exact: true }), formato);
     const opcion = page.getByRole("checkbox", { name: "Habilitar cobertura", exact: true });
     await expect(opcion).toBeChecked();
     await expect(page.getByRole("combobox", { name: "Contenido del archivo" })).toHaveCount(0);
