@@ -439,7 +439,7 @@ test("los filtros se aplican al cambiar, sin botón, con chips y «Limpiar todo�
   const { lecturas } = await escenario(page);
   await page.goto("/financiadores/autorizaciones?financiador=21");
   await expect(page.getByRole("button", { name: "Aplicar filtros" })).toHaveCount(0);
-  await page.getByRole("combobox", { name: "Urgencia", exact: true }).selectOption("true");
+  await elegirOpcion(page.getByRole("combobox", { name: "Urgencia", exact: true }), "true");
   await expect(page).toHaveURL(/urgente=true/);
   await expect(page.getByRole("button", { name: "Quitar filtro Urgentes" })).toBeVisible();
   await page.getByRole("searchbox", { name: "Buscar afiliado o referencia" }).fill("Persona");
@@ -456,7 +456,7 @@ test("los filtros se aplican al cambiar, sin botón, con chips y «Limpiar todo�
 test("tras resolver avanza a la siguiente solicitud resoluble de la bandeja", async ({ page }) => {
   await escenario(page, { siguiente: true });
   await abrirResolucion(page);
-  await page.getByRole("combobox", { name: "Decisión", exact: true }).selectOption("rechazar");
+  await elegirOpcion(page.getByRole("combobox", { name: "Decisión", exact: true }), "rechazar");
   await page.getByLabel("Motivo de la decisión", { exact: true }).fill("No corresponde");
   await page.getByRole("button", { name: "Registrar decisión" }).click();
   await expect(page.getByRole("dialog", { name: "Solicitud de autorización 93" })).toBeVisible();
