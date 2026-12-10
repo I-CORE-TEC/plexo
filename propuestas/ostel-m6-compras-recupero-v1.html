@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>PLEXO · OSTEL · Compras de medicamentos, prótesis y órtesis y Recupero SURGE · v1</title>
+<meta name="claude:search" content="Documento funcional del módulo de compras de medicamentos, prótesis y órtesis de una obra social, con recupero ante la Superintendencia por SURGE. Se recorre con un índice lateral oscuro: mapa por actores, estados, seis flujos con diagramas, ocho pantallas propuestas en mockup, reglas de negocio y definiciones a validar. Es una especificación funcional o análisis de requerimientos.">
+
+<style>
+/* Tokens tomados de frontend/src/styles/tokens.css (tema claro). */
+:root{--accent:#7031c7;--accent-hover:#5b25a6;--accent-soft:#f7f2fd;--accent-100:#e0ccf7;--teal:#007a70;--ink:#1d1930;--medio:#463f63;--muted:#5e5680;--border:#e3ddf2;--canvas:#f8f6fd;--surface:#fff;--info-bg:#ebf9fc;--info-fg:#0a6173;--warn-bg:#fef3c6;--warn-fg:#7b3306;--ok-bg:#e6f6ef;--ok-fg:#0b5d3b;--danger:#9f0712;--danger-bg:#fdecec}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}a{color:var(--accent);text-underline-offset:3px}a:focus-visible{outline:3px solid var(--accent);outline-offset:4px}.skip{position:absolute;left:12px;top:-100px;background:white;padding:12px;z-index:2}.skip:focus{top:12px}.layout{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:100vh}.index{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:32px 22px;background:var(--surface);border-right:1px solid var(--border)}.brand{font-size:25px;font-weight:800;letter-spacing:.08em;color:var(--accent)}.small,.eyebrow{font-size:12px;letter-spacing:.06em}.eyebrow{text-transform:uppercase;font-weight:700;color:var(--muted)}.index h2{font-size:12px;text-transform:uppercase;margin-top:28px;color:var(--muted)}.index a{display:block;padding:7px 0;text-decoration:none;color:var(--ink);font-size:14px}.index a:hover{color:var(--accent)}main{min-width:0;max-width:1440px;width:100%;padding:48px clamp(20px,4vw,64px)}h1,h2,h3,p{margin-top:0}h1{font-size:clamp(30px,4vw,44px);line-height:1.15;letter-spacing:-.035em;margin-bottom:18px}h2{font-size:26px;line-height:1.25}h3{font-size:18px}section{margin-bottom:56px;scroll-margin-top:24px}.intro{max-width:860px;font-size:18px;color:var(--muted)}.meta,.links{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:18px}.badge{display:inline-block;border-radius:7px;padding:3px 10px;font-size:12px;font-weight:650;background:var(--info-bg);color:var(--info-fg)}.pending{background:var(--warn-bg);color:var(--warn-fg)}.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:24px;margin:20px 0}.notes{border-left:3px solid var(--accent);padding:10px 18px;color:var(--medio);font-size:14px}.notes p:last-child{margin-bottom:0}.section-id{color:var(--accent);margin-right:10px}.flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);gap:14px;align-items:stretch}.flow.four{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr)}.step{border:1px solid var(--border);border-radius:10px;padding:16px;background:var(--accent-soft)}.step p{font-size:14px;margin:8px 0 0}.step .who{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700;margin-bottom:4px}.step.decision{background:#fff;border:2px solid var(--accent)}.step.end{background:var(--ok-bg);border-color:#b7e3cd}.arrow{color:var(--accent);font-size:24px;align-self:center}.branch{border:1px dashed var(--accent);padding:14px 16px;margin-top:14px;border-radius:10px;font-size:15px}.branch.alt{border-color:var(--warn-fg);background:#fffbeb}.flow-text{font-size:14px;color:var(--muted);margin:20px 0 0}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px}caption{text-align:left;font-weight:600;margin:16px 0}th,td{text-align:left;padding:12px;border-bottom:1px solid var(--border);vertical-align:top}th{color:var(--muted);font-size:12px}footer{border-top:1px solid var(--border);padding-top:20px;color:var(--muted);font-size:13px}
+ul.tight{margin:0;padding-left:20px}ul.tight li{margin:4px 0}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.glos dt{font-weight:700}.glos dd{margin:0 0 12px;color:var(--medio);font-size:15px}
+/* Mapa por actores */
+.lanes{display:grid;grid-template-columns:150px repeat(6,minmax(120px,1fr));gap:6px;font-size:13px;min-width:980px}.lanes .h{font-weight:700;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:6px}.lanes .lane{font-weight:700;padding:10px 8px;background:var(--canvas);border-radius:8px;display:flex;align-items:center}.lanes .c{padding:8px;border-radius:8px;min-height:44px}.lanes .on{background:var(--accent-soft);border:1px solid var(--accent-100)}.lanes .on b{display:block}.lanes .off{background:transparent}
+.states{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.st{border:1px solid var(--border);border-radius:999px;padding:5px 12px;font-size:13px;background:#fff;font-weight:600}.st.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:#b7e3cd}.st.warn{background:var(--warn-bg);color:var(--warn-fg);border-color:#f5dc8c}.st.bad{background:var(--danger-bg);color:var(--danger);border-color:#f3c1c1}.st-arrow{color:var(--accent)}
+/* Mockups */
+.mock{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff;margin:20px 0;box-shadow:0 8px 24px -16px rgba(29,25,48,.35)}.mock-bar{display:flex;gap:8px;align-items:center;padding:10px 14px;background:var(--ink);color:#fff;font-size:13px}.mock-bar .logo{font-weight:800;letter-spacing:.08em}.mock-bar .ctx{color:#c9c0e0;margin-left:auto}.mock-body{display:grid;grid-template-columns:180px minmax(0,1fr);min-height:320px}.mock-nav{background:#faf8fe;border-right:1px solid var(--border);padding:14px 10px;font-size:13px}.mock-nav span{display:block;padding:7px 10px;border-radius:7px;color:var(--medio)}.mock-nav span.act{background:var(--accent-soft);color:var(--accent);font-weight:700;box-shadow:inset 3px 0 var(--accent)}.mock-main{padding:18px 20px;min-width:0;font-size:14px}.mock-main h4{margin:0 0 4px;font-size:18px}.mock-sub{color:var(--muted);font-size:13px;margin-bottom:14px}.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.fld{border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:13px;color:var(--muted);background:#fff}.btn{display:inline-block;border-radius:8px;padding:7px 12px;font-size:13px;font-weight:650;border:1px solid var(--accent);color:var(--accent);background:#fff}.btn.pri{background:var(--accent);color:#fff}.btn.ghost{border-color:var(--border);color:var(--medio)}.mt{width:100%;border-collapse:collapse;font-size:13px}.mt th{background:#faf8fe;font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding:8px}.mt td{padding:9px 8px}.chip{display:inline-block;border-radius:6px;padding:2px 8px;font-size:11.5px;font-weight:700;background:var(--info-bg);color:var(--info-fg);white-space:nowrap}.chip.warn{background:var(--warn-bg);color:var(--warn-fg)}.chip.ok{background:var(--ok-bg);color:var(--ok-fg)}.chip.bad{background:var(--danger-bg);color:var(--danger)}.chip.vio{background:var(--accent-soft);color:var(--accent)}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}.kpi{border:1px solid var(--border);border-radius:10px;padding:10px 12px}.kpi b{display:block;font-size:22px}.kpi span{font-size:12px;color:var(--muted)}.panel{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:12px}.panel h5{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 10px;font-size:13px}.kv dt{color:var(--muted)}.kv dd{margin:0}.check li{list-style:none;margin:5px 0}.check{padding-left:0;margin:0;font-size:13px}.alertbar{background:var(--danger-bg);color:var(--danger);border:1px solid #f3c1c1;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:650;margin-bottom:12px}.doc{border:1px solid var(--border);border-radius:8px;padding:18px 22px;max-width:640px;margin:0 auto;font-size:13px;background:#fff}.doc .dh{display:flex;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:12px}.doc .sig{margin-top:22px;display:flex;justify-content:flex-end}.doc .sig div{border-top:1px solid var(--ink);padding-top:4px;min-width:200px;text-align:center;font-size:12px}.cmp td.best{background:var(--ok-bg)}.label-prop{font-size:12px;color:var(--muted);margin-top:-8px}
+/* Índice */
+.index{display:flex;flex-direction:column;background:var(--ink);color:#fff;overflow:hidden}.index>.brand{color:#fff;flex-shrink:0}.index>.small{color:#c9c0e0;flex-shrink:0;margin-bottom:0}.index-menu{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#76618e transparent}.index-menu summary{display:none}.index h2{color:#c9c0e0;letter-spacing:.1em;font-size:10px;margin:22px 10px 6px}.index a{color:#e3ddf2;padding:7px 12px;border:1px solid transparent;border-radius:8px;margin:2px 0;line-height:1.4;font-size:13.5px}.index a:hover{background:#302742;color:#fff}.index a:focus-visible{outline-color:#e0ccf7;outline-offset:-3px}.index a[aria-current="location"]{background:#46305e;color:#fff;border-color:#76618e;font-weight:700;box-shadow:inset 3px 0 #e0ccf7}
+@media(max-width:1100px){.flow.four{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}.flow.four .arrow:nth-of-type(4n+4){display:none}.kpis{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.index{position:static;height:auto;border-right:0;padding:20px}.index-menu{overflow:visible}.index-menu summary{display:block;cursor:pointer;padding:10px 12px;border:1px solid #76618e;border-radius:8px;list-style-position:inside}main{padding:28px 18px}.flow,.flow.four{grid-template-columns:1fr}.arrow{transform:rotate(90deg);justify-self:center}.flow.four .arrow{display:block!important}.grid2,.grid3{grid-template-columns:1fr}.mock-body{grid-template-columns:1fr}.mock-nav{display:none}.mock-main{overflow-x:auto}.kv{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{html{scroll-behavior:auto}body{background:white;font-size:10.5pt}.layout{display:block}.index,.skip{display:none}main{max-width:none;padding:0}section{margin-bottom:22px}h1{font-size:26pt}.card,.step,.notes,.mock,.panel{break-inside:avoid}h2,h3{break-after:avoid}.table-wrap{overflow:visible}.lanes{min-width:0;font-size:9pt}th,td{overflow-wrap:anywhere}.flow{gap:6px}a{color:inherit}.mock{box-shadow:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#contenido">Ir al contenido</a>
+<div class="layout">
+<nav class="index" aria-label="Índice del documento">
+  <div class="brand">PLEXO</div>
+  <p class="small">OSTEL · Compras y Recupero SURGE · v1</p>
+  <details class="index-menu" open><summary>Explorar el documento</summary>
+  <h2>Resumen</h2>
+  <a href="#presentacion">Presentación y alcance</a>
+  <a href="#mapa">Mapa del módulo y estados</a>
+  <a href="#actores">Actores y permisos</a>
+  <h2>Flujos</h2>
+  <a href="#f1">F1 · Del pedido autorizado a Compras</a>
+  <a href="#f2">F2 · Presupuestos y orden de compra</a>
+  <a href="#f3">F3 · Autorización de entrega y retiro</a>
+  <a href="#f4">F4 · Remito, factura y pase a Tesorería</a>
+  <a href="#f5">F5 · Recupero ante SURGE</a>
+  <a href="#f6">F6 · Urgencias, amparos y excepciones</a>
+  <h2>Pantallas (propuesta)</h2>
+  <a href="#p1">P1 · Bandeja de Compras</a>
+  <a href="#p2">P2 · Presupuestos y elección</a>
+  <a href="#p3">P3 · Orden de compra</a>
+  <a href="#p4">P4 · Autorización de entrega</a>
+  <a href="#p5">P5 · Remito y control de factura</a>
+  <a href="#p6">P6 · Legajo de recupero</a>
+  <a href="#p7">P7 · Seguimiento de recuperos</a>
+  <a href="#p8">P8 · Proveedores</a>
+  <h2>Definiciones</h2>
+  <a href="#reglas">Reglas de negocio</a>
+  <a href="#integracion">Relación con otros módulos</a>
+  <a href="#normativa">Marco normativo</a>
+  <a href="#decisiones">Definiciones a validar</a>
+  <a href="#plan">Plan, entregables y aceptación</a>
+  <a href="#pendientes">Pendientes y riesgos</a>
+  </details>
+</nav>
+
+<main id="contenido">
+
+<!-- ===================== PRESENTACIÓN ===================== -->
+<section id="presentacion" aria-labelledby="titulo">
+  <p class="eyebrow">Documento funcional · Módulo 6 · Etapa 1</p>
+  <h1 id="titulo">Compras de medicamentos, prótesis y órtesis, y Recupero ante la Superintendencia (SURGE)</h1>
+  <div class="meta"><span>Versión 1</span></div>
+  <p class="intro">Compras recibe cada pedido que Auditoría autorizó, consigue el medicamento, la prótesis o la órtesis al proveedor elegido y deja al afiliado en condiciones de retirarlo. Cuando el caso tiene recupero, PLEXO arma el legajo para presentarlo en SURGE y sigue el trámite hasta registrar el recupero otorgado.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Qué resuelve</h2>
+      <ul class="tight">
+        <li>Una bandeja única con todos los pedidos autorizados que esperan compra, ordenados por urgencia.</li>
+        <li>Registro de presupuestos, elección de proveedor y emisión de la <strong>orden de compra</strong> por el Jefe de Compras o su sector.</li>
+        <li>Emisión de la <strong>autorización de entrega</strong>: se envía al proveedor y se avisa al afiliado dónde retirar.</li>
+        <li>Registro del remito firmado, control de la factura contra la orden de compra y pase a Tesorería.</li>
+        <li>Armado, presentación y seguimiento del <strong>recupero</strong> ante la Superintendencia, con aviso de plazos.</li>
+        <li>Alerta de <strong>urgencia o amparo</strong> que acompaña al pedido durante todo el circuito.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Qué queda fuera</h2>
+      <ul class="tight">
+        <li>Compras generales e insumos de la obra social: corresponden a la parte contable (Módulo 8).</li>
+        <li>Depósito y stock propio: la entrega la hace el proveedor en su farmacia u ortopedia.</li>
+        <li>Carga automática en SURGE: el sistema de la Superintendencia no ofrece integración. PLEXO prepara el legajo y el equipo lo sube a SURGE.</li>
+        <li>Orden de pago y transferencia: en esta etapa PLEXO entrega un archivo a Tesorería y registra la constancia de pago hasta que exista el módulo de Tesorería.</li>
+        <li>Envío automático por WhatsApp: el aviso al afiliado sale por correo y queda visible en el sistema. El canal de WhatsApp Business está fuera del programa.</li>
+        <li>Recupero de discapacidad (Mecanismo de Integración): se trata en el Módulo 5.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Vocabulario del módulo</h2>
+    <dl class="glos grid2">
+      <div><dt>Caso de compra</dt><dd>El pedido autorizado por Auditoría, desde que llega a Compras hasta que se entrega y se paga. Agrupa los presupuestos, la orden de compra, la autorización de entrega, el remito y la factura.</dd>
+      <dt>Orden de compra</dt><dd>Compromiso de OSTEL con un proveedor por un producto, una cantidad, un precio y una modalidad de pago.</dd>
+      <dt>Autorización de entrega</dt><dd>Documento firmado por el autorizante que habilita al proveedor a entregarle el producto al afiliado.</dd>
+      <dt>Remito conformado</dt><dd>Constancia de entrega que confecciona el proveedor y firma quien recibe el producto.</dd></div>
+      <div><dt>Recupero</dt><dd>Reintegro que OSTEL solicita a la Superintendencia de Servicios de Salud por lo que compró y pagó, cuando una resolución lo prevé.</dd>
+      <dt>SURGE</dt><dd>Sistema Único de Reintegro por Gestión de Enfermedades, de la Superintendencia. Reemplazó al antiguo SUR.</dd>
+      <dt>Recupero otorgado</dt><dd>Fondos que efectivamente ingresan a OSTEL por un recupero. Es el término que usa la obra social; en PLEXO no se habla de «cobranzas».</dd>
+      <dt>Trazabilidad</dt><dd>Verificación de que cada unidad de un medicamento trazable (código GTIN y número de serie) fue dispensada al afiliado.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<!-- ===================== MAPA ===================== -->
+<section id="mapa" aria-labelledby="titulo-mapa">
+  <p class="eyebrow">Cómo está planteado</p>
+  <h2 id="titulo-mapa">Mapa del módulo: quién hace qué, de punta a punta</h2>
+  <p>El circuito cruza seis áreas. Compras es el dueño del caso; las demás áreas intervienen en un paso y lo devuelven. Cada columna corresponde a un flujo de este documento.</p>
+  <div class="card table-wrap">
+    <div class="lanes" role="table" aria-label="Pasos del circuito por actor y por flujo">
+      <div class="h" role="columnheader">Actor</div><div class="h" role="columnheader">F1 · Pedido</div><div class="h" role="columnheader">F2 · Compra</div><div class="h" role="columnheader">F3 · Entrega</div><div class="h" role="columnheader">F4 · Factura y pago</div><div class="h" role="columnheader">F5 · Recupero</div><div class="h" role="columnheader">F6 · Alertas</div>
+
+      <div class="lane">Mesa de Entradas</div><div class="c on"><b>Recibe el pedido</b>Indicación médica e informes. Marca urgencia o amparo.</div><div class="c off"></div><div class="c on"><b>Avisa al afiliado</b>Dónde y desde cuándo retirar.</div><div class="c off"></div><div class="c off"></div><div class="c on"><b>Coloca la alerta</b>Al recibir el pedido.</div>
+
+      <div class="lane">Auditoría Médica</div><div class="c on"><b>Autoriza</b>Puede pedir estudios o derivar a Gerencia. Indica si tiene recupero.</div><div class="c off"></div><div class="c off"></div><div class="c off"></div><div class="c on"><b>Firma el legajo médico</b>Prescripción, resumen y formularios.</div><div class="c off"></div>
+
+      <div class="lane">Compras</div><div class="c on"><b>Toma el caso</b>Bandeja de Compras.</div><div class="c on"><b>Presupuestos, proveedor y orden de compra</b></div><div class="c on"><b>Emite la autorización de entrega</b></div><div class="c on"><b>Registra el remito y controla la factura</b></div><div class="c on"><b>Arma, presenta y sigue el recupero</b></div><div class="c on"><b>Prioriza</b>Puede exceptuar presupuestos.</div>
+
+      <div class="lane">Proveedor</div><div class="c off"></div><div class="c on"><b>Presupuesta</b></div><div class="c on"><b>Entrega</b>En su farmacia u ortopedia, con remito firmado.</div><div class="c on"><b>Factura</b></div><div class="c off"></div><div class="c off"></div>
+
+      <div class="lane">Tesorería</div><div class="c off"></div><div class="c off"></div><div class="c on"><b>Informa fecha de pago</b>Sólo si es pago anticipado.</div><div class="c on"><b>Paga</b>Recibe el archivo y devuelve la constancia.</div><div class="c on"><b>Registra el ingreso</b>Recupero otorgado.</div><div class="c off"></div>
+
+      <div class="lane">Superintendencia (SURGE)</div><div class="c off"></div><div class="c off"></div><div class="c off"></div><div class="c off"></div><div class="c on"><b>Valida, acepta o rechaza y transfiere</b></div><div class="c off"></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Estados del caso de compra</h3>
+      <div class="states" aria-label="Secuencia de estados del caso de compra">
+        <span class="st">Por cotizar</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">En aprobación</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">Orden emitida</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">Para retirar</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">Entregado</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st warn">Factura observada</span><span class="st-arrow" aria-hidden="true">/</span>
+        <span class="st">Enviado a pago</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st ok">Pagado</span>
+      </div>
+      <p class="flow-text">Salidas laterales: <span class="st bad">Anulado</span> con motivo (desistimiento, baja del afiliado, fallecimiento, proveedor sin producto). «En aprobación» aparece sólo cuando el caso supera el monto que OSTEL configure.</p>
+    </div>
+    <div class="card">
+      <h3>Estados del recupero</h3>
+      <div class="states" aria-label="Secuencia de estados del recupero">
+        <span class="st">Con recupero</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">Documentación incompleta</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">Listo para presentar</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">Presentado</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st ok">Aceptado</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st ok">Recupero otorgado</span>
+      </div>
+      <p class="flow-text">Salidas laterales: <span class="st warn">Rechazado parcial</span> vuelve a «Documentación incompleta» para subsanar; <span class="st bad">Rechazado total</span> y <span class="st bad">Vencido</span> cierran el recupero sin ingreso.</p>
+    </div>
+  </div>
+  <div class="notes"><p>Los dos estados avanzan por separado: un caso puede estar «Pagado» al proveedor y su recupero seguir «Presentado» durante meses. El recupero <strong>no se puede presentar antes de que el caso esté pagado</strong>, porque SURGE sólo reintegra lo que la obra social ya pagó.</p></div>
+</section>
+
+<!-- ===================== ACTORES ===================== -->
+<section id="actores" aria-labelledby="titulo-actores">
+  <p class="eyebrow">Quién interviene</p>
+  <h2 id="titulo-actores">Actores y permisos</h2>
+  <p>Los permisos se asignan por persona. Cada perfil es un punto de partida que OSTEL puede ajustar.</p>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Perfil</th><th>Qué hace en el módulo</th><th>Permisos principales</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Operador de Compras</strong></td><td>Toma casos de la bandeja, pide y carga presupuestos, prepara la orden de compra, registra remitos y facturas, arma el legajo de recupero.</td><td>Ver bandeja · Cargar presupuestos · Preparar orden · Registrar remito y factura · Armar legajo</td></tr>
+        <tr><td><strong>Jefe de Compras</strong></td><td>Elige el proveedor, emite y firma la orden de compra y la autorización de entrega, resuelve facturas observadas, envía a pago y presenta recuperos.</td><td>Todo lo anterior · Emitir orden de compra · Firmar autorización de entrega · Enviar a pago · Anular</td></tr>
+        <tr><td><strong>Gerencia</strong></td><td>Aprueba la compra cuando supera el monto configurado o cuando no se elige el presupuesto más bajo.</td><td>Aprobar o rechazar compra</td></tr>
+        <tr><td><strong>Auditoría Médica</strong></td><td>Autoriza el pedido e indica si tiene recupero y bajo qué resolución. Firma la documentación médica del legajo.</td><td>Marcar recupero · Validar legajo médico (en Módulo 3)</td></tr>
+        <tr><td><strong>Mesa de Entradas</strong></td><td>Recibe el pedido, coloca la alerta de urgencia o amparo y mantiene informado al afiliado.</td><td>Marcar urgencia o amparo · Ver estado del caso (en Módulo 2)</td></tr>
+        <tr><td><strong>Tesorería</strong></td><td>Descarga los pagos pendientes, informa la fecha de un pago anticipado, carga la constancia de pago y registra el recupero otorgado.</td><td>Descargar archivo de pagos · Registrar pago · Registrar ingreso</td></tr>
+        <tr><td><strong>Consulta</strong></td><td>Gerencia o Contabilidad ven casos, órdenes y recuperos sin modificarlos.</td><td>Sólo lectura</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="notes"><p><strong>Separación de funciones:</strong> quien carga una factura no puede ser quien la envía a pago, y quien prepara una orden que requiere aprobación no puede aprobarla.</p></div>
+</section>
+
+<!-- ===================== F1 ===================== -->
+<section id="f1" aria-labelledby="titulo-f1">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f1"><span class="section-id">F1</span>Del pedido autorizado a la bandeja de Compras</h2>
+  <p>El afiliado presenta la indicación médica; Auditoría la evalúa y, si la autoriza, el caso aparece en la bandeja de Compras con todo lo necesario para cotizar.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F1">
+      <div class="step"><span class="who">Mesa de Entradas</span><strong>1. Recibe el pedido</strong><p>Indicación médica e informes. Si corresponde, marca <em>Urgente</em> o <em>Amparo</em> (ver F6).</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">Auditoría Médica</span><strong>2. Evalúa</strong><p>Autoriza, rechaza, pide documentación adicional (por ejemplo un estudio que avale la patología) o deriva a Gerencia.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">Auditoría Médica</span><strong>3. Indica recupero</strong><p>Según las resoluciones vigentes: <em>Con recupero</em> (y bajo qué resolución) o <em>Sin recupero</em>.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">PLEXO</span><strong>4. Crea el caso de compra</strong><p>Queda «Por cotizar» en la bandeja. <a href="#p1">Ver P1</a></p></div>
+    </div>
+    <div class="branch alt"><strong>Si Auditoría pide más documentación:</strong> el pedido vuelve a Mesa de Entradas como «Pendiente de información». El afiliado completa y Auditoría vuelve a evaluar. No se crea caso de compra.</div>
+    <div class="branch alt"><strong>Si Auditoría deriva a Gerencia:</strong> Gerencia autoriza o rechaza. Si autoriza, el caso sigue en el paso 3.</div>
+    <div class="branch alt"><strong>Si se rechaza:</strong> Mesa de Entradas informa al afiliado. No se crea caso de compra.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> Mesa de Entradas recibe → Auditoría evalúa → (pide documentación: vuelve al afiliado · deriva: Gerencia decide · rechaza: fin) → autoriza e indica recupero → PLEXO crea el caso de compra en la bandeja.</p>
+  </div>
+  <div class="notes">
+    <p><strong>Qué trae el caso:</strong> afiliado y grupo familiar, plan, producto autorizado (droga y nombre comercial si es medicamento, o descripción técnica si es prótesis u órtesis), cantidad, indicación médica, médico prescriptor y matrícula, marca de recupero, alerta y vencimiento de la autorización.</p>
+    <p><strong>Tratamientos crónicos:</strong> una autorización por varios meses genera un caso por cada período de entrega (por ejemplo, mensual), todos vinculados entre sí.</p>
+  </div>
+</section>
+
+<!-- ===================== F2 ===================== -->
+<section id="f2" aria-labelledby="titulo-f2">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f2"><span class="section-id">F2</span>Presupuestos, elección de proveedor y orden de compra</h2>
+  <p>Compras pide presupuestos, elige el proveedor y emite la orden de compra. La cantidad de presupuestos y las aprobaciones por monto son configurables.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F2">
+      <div class="step"><span class="who">Operador de Compras</span><strong>1. Pide presupuestos</strong><p>A proveedores del rubro. Los carga con precio, plazo de entrega y modalidad. <a href="#p2">Ver P2</a></p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">Jefe de Compras</span><strong>2. Elige proveedor</strong><p>PLEXO resalta el menor precio. Si elige otro, debe indicar el motivo.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">PLEXO</span><strong>3. ¿Requiere aprobación?</strong><p>Sí, cuando supera el monto configurado o no es el menor precio.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">Jefe de Compras</span><strong>4. Emite la orden de compra</strong><p>Número correlativo, estado «Orden emitida». <a href="#p3">Ver P3</a></p></div>
+    </div>
+    <div class="branch"><strong>Si requiere aprobación:</strong> el caso pasa a «En aprobación» y le llega a Gerencia. Si aprueba, vuelve al paso 4; si rechaza, vuelve al paso 2 con el motivo.</div>
+    <div class="branch alt"><strong>Si hay menos presupuestos que el mínimo configurado:</strong> se puede seguir indicando el motivo: urgencia, amparo, proveedor único, producto sin alternativa o precio ya acordado con el proveedor.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> pedir y cargar presupuestos → elegir proveedor (motivo si no es el menor) → ¿supera monto o no es el menor? sí: Gerencia aprueba o rechaza · no: sigue → emitir orden de compra.</p>
+  </div>
+  <div class="notes">
+    <p><strong>Modalidades de contratación:</strong> <em>pago anticipado</em> (se paga antes de la entrega) o <em>cuenta corriente</em> (se paga a los días que fije el contrato con el proveedor). La modalidad sugerida viene del proveedor y puede cambiarse en la orden.</p>
+    <p><strong>La orden de compra contiene:</strong> número, fecha, proveedor y CUIT, afiliado, producto (droga y nombre comercial, o descripción técnica), cantidad, precio unitario y total, modalidad y plazo de pago, lugar de entrega, caso y autorización de origen, marca de recupero y firma de quien la emite.</p>
+  </div>
+</section>
+
+<!-- ===================== F3 ===================== -->
+<section id="f3" aria-labelledby="titulo-f3">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f3"><span class="section-id">F3</span>Autorización de entrega, aviso al afiliado y retiro</h2>
+  <p>Con la orden emitida, Compras genera la autorización de entrega. Se envía al proveedor, y el afiliado recibe el aviso de dónde retirar: en la farmacia indicada o, si es una prótesis, en la ortopedia elegida por OSTEL.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F3">
+      <div class="step"><span class="who">Jefe de Compras</span><strong>1. Emite la autorización de entrega</strong><p>PLEXO la arma con los datos de la orden; la firma quien autoriza. <a href="#p4">Ver P4</a></p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">PLEXO</span><strong>2. ¿Pago anticipado?</strong><p>Sí: espera que Tesorería informe la fecha de pago.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">PLEXO</span><strong>3. Envía y avisa</strong><p>Autorización por correo al proveedor. Aviso al afiliado por correo y en el trámite.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">Afiliado</span><strong>4. Retira</strong><p>En la farmacia u ortopedia indicada. Caso «Para retirar».</p></div>
+    </div>
+    <div class="branch"><strong>Pago anticipado:</strong> la autorización se envía al proveedor y el aviso al afiliado sale con la fecha de pago informada por Tesorería. Hasta esa fecha el caso muestra «Esperando pago anticipado».</div>
+    <div class="branch alt"><strong>Si el afiliado no tiene correo:</strong> el trámite en Mesa de Entradas queda con la tarea «Avisar al afiliado» para que lo contacten por teléfono o WhatsApp y registren el aviso.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> emitir autorización de entrega → ¿pago anticipado? sí: Tesorería informa fecha · no: sigue → envío al proveedor y aviso al afiliado → retiro en farmacia u ortopedia.</p>
+  </div>
+  <div class="notes">
+    <p><strong>La autorización de entrega lleva:</strong> todos los datos del afiliado (nombre, documento, número de afiliado, plan), fecha, producto autorizado con descripción y cantidad (en medicamentos, nombre de la droga y nombre comercial), proveedor y lugar de retiro, forma de pago, vigencia, número de orden de compra y firma del autorizante.</p>
+    <p><strong>Vigencia:</strong> 30 días corridos desde la emisión, configurable. Vencida sin retiro, Compras decide si la renueva o anula el caso (F6).</p>
+  </div>
+</section>
+
+<!-- ===================== F4 ===================== -->
+<section id="f4" aria-labelledby="titulo-f4">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f4"><span class="section-id">F4</span>Remito, control de la factura y pase a Tesorería</h2>
+  <p>El proveedor entrega, hace firmar el remito y factura. Compras controla que remito y factura coincidan con la orden de compra y deriva el pago a Tesorería.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F4">
+      <div class="step"><span class="who">Operador de Compras</span><strong>1. Registra el remito</strong><p>Adjunta el remito firmado (y la trazabilidad o el certificado de implante si corresponde). Caso «Entregado». <a href="#p5">Ver P5</a></p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">Operador de Compras</span><strong>2. Carga la factura</strong><p>Datos del comprobante y archivo PDF.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">PLEXO</span><strong>3. Control de tres vías</strong><p>Orden ↔ remito ↔ factura: proveedor, producto, cantidad, precio y total.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">Jefe de Compras → Tesorería</span><strong>4. Envía a pago</strong><p>Se incluye en el archivo de pagos. Tesorería devuelve la constancia: caso «Pagado».</p></div>
+    </div>
+    <div class="branch alt"><strong>Si hay diferencias:</strong> la factura queda «Observada» con el detalle. El Jefe de Compras pide nota de crédito o factura nueva al proveedor, o acepta la diferencia indicando el motivo.</div>
+    <div class="branch"><strong>Pago anticipado:</strong> el envío a pago ocurre antes de la entrega (F3). El control de tres vías se hace igual al recibir el remito, y las diferencias se reclaman al proveedor.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> registrar remito → cargar factura → controlar orden, remito y factura → con diferencias: observada → nota de crédito, factura nueva o aceptación con motivo · sin diferencias: envío a pago → Tesorería paga y carga la constancia → caso pagado.</p>
+  </div>
+  <div class="notes">
+    <p><strong>Archivo para Tesorería:</strong> planilla con proveedor, CUIT, factura, importe, fecha de vencimiento según modalidad, número de orden y caso. Tesorería carga en PLEXO la fecha, el número de orden de pago y el comprobante de transferencia o recibo: son documentos obligatorios del legajo de recupero.</p>
+    <p><strong>Para no perder el recupero:</strong> si el caso tiene recupero, PLEXO exige que la factura identifique al afiliado y, en medicamentos trazables, que la factura o el remito muestre el GTIN y el número de serie.</p>
+  </div>
+</section>
+
+<!-- ===================== F5 ===================== -->
+<section id="f5" aria-labelledby="titulo-f5">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f5"><span class="section-id">F5</span>Recupero ante la Superintendencia (SURGE)</h2>
+  <p>En cada caso con recupero, PLEXO arma el legajo con la documentación médica y contable, avisa cuando está completo, controla el plazo de presentación y registra el resultado hasta que ingresan los fondos.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F5">
+      <div class="step"><span class="who">Compras + Auditoría</span><strong>1. Arma el legajo</strong><p>Checklist médico y contable. PLEXO toma lo que ya existe en el caso. <a href="#p6">Ver P6</a></p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">PLEXO</span><strong>2. ¿Completo y pagado?</strong><p>Sí: «Listo para presentar», con el PDF del legajo descargable.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">Jefe de Compras</span><strong>3. Presenta en SURGE</strong><p>Sube el legajo en la página de la Superintendencia y registra en PLEXO el número de solicitud.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">Compras → Tesorería</span><strong>4. Sigue y registra</strong><p>Aceptado → Tesorería registra el ingreso: «Recupero otorgado». <a href="#p7">Ver P7</a></p></div>
+    </div>
+    <div class="branch alt"><strong>Rechazo parcial:</strong> se registra el motivo (médico o contable); el legajo vuelve a «Documentación incompleta» para subsanar y presentar otra vez, mientras siga dentro del plazo.</div>
+    <div class="branch alt"><strong>Rechazo total o plazo vencido:</strong> el recupero se cierra sin ingreso y el monto queda en el informe de recupero perdido, con su motivo.</div>
+    <div class="branch"><strong>Pacientes crónicos:</strong> requieren un empadronamiento aceptado en SURGE para la patología. PLEXO registra el empadronamiento y avisa cuando hay que renovar el legajo médico (cada 6 meses). La documentación contable se presenta por período.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> armar legajo → ¿completo y caso pagado? no: incompleto · sí: listo → presentar en SURGE y registrar número → aceptado: registrar ingreso, recupero otorgado · rechazo parcial: subsanar y volver a presentar · rechazo total o vencido: cerrar sin ingreso.</p>
+  </div>
+  <div class="notes">
+    <p><strong>Legajo médico:</strong> resumen de historia clínica, prescripción firmada por el médico tratante y por el Auditor, formularios por patología que completa el médico tratante y estudios que pida la norma. Para prótesis: parte y protocolo quirúrgico y certificado de implante con los stickers, o remito conformado si el material no es implantable.</p>
+    <p><strong>Legajo contable:</strong> factura, recibo o constancia de pago (orden de pago y transferencia), remito cuando corresponda y verificación de trazabilidad para medicamentos trazables. Todo en PDF.</p>
+    <p><strong>Monto esperado:</strong> la Superintendencia reconoce el menor entre lo pagado y el valor máximo vigente para esa tecnología. PLEXO lo calcula si OSTEL carga los valores máximos; si no, muestra sólo lo pagado.</p>
+    <p><strong>El estado en SURGE se consulta en la página de la Superintendencia.</strong> PLEXO no se conecta con SURGE: el equipo actualiza el estado a mano, y PLEXO avisa de los recuperos presentados que llevan más de 60 días sin novedad.</p>
+  </div>
+</section>
+
+<!-- ===================== F6 ===================== -->
+<section id="f6" aria-labelledby="titulo-f6">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f6"><span class="section-id">F6</span>Urgencias, amparos y excepciones</h2>
+  <p>Una alerta colocada al recibir el pedido acompaña al caso en Auditoría, Compras y Tesorería. Las excepciones permiten anular o rehacer un caso sin perder su historia.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow" aria-label="Pasos del flujo F6 para urgencias y amparos">
+      <div class="step"><span class="who">Mesa de Entradas</span><strong>1. Coloca la alerta</strong><p><em>Urgente</em> o <em>Amparo judicial</em>. El amparo exige el oficio adjunto y la fecha límite que fija el juzgado.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">PLEXO</span><strong>2. La muestra en todo el circuito</strong><p>Primero en cada bandeja, con cuenta regresiva hasta la fecha límite. Avisa al Jefe de Compras y a Gerencia.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">Compras</span><strong>3. Trámite abreviado</strong><p>Se puede emitir la orden con un solo presupuesto, indicando «Urgencia» o «Amparo» como motivo.</p></div>
+    </div>
+    <div class="branch alt"><strong>Anulación:</strong> el Jefe de Compras anula un caso con motivo (desistimiento, baja o fallecimiento del afiliado, cambio de indicación, proveedor sin producto). Si había orden emitida, PLEXO genera el aviso de anulación para el proveedor.</div>
+    <div class="branch alt"><strong>Proveedor que no entrega o autorización vencida:</strong> se anula la orden y el caso vuelve a «Por cotizar» conservando los presupuestos, o se renueva la autorización de entrega con una nueva vigencia.</div>
+    <div class="branch alt"><strong>Afiliado sin cobertura vigente:</strong> si la cobertura termina antes del retiro, PLEXO lo advierte en la bandeja. Compras consulta a Auditoría antes de seguir.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> alerta al recibir → visible y priorizada en cada paso → trámite abreviado con motivo. Excepciones: anular con motivo y aviso al proveedor; ante falta de entrega o vencimiento, recotizar o renovar; sin cobertura, consultar a Auditoría.</p>
+  </div>
+  <div class="notes"><p><strong>Amparos:</strong> el oficio judicial se suma al legajo de recupero, porque SURGE admite adjuntar el archivo judicial cuando la tecnología se provee por orden de un juez.</p></div>
+</section>
+
+<!-- ===================== P1 ===================== -->
+<section id="p1" aria-labelledby="titulo-p1">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p1"><span class="section-id">P1</span>Bandeja de Compras</h2>
+  <p>Compras ve de un vistazo qué casos tiene que mover hoy, primero los urgentes y los amparos. Relacionada con <a href="#f1">F1</a> y <a href="#f6">F6</a>.</p>
+  <span class="badge">Propuesta · Mockup con datos ficticios</span>
+  <div class="mock" role="img" aria-label="Mockup de la bandeja de Compras con cinco casos y filtros">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Compras</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span class="act">Bandeja de Compras</span><span>Órdenes de compra</span><span>Facturas de proveedores</span><span>Recuperos</span><span>Proveedores</span></div>
+      <div class="mock-main">
+        <h4>Bandeja de Compras</h4><div class="mock-sub">12 casos abiertos · 2 con alerta</div>
+        <div class="tools"><span class="fld">Buscar afiliado, n.º de caso u orden…</span><span class="fld">Estado: Todos los abiertos ▾</span><span class="fld">Tipo: Medicamento · Prótesis · Órtesis ▾</span><span class="fld">☑ Sólo con recupero</span></div>
+        <div class="table-wrap"><table class="mt">
+          <thead><tr><th>Caso</th><th>Alerta</th><th>Afiliado</th><th>Producto</th><th>Estado</th><th>Recupero</th><th>Antigüedad</th></tr></thead>
+          <tbody>
+            <tr><td>CC-0142</td><td><span class="chip bad">Amparo · vence en 2 días</span></td><td>Pereyra, Lucía</td><td>Prótesis de rodilla</td><td><span class="chip">Por cotizar</span></td><td><span class="chip vio">Con recupero</span></td><td>1 día</td></tr>
+            <tr><td>CC-0139</td><td><span class="chip bad">Urgente</span></td><td>Benítez, Raúl</td><td>Adalimumab 40 mg × 2</td><td><span class="chip warn">En aprobación</span></td><td><span class="chip vio">Con recupero</span></td><td>2 días</td></tr>
+            <tr><td>CC-0135</td><td>—</td><td>Sosa, Marta</td><td>Órtesis de tobillo</td><td><span class="chip">Orden emitida</span></td><td>Sin recupero</td><td>4 días</td></tr>
+            <tr><td>CC-0131</td><td>—</td><td>Gómez, Ana</td><td>Insulina glargina × 5</td><td><span class="chip">Para retirar</span></td><td><span class="chip vio">Con recupero</span></td><td>6 días</td></tr>
+            <tr><td>CC-0127</td><td>—</td><td>Ruiz, Pablo</td><td>Silla postural</td><td><span class="chip warn">Factura observada</span></td><td>Sin recupero</td><td>9 días</td></tr>
+          </tbody></table></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>Los casos con alerta van siempre primero; después, por antigüedad. Cada estado se muestra con texto, no sólo con color. Al abrir un caso se ve su ficha con pestañas: Pedido · Presupuestos · Orden · Entrega · Factura y pago · Recupero · Historial.</p></div>
+</section>
+
+<!-- ===================== P2 ===================== -->
+<section id="p2" aria-labelledby="titulo-p2">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p2"><span class="section-id">P2</span>Presupuestos y elección del proveedor</h2>
+  <p>El Jefe de Compras compara los presupuestos y elige; si no elige el más bajo, deja el motivo. Relacionada con <a href="#f2">F2</a>.</p>
+  <span class="badge">Propuesta · Mockup con datos ficticios</span>
+  <div class="mock" role="img" aria-label="Mockup del comparativo de tres presupuestos con el menor precio resaltado">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Compras › CC-0139</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span class="act">Bandeja de Compras</span><span>Órdenes de compra</span><span>Facturas de proveedores</span><span>Recuperos</span><span>Proveedores</span></div>
+      <div class="mock-main">
+        <h4>CC-0139 · Adalimumab 40 mg × 2</h4><div class="mock-sub">Benítez, Raúl · Afiliado 000123/01 · Autorizado por Auditoría · Con recupero</div>
+        <div class="alertbar">Urgente · Colocada por Mesa de Entradas</div>
+        <div class="table-wrap"><table class="mt cmp">
+          <thead><tr><th>Proveedor</th><th>Precio total</th><th>Entrega</th><th>Modalidad</th><th>Adjunto</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>Droguería Ejemplo Norte</td><td class="best">$ 1.840.000 · <strong>menor</strong></td><td>48 h</td><td>Cuenta corriente 30 días</td><td>presupuesto.pdf</td><td><span class="btn">Elegir</span></td></tr>
+            <tr><td>Farmacia Modelo Centro</td><td>$ 1.905.500</td><td>24 h</td><td>Pago anticipado</td><td>presupuesto.pdf</td><td><span class="btn ghost">Elegir</span></td></tr>
+            <tr><td>Droguería Demo Oeste</td><td>$ 1.962.300</td><td>72 h</td><td>Cuenta corriente 30 días</td><td>presupuesto.pdf</td><td><span class="btn ghost">Elegir</span></td></tr>
+          </tbody></table></div>
+        <div class="panel" style="margin-top:12px"><h5>Aprobación</h5><p style="margin:0">El total supera el monto configurado para aprobación de Gerencia. Al elegir, el caso pasará a «En aprobación».</p></div>
+        <div class="tools"><span class="btn ghost">+ Agregar presupuesto</span><span class="btn ghost">Seguir con menos presupuestos (indicar motivo)</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>Los montos y los nombres son ficticios. El mínimo de presupuestos y el monto de aprobación son parámetros que define OSTEL.</p></div>
+</section>
+
+<!-- ===================== P3 ===================== -->
+<section id="p3" aria-labelledby="titulo-p3">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p3"><span class="section-id">P3</span>Orden de compra</h2>
+  <p>La orden se arma con los datos del caso y del presupuesto elegido; el Jefe de Compras revisa y emite. Relacionada con <a href="#f2">F2</a>.</p>
+  <span class="badge">Propuesta · Mockup con datos ficticios</span>
+  <div class="mock" role="img" aria-label="Mockup de la orden de compra emitida">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Compras › Orden OC-2027-0058</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span>Bandeja de Compras</span><span class="act">Órdenes de compra</span><span>Facturas de proveedores</span><span>Recuperos</span><span>Proveedores</span></div>
+      <div class="mock-main">
+        <h4>Orden de compra OC-2027-0058 <span class="chip">Orden emitida</span></h4><div class="mock-sub">Caso CC-0139 · Emitida por el Jefe de Compras</div>
+        <div class="grid2">
+          <div class="panel"><h5>Proveedor</h5><dl class="kv"><dt>Razón social</dt><dd>Droguería Ejemplo Norte S.A.</dd><dt>CUIT</dt><dd>30-XXXXXXXX-X (ficticio)</dd><dt>Modalidad</dt><dd>Cuenta corriente · 30 días</dd><dt>Lugar de entrega</dt><dd>Farmacia Modelo Centro (red del proveedor)</dd></dl></div>
+          <div class="panel"><h5>Afiliado y origen</h5><dl class="kv"><dt>Afiliado</dt><dd>Benítez, Raúl · DNI 99.019.045</dd><dt>Autorización</dt><dd>AUT-2027-0311 (Auditoría)</dd><dt>Recupero</dt><dd>Con recupero · Res. SSSalud indicada por el auditor</dd></dl></div>
+        </div>
+        <div class="table-wrap"><table class="mt"><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Total</th></tr></thead><tbody><tr><td>Adalimumab 40 mg jeringa prellenada · Nombre comercial: Marca Ejemplo</td><td>2</td><td>$ 920.000</td><td><strong>$ 1.840.000</strong></td></tr></tbody></table></div>
+        <div class="tools" style="margin-top:12px"><span class="btn pri">Emitir autorización de entrega</span><span class="btn ghost">Descargar PDF</span><span class="btn ghost">Anular orden</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== P4 ===================== -->
+<section id="p4" aria-labelledby="titulo-p4">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p4"><span class="section-id">P4</span>Autorización de entrega</h2>
+  <p>Documento que recibe el proveedor y que respalda el retiro del afiliado. Relacionada con <a href="#f3">F3</a>.</p>
+  <span class="badge">Propuesta · Mockup con datos ficticios</span>
+  <div class="mock" role="img" aria-label="Mockup del documento de autorización de entrega">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Compras › Autorización de entrega AE-2027-0058</span><span class="ctx">Vista previa del PDF</span></div>
+    <div class="mock-main" style="background:var(--canvas)">
+      <div class="doc">
+        <div class="dh"><strong>OSTEL · Autorización de entrega</strong><span>AE-2027-0058 · 10/01/2027</span></div>
+        <dl class="kv"><dt>Afiliado</dt><dd>Benítez, Raúl · DNI 99.019.045 · Afiliado 000123/01 · Plan Ejemplo</dd><dt>Producto</dt><dd>Adalimumab 40 mg (droga) · Marca Ejemplo (nombre comercial) · Cantidad: 2 jeringas</dd><dt>Proveedor</dt><dd>Droguería Ejemplo Norte S.A. · Orden OC-2027-0058</dd><dt>Lugar de retiro</dt><dd>Farmacia Modelo Centro · Av. Ficticia 123</dd><dt>Forma de pago</dt><dd>Cuenta corriente 30 días · a cargo de OSTEL</dd><dt>Vigencia</dt><dd>30 días desde la emisión</dd></dl>
+        <p style="margin:14px 0 0;font-size:12px;color:var(--muted)">El proveedor entrega contra presentación de documento y confecciona el remito firmado por quien recibe.</p>
+        <div class="sig"><div>Firma del autorizante<br>Jefe de Compras</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>Al emitirla, PLEXO la envía por correo al proveedor y avisa al afiliado: «Tu pedido fue autorizado. Podés retirarlo en Farmacia Modelo Centro, Av. Ficticia 123, presentando tu documento». El aviso también queda en el trámite de Mesa de Entradas.</p></div>
+</section>
+
+<!-- ===================== P5 ===================== -->
+<section id="p5" aria-labelledby="titulo-p5">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p5"><span class="section-id">P5</span>Remito y control de la factura</h2>
+  <p>Compras ve juntos orden, remito y factura, y PLEXO marca qué coincide y qué no. Relacionada con <a href="#f4">F4</a>.</p>
+  <span class="badge">Propuesta · Mockup con datos ficticios</span>
+  <div class="mock" role="img" aria-label="Mockup del control de tres vías con una diferencia de precio">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Compras › CC-0127 › Factura y pago</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span>Bandeja de Compras</span><span>Órdenes de compra</span><span class="act">Facturas de proveedores</span><span>Recuperos</span><span>Proveedores</span></div>
+      <div class="mock-main">
+        <h4>Control de factura · CC-0127 <span class="chip warn">Factura observada</span></h4><div class="mock-sub">Ortopedia Demo Sur SRL · Factura A 0003-00004512</div>
+        <div class="table-wrap"><table class="mt"><thead><tr><th>Dato</th><th>Orden de compra</th><th>Remito firmado</th><th>Factura</th><th>Resultado</th></tr></thead><tbody>
+          <tr><td>Proveedor</td><td>Ortopedia Demo Sur</td><td>Ortopedia Demo Sur</td><td>Ortopedia Demo Sur</td><td><span class="chip ok">Coincide</span></td></tr>
+          <tr><td>Producto</td><td>Silla postural</td><td>Silla postural</td><td>Silla postural</td><td><span class="chip ok">Coincide</span></td></tr>
+          <tr><td>Cantidad</td><td>1</td><td>1</td><td>1</td><td><span class="chip ok">Coincide</span></td></tr>
+          <tr><td>Total</td><td>$ 640.000</td><td>—</td><td>$ 672.000</td><td><span class="chip bad">Diferencia $ 32.000</span></td></tr>
+          <tr><td>Afiliado identificado</td><td colspan="3">Sí (exigido sólo si el caso tiene recupero)</td><td><span class="chip ok">Cumple</span></td></tr>
+        </tbody></table></div>
+        <div class="tools" style="margin-top:12px"><span class="btn">Pedir nota de crédito</span><span class="btn ghost">Aceptar diferencia (con motivo)</span><span class="btn ghost">Rechazar factura</span><span class="btn pri" aria-disabled="true" style="opacity:.5">Enviar a pago</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>«Enviar a pago» se habilita cuando no quedan diferencias o fueron aceptadas con motivo. Los casos enviados se juntan en el archivo diario para Tesorería, que después carga la constancia de pago.</p></div>
+</section>
+
+<!-- ===================== P6 ===================== -->
+<section id="p6" aria-labelledby="titulo-p6">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p6"><span class="section-id">P6</span>Legajo de recupero</h2>
+  <p>El checklist muestra qué documento falta para poder presentar y cuánto tiempo queda. Relacionada con <a href="#f5">F5</a>.</p>
+  <span class="badge">Propuesta · Mockup con datos ficticios</span>
+  <div class="mock" role="img" aria-label="Mockup del legajo de recupero con checklist médico y contable">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Recuperos › CC-0131</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span>Bandeja de Compras</span><span>Órdenes de compra</span><span>Facturas de proveedores</span><span class="act">Recuperos</span><span>Proveedores</span></div>
+      <div class="mock-main">
+        <h4>Legajo de recupero · CC-0131 <span class="chip warn">Documentación incompleta</span></h4><div class="mock-sub">Gómez, Ana · Insulina glargina × 5 · Tratamiento crónico · Pagado $ 512.000</div>
+        <div class="grid2">
+          <div class="panel"><h5>Documentación médica</h5><ul class="check">
+            <li>✔ Resumen de historia clínica</li><li>✔ Prescripción firmada por médico y Auditor</li><li>✔ Formulario de la patología (médico tratante)</li><li>✔ Empadronamiento en SURGE: aceptado · renovar legajo médico en 45 días</li></ul></div>
+          <div class="panel"><h5>Documentación contable</h5><ul class="check">
+            <li>✔ Factura con afiliado identificado</li><li>✔ Remito firmado</li><li>✔ Trazabilidad verificada (GTIN y serie)</li><li>✘ <strong>Constancia de pago</strong> · pendiente de Tesorería</li></ul></div>
+        </div>
+        <div class="kpis"><div class="kpi"><b>$ 512.000</b><span>Pagado</span></div><div class="kpi"><b>$ 498.300</b><span>Monto esperado (tope vigente)</span></div><div class="kpi"><b>17 meses</b><span>Quedan para presentar</span></div><div class="kpi"><b>Res. SSSalud</b><span>Indicada por el auditor</span></div></div>
+        <div class="tools"><span class="btn ghost">Descargar legajo en PDF</span><span class="btn pri" aria-disabled="true" style="opacity:.5">Marcar como presentado</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>PLEXO trae automáticamente la documentación que ya existe en el caso (prescripción, factura, remito, constancia de pago); el resto se adjunta en PDF. El checklist depende del tipo de producto y de la patología, y lo mantiene Compras junto con Auditoría.</p></div>
+</section>
+
+<!-- ===================== P7 ===================== -->
+<section id="p7" aria-labelledby="titulo-p7">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p7"><span class="section-id">P7</span>Seguimiento de recuperos</h2>
+  <p>Gerencia y Compras ven cuánto hay para presentar, cuánto está en trámite, cuánto se otorgó y qué se está por vencer. Relacionada con <a href="#f5">F5</a>.</p>
+  <span class="badge">Propuesta · Mockup con datos ficticios</span>
+  <div class="mock" role="img" aria-label="Mockup del tablero de seguimiento de recuperos">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Recuperos › Seguimiento</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span>Bandeja de Compras</span><span>Órdenes de compra</span><span>Facturas de proveedores</span><span class="act">Recuperos</span><span>Proveedores</span></div>
+      <div class="mock-main">
+        <h4>Seguimiento de recuperos</h4><div class="mock-sub">Período: últimos 12 meses</div>
+        <div class="kpis"><div class="kpi"><b>$ 4,2 M</b><span>Listo para presentar · 9</span></div><div class="kpi"><b>$ 11,8 M</b><span>Presentado · 21</span></div><div class="kpi"><b>$ 7,5 M</b><span>Recupero otorgado · 14</span></div><div class="kpi"><b>$ 0,9 M</b><span>Rechazado o vencido · 3</span></div></div>
+        <div class="table-wrap"><table class="mt"><thead><tr><th>Caso</th><th>Afiliado</th><th>Solicitud SURGE</th><th>Estado</th><th>Pagado</th><th>Otorgado</th><th>Aviso</th></tr></thead><tbody>
+          <tr><td>CC-0098</td><td>Pereyra, Lucía</td><td>SOL-000451</td><td><span class="chip">Presentado</span></td><td>$ 2.100.000</td><td>—</td><td><span class="chip warn">74 días sin novedad</span></td></tr>
+          <tr><td>CC-0087</td><td>Sosa, Marta</td><td>SOL-000437</td><td><span class="chip warn">Rechazado parcial</span></td><td>$ 380.000</td><td>—</td><td>Falta firma del Auditor</td></tr>
+          <tr><td>CC-0061</td><td>Benítez, Raúl</td><td>SOL-000402</td><td><span class="chip ok">Recupero otorgado</span></td><td>$ 1.750.000</td><td>$ 1.690.000</td><td>—</td></tr>
+          <tr><td>CC-0044</td><td>Gómez, Ana</td><td>—</td><td><span class="chip">Listo para presentar</span></td><td>$ 512.000</td><td>—</td><td><span class="chip bad">Vence en 20 días</span></td></tr>
+        </tbody></table></div>
+        <div class="tools" style="margin-top:12px"><span class="btn ghost">Exportar a Excel</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>La diferencia entre lo pagado y lo otorgado se muestra como «no recuperado», con su motivo (tope de la Superintendencia, rechazo parcial). Sirve para que Gerencia vea cuánto recupera efectivamente la obra social.</p></div>
+</section>
+
+<!-- ===================== P8 ===================== -->
+<section id="p8" aria-labelledby="titulo-p8">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p8"><span class="section-id">P8</span>Proveedores</h2>
+  <p>Padrón de proveedores separado del de prestadores: droguerías, farmacias y ortopedias a las que OSTEL compra. Relacionada con <a href="#f2">F2</a> y <a href="#f4">F4</a>.</p>
+  <span class="badge">Propuesta · Mockup con datos ficticios</span>
+  <div class="mock" role="img" aria-label="Mockup del padrón de proveedores">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Proveedores</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span>Bandeja de Compras</span><span>Órdenes de compra</span><span>Facturas de proveedores</span><span>Recuperos</span><span class="act">Proveedores</span></div>
+      <div class="mock-main">
+        <h4>Proveedores</h4><div class="mock-sub">6 activos · importados del listado de OSTEL</div>
+        <div class="tools"><span class="btn pri">+ Nuevo proveedor</span><span class="btn ghost">Importar Excel</span><span class="fld">Rubro: Todos ▾</span></div>
+        <div class="table-wrap"><table class="mt"><thead><tr><th>Razón social</th><th>CUIT</th><th>Rubros</th><th>Modalidad habitual</th><th>Puntos de retiro</th><th>Estado</th></tr></thead><tbody>
+          <tr><td>Droguería Ejemplo Norte S.A.</td><td>30-XXXXXXXX-X</td><td>Medicamentos</td><td>Cuenta corriente 30 días</td><td>3 farmacias</td><td><span class="chip ok">Activo</span></td></tr>
+          <tr><td>Ortopedia Demo Sur SRL</td><td>30-XXXXXXXX-X</td><td>Prótesis · Órtesis</td><td>Pago anticipado</td><td>1 ortopedia</td><td><span class="chip ok">Activo</span></td></tr>
+          <tr><td>Farmacia Modelo Centro</td><td>30-XXXXXXXX-X</td><td>Medicamentos</td><td>Pago anticipado</td><td>1 farmacia</td><td><span class="chip">Inactivo</span></td></tr>
+        </tbody></table></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p><strong>Datos del proveedor:</strong> razón social, CUIT, condición frente al IVA, rubros, contacto y correo para órdenes, modalidad y plazo habituales según contrato, puntos de retiro (farmacias u ortopedias) y datos bancarios, que carga Tesorería. Un proveedor inactivo no aparece para nuevas compras pero conserva su historial.</p></div>
+</section>
+
+<!-- ===================== REGLAS ===================== -->
+<section id="reglas" aria-labelledby="titulo-reglas">
+  <p class="eyebrow">Definiciones</p>
+  <h2 id="titulo-reglas">Reglas de negocio</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>Regla</th><th>Flujo</th></tr></thead>
+      <tbody>
+        <tr><td>R1</td><td>Sólo ingresan a Compras pedidos de medicamentos, prótesis u órtesis autorizados por Auditoría o por Gerencia. Compras no puede crear un caso sin autorización.</td><td>F1</td></tr>
+        <tr><td>R2</td><td>La marca de recupero la define el auditor, según las resoluciones vigentes, e indica la resolución aplicada. Compras no puede cambiarla; si detecta un error, lo consulta a Auditoría.</td><td>F1, F5</td></tr>
+        <tr><td>R3</td><td>Un tratamiento crónico genera un caso de compra por cada período de entrega, vinculados a la misma autorización.</td><td>F1</td></tr>
+        <tr><td>R4</td><td>El mínimo de presupuestos es configurable (valor inicial: 3). Con menos, hay que indicar un motivo de la lista: urgencia, amparo, proveedor único, producto sin alternativa o precio acordado.</td><td>F2, F6</td></tr>
+        <tr><td>R5</td><td>Si no se elige el presupuesto de menor precio, el motivo es obligatorio y la compra requiere aprobación de Gerencia.</td><td>F2</td></tr>
+        <tr><td>R6</td><td>Requiere aprobación de Gerencia toda compra que supere el monto configurado por OSTEL. Sin monto configurado, no hay aprobación por monto.</td><td>F2</td></tr>
+        <tr><td>R7</td><td>Sólo el Jefe de Compras, o quien tenga ese permiso, emite órdenes de compra y firma autorizaciones de entrega.</td><td>F2, F3</td></tr>
+        <tr><td>R8</td><td>Modalidades de pago: pago anticipado o cuenta corriente con el plazo del contrato. La orden hereda la modalidad del proveedor y se puede cambiar.</td><td>F2, F3</td></tr>
+        <tr><td>R9</td><td>La autorización de entrega lleva los datos del afiliado, la fecha, el producto con descripción y cantidad (droga y nombre comercial si es medicamento), el proveedor y el lugar de retiro, la forma de pago, la vigencia y la firma del autorizante.</td><td>F3</td></tr>
+        <tr><td>R10</td><td>La autorización de entrega vence a los 30 días corridos (configurable). Vencida, se renueva o se anula el caso.</td><td>F3, F6</td></tr>
+        <tr><td>R11</td><td>En pago anticipado, el aviso al afiliado se envía cuando Tesorería informa la fecha de pago.</td><td>F3</td></tr>
+        <tr><td>R12</td><td>La entrega se acredita con el remito confeccionado por el proveedor y firmado por quien recibe. En prótesis implantables, además, con el certificado de implante.</td><td>F4</td></tr>
+        <tr><td>R13</td><td>Una factura sólo pasa a pago si coincide con la orden y el remito en proveedor, producto, cantidad y precio, o si el Jefe de Compras acepta la diferencia con motivo.</td><td>F4</td></tr>
+        <tr><td>R14</td><td>Quien carga una factura no puede enviarla a pago, y quien prepara una orden que requiere aprobación no puede aprobarla.</td><td>F2, F4</td></tr>
+        <tr><td>R15</td><td>En casos con recupero, la factura debe identificar al afiliado y, en medicamentos trazables, la factura o el remito debe mostrar el GTIN y el número de serie.</td><td>F4, F5</td></tr>
+        <tr><td>R16</td><td>Un recupero sólo puede pasar a «Listo para presentar» con el caso pagado y el checklist médico y contable completo.</td><td>F5</td></tr>
+        <tr><td>R17</td><td>Plazo de presentación: 18 meses desde el mes siguiente al último mes de tratamiento (configurable según la norma vigente). PLEXO avisa a los 90, 30 y 7 días del vencimiento.</td><td>F5</td></tr>
+        <tr><td>R18</td><td>Los pacientes crónicos necesitan un empadronamiento aceptado en SURGE. El legajo médico se renueva cada 6 meses.</td><td>F5</td></tr>
+        <tr><td>R19</td><td>Un rechazo parcial vuelve el legajo a «Documentación incompleta». Se puede volver a presentar todas las veces necesarias dentro del plazo.</td><td>F5</td></tr>
+        <tr><td>R20</td><td>El recupero otorgado lo registra Tesorería con fecha e importe. La diferencia con lo pagado se informa como «no recuperado», con su motivo.</td><td>F5</td></tr>
+        <tr><td>R21</td><td>La alerta de urgencia o amparo la coloca quien recibe el pedido y se ve en todas las bandejas. El amparo exige oficio adjunto y fecha límite.</td><td>F6</td></tr>
+        <tr><td>R22</td><td>Ningún caso, orden ni recupero se borra: se anula con motivo y queda en el historial con quién, cuándo y qué cambió.</td><td>F6</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===================== INTEGRACIÓN ===================== -->
+<section id="integracion" aria-labelledby="titulo-integracion">
+  <p class="eyebrow">Definiciones</p>
+  <h2 id="titulo-integracion">Relación con otros módulos</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Módulo</th><th>Qué recibe Compras</th><th>Qué devuelve Compras</th></tr></thead>
+      <tbody>
+        <tr><td><strong>M1 · Padrón</strong></td><td>Datos del afiliado, plan y fin de cobertura. La Superintendencia sólo reintegra si la persona estaba afiliada en el período de la prestación.</td><td>—</td></tr>
+        <tr><td><strong>M2 · Mesa de Entradas</strong></td><td>El trámite del afiliado y la alerta de urgencia o amparo.</td><td>Estado del caso y aviso de «listo para retirar» en el mismo trámite.</td></tr>
+        <tr><td><strong>M3 · Auditoría</strong></td><td>La autorización, la marca de recupero con su resolución y la documentación médica firmada.</td><td>Consultas ante cambios (por ejemplo, afiliado sin cobertura o producto discontinuado).</td></tr>
+        <tr><td><strong>M4 · Liquidaciones</strong></td><td>—</td><td>Nada: las facturas de proveedores de compras se controlan en este módulo; las de prestadores siguen en Liquidaciones.</td></tr>
+        <tr><td><strong>M8 · Contabilidad y Tesorería</strong> (Etapa 2)</td><td>Hasta que exista: constancia de pago y registro del recupero otorgado, cargados a mano por Tesorería.</td><td>Archivo de pagos a proveedores. Cuando exista el módulo, el archivo se reemplaza por el pase directo.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===================== NORMATIVA ===================== -->
+<section id="normativa" aria-labelledby="titulo-normativa">
+  <p class="eyebrow">Definiciones</p>
+  <h2 id="titulo-normativa">Marco normativo y estándares de salud digital</h2>
+  <p>Lo que exige la Superintendencia para el recupero se incorporó como regla desde el inicio, para que la compra deje armada la documentación y no haya que reconstruirla después.</p>
+  <div class="grid2">
+    <div class="card">
+      <h3>Recupero ante la Superintendencia</h3>
+      <ul class="tight">
+        <li><strong>SURGE</strong> (Resolución SSSalud 731/2023): reemplaza al SUR. La presentación se hace exclusivamente en la plataforma de la Superintendencia, con clave fiscal.</li>
+        <li>Las solicitudes son <strong>individuales por afiliado</strong> y sólo por prestaciones ya brindadas <strong>y pagadas</strong>.</li>
+        <li>Dos tipos: <strong>uso único</strong> (prótesis, tratamientos con fin determinado) y <strong>uso crónico</strong> (requiere empadronamiento previo).</li>
+        <li>El plazo de presentación se amplió a 18 meses (Resolución SSSalud 665/2024). Las solicitudes rechazadas pueden volver a presentarse dentro del plazo.</li>
+        <li>Se reintegra el menor entre lo pagado y el valor máximo vigente; en medicamentos y dispositivos, sólo el costo de adquisición.</li>
+        <li>El Auditor Médico y el Área Contable refrendan la documentación con firma digital.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Medicamentos y prescripción</h3>
+      <ul class="tight">
+        <li><strong>Trazabilidad</strong> (Resolución SSSalud 362/12): la obra social verifica en el Sistema Nacional de Trazabilidad que cada unidad (GTIN y serie) fue dispensada al afiliado.</li>
+        <li><strong>Receta electrónica</strong> (Ley 27.553): cuando la indicación es electrónica, se registra su código CUIR en el caso como evidencia. Validarlo en línea queda para una etapa futura.</li>
+        <li><strong>Matrícula del prescriptor</strong>: se registra número y tipo (nacional o provincial), porque SURGE la pide. Validarla contra el registro nacional de profesionales (REFEPS) queda para una etapa futura.</li>
+        <li><strong>Codificación</strong>: el diagnóstico se registra con el código que use Auditoría; SNOMED CT o CIE-10 quedan como mejora para Estadísticas.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="notes"><p>Los requisitos específicos por patología y los valores máximos los actualiza periódicamente la Superintendencia. En PLEXO son tablas que OSTEL mantiene, no reglas fijas en el sistema.</p></div>
+</section>
+
+<!-- ===================== DECISIONES ===================== -->
+<section id="decisiones" aria-labelledby="titulo-decisiones">
+  <p class="eyebrow">Para la reunión</p>
+  <h2 id="titulo-decisiones">Definiciones propuestas para validar</h2>
+  <p>Donde OSTEL indicó que «lo determina cada obra social», el documento propone un valor inicial para no frenar el desarrollo. Todos son parámetros: se pueden cambiar sin rehacer el módulo.</p>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Tema</th><th>Propuesta</th><th>Qué necesitamos de OSTEL</th></tr></thead>
+      <tbody>
+        <tr><td>D1</td><td>Mínimo de presupuestos</td><td>3, con excepción por motivo (R4).</td><td>Confirmar el número o indicar «no obligatorio».</td></tr>
+        <tr><td>D2</td><td>Aprobación por monto</td><td>Un solo nivel: Gerencia aprueba lo que supere un monto (R6).</td><td>El monto, o si no quieren aprobación por monto.</td></tr>
+        <tr><td>D3</td><td>Elección distinta del menor precio</td><td>Motivo obligatorio y aprobación de Gerencia (R5).</td><td>Confirmar.</td></tr>
+        <tr><td>D4</td><td>Quién emite órdenes</td><td>Perfiles Operador de Compras (prepara) y Jefe de Compras (emite y firma).</td><td>Nombres de las personas y quién firma la autorización de entrega.</td></tr>
+        <tr><td>D5</td><td>Vigencia de la autorización de entrega</td><td>30 días corridos (R10).</td><td>Confirmar el plazo.</td></tr>
+        <tr><td>D6</td><td>Aviso al afiliado</td><td>Correo y aviso en el trámite de Mesa de Entradas. WhatsApp, manual y registrado.</td><td>Confirmar. El envío automático por WhatsApp requiere WhatsApp Business (fuera del programa).</td></tr>
+        <tr><td>D7</td><td>Pase a Tesorería</td><td>Archivo de pagos (Excel) y carga manual de la constancia de pago.</td><td>Columnas que usa hoy Tesorería, si tienen un formato.</td></tr>
+        <tr><td>D8</td><td>Plazo de recupero y avisos</td><td>18 meses, avisos a 90, 30 y 7 días (R17).</td><td>Confirmar.</td></tr>
+        <tr><td>D9</td><td>Recuperos sin novedad</td><td>Aviso a los 60 días de presentado sin cambio de estado.</td><td>Confirmar el plazo.</td></tr>
+        <tr><td>D10</td><td>Nombre del módulo</td><td>«Compras y Recupero». No se usa el término «cobranzas».</td><td>Confirmar.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===================== PLAN ===================== -->
+<section id="plan" aria-labelledby="titulo-plan">
+  <p class="eyebrow">Ejecución</p>
+  <h2 id="titulo-plan">Plan, entregables y criterios de aceptación</h2>
+  <div class="grid3">
+    <div class="card"><h3>Duración estimada</h3><p><strong>15 días hábiles</strong> dentro de la Etapa 1, después de Auditoría (el módulo depende de sus autorizaciones). La ubicación exacta se fija en el plan ajustado de la Etapa 1.</p><p class="small">Taller de validación: 2 días al inicio.</p></div>
+    <div class="card"><h3>Entregables</h3><ul class="tight"><li>Bandeja y ficha del caso de compra (P1).</li><li>Presupuestos, aprobación y orden de compra (P2, P3).</li><li>Autorización de entrega y avisos (P4).</li><li>Remito, control de factura y archivo para Tesorería (P5).</li><li>Legajo y seguimiento de recupero (P6, P7).</li><li>Padrón de proveedores (P8).</li></ul></div>
+    <div class="card"><h3>Criterios de aceptación</h3><ul class="tight"><li>Un caso real de medicamento y uno de prótesis recorren F1 a F4 completos.</li><li>Un caso con recupero genera el legajo en PDF con el checklist completo.</li><li>El control de tres vías detecta una diferencia de precio cargada a propósito.</li><li>Un amparo aparece primero en todas las bandejas.</li></ul></div>
+  </div>
+</section>
+
+<!-- ===================== PENDIENTES ===================== -->
+<section id="pendientes" aria-labelledby="titulo-pendientes">
+  <p class="eyebrow">Revisión</p>
+  <h2 id="titulo-pendientes">Pendientes y riesgos</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>Información que necesitamos de OSTEL</h3>
+      <ul class="tight">
+        <li>Listado de proveedores separado del de prestadores, con CUIT, rubro, modalidad, plazo de contrato y puntos de retiro.</li>
+        <li>Un ejemplo sin datos personales de cada documento: presupuesto, orden de compra, autorización de entrega y legajo de recupero (OSTEL indicó que los va a confeccionar).</li>
+        <li>Formularios médicos por patología que usan hoy para el recupero.</li>
+        <li>Respuesta a las definiciones D1 a D10.</li>
+        <li>Referente de Compras para el taller y la prueba de aceptación.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Riesgos</h3>
+      <ul class="tight">
+        <li><strong>Proveedores mezclados con prestadores:</strong> si el listado no se separa, la carga inicial se demora. Mitigación: se arranca con los proveedores habituales y se completa en el uso.</li>
+        <li><strong>Normativa cambiante:</strong> la Superintendencia actualiza requisitos y topes. Mitigación: checklist, plazos y valores máximos son tablas editables.</li>
+        <li><strong>Dependencia de Tesorería:</strong> sin la constancia de pago no se puede presentar el recupero. Mitigación: avisos de constancia faltante en el legajo.</li>
+        <li><strong>Firma digital:</strong> SURGE exige firma digital de Auditor y Área Contable. PLEXO adjunta los documentos firmados; no firma por ellos.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Estado de este documento</h3>
+    <p>Borrador para validar con OSTEL. Todos los flujos y las pantallas son <strong>propuestas</strong>: describen la funcionalidad a construir, no algo disponible hoy. Las pantallas son mockups con datos ficticios. Se basa en el documento de OSTEL «Compras de medicamentos, prótesis y órtesis», en las respuestas de OSTEL a las preguntas sobre el módulo y en la normativa vigente de la Superintendencia.</p>
+  </div>
+  <footer>PLEXO · OSTEL · Módulo 6 · Compras y Recupero SURGE · Versión 1 · 10/12/2026 · Datos exclusivamente ficticios</footer>
+</section>
+
+</main>
+</div>
+
+<script>
+const menu = document.querySelector('.index-menu');
+const links = [...document.querySelectorAll('.index a')];
+const mobile = matchMedia('(max-width:850px)');
+if (mobile.matches) menu.open = false;
+function marcar(id) {
+  for (const link of links) {
+    if (link.hash === `#${id}`) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+marcar(location.hash.slice(1) || 'presentacion');
+const observer = new IntersectionObserver((entries) => {
+  const visible = entries.filter((entry) => entry.isIntersecting)
+    .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+  if (visible[0]) marcar(visible[0].target.id);
+}, { rootMargin: '-5% 0px -65% 0px', threshold: 0 });
+document.querySelectorAll('main > section').forEach((section) => observer.observe(section));
+for (const link of links) link.addEventListener('click', () => {
+  marcar(link.hash.slice(1));
+  if (mobile.matches) menu.open = false;
+});
+mobile.addEventListener('change', () => { menu.open = !mobile.matches; });
+</script>
+</body>
+</html>
