@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { elegirOpcion } from "./helpers/combobox";
 
 // Falla si no se preparó el escenario. No convertir ausencia de entorno en skip.
 const datos = JSON.parse(readFileSync(resolve("../issue43-metadata.json"), "utf8"));
@@ -21,7 +22,7 @@ async function ingresar(page, email) {
 async function solicitar(page, caso) {
   await page.goto(`/casos/${caso}`);
   await page.getByRole("button", { name: "Solicitar autorización", exact: true }).click();
-  await page.getByRole("combobox", { name: "Prestación a autorizar", exact: true }).selectOption(String(datos.prestacion));
+  await elegirOpcion(page.getByRole("combobox", { name: "Prestación a autorizar", exact: true }), String(datos.prestacion));
   await page.getByLabel("Justificación para el financiador", { exact: true }).fill("Orden ficticia del recorrido #43");
   await page.getByRole("button", { name: "Enviar solicitud", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Solicitud enviada" })).toBeVisible();
@@ -38,7 +39,7 @@ async function decidir(page, id, decision) {
   await page.getByRole("button", { name: "Resolver", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: `Solicitud de autorización ${id}`, exact: true });
   await dialog.getByRole("button", { name: "Resolver solicitud", exact: true }).click();
-  await dialog.getByRole("combobox", { name: "Decisión", exact: true }).selectOption(decision);
+  await elegirOpcion(dialog.getByRole("combobox", { name: "Decisión", exact: true }), decision);
   await dialog.getByLabel("Motivo de la decisión", { exact: true }).fill("Revisión administrativa ficticia #43");
   if (decision === "aprobar") {
     await dialog.getByLabel("Evidencia de la decisión", { exact: true }).fill("Orden ficticia comprobada #43");

@@ -200,6 +200,41 @@ reintento, selección obligatoria y cierre sin enviar el formulario.
 
 ---
 
+## `Select`: desplegable con buscador
+
+Todo desplegable de opciones fijas usa `Select` (`components/ui.jsx`); no quedan
+`<select>` nativos en `src/`. Es un combobox: se escribe en el mismo campo para
+filtrar y al hacer clic en una opción queda elegida. Mantiene la API del select
+nativo, así que las pantallas no cambian:
+
+- Hijos `<option>`/`<optgroup>` (arrays, fragments, `.map`, condicionales), `value`
+  o `defaultValue`, `onChange(e)` con `e.target.value` (siempre texto), `disabled`,
+  `required`, `name`, `id`, `aria-label`/`aria-labelledby`, `size` ("sm"/"md"),
+  `title`, `onBlur`, `autoFocus` y `ref` (al campo). `style` y las clases de ancho o
+  margen de `className` van al contenedor; el resto, al campo.
+- `onChange` se dispara sólo si el valor cambia. El texto tipeado nunca es un valor:
+  al salir del campo se restaura la etiqueta elegida.
+- Filtra sin distinguir mayúsculas ni acentos; sin coincidencias muestra «Sin resultados».
+- Teclado: flechas abren y mueven la opción activa, Enter elige, Escape cierra sólo
+  la lista (sin cerrar el modal que la contiene) y Tab cierra y sigue.
+- `required` se aplica al campo sólo mientras no haya un valor no vacío elegido.
+- La lógica pura (aplanar hijos, normalizar, filtrar) está en `lib/opcionesSelect.js`.
+
+Contrato DOM (lo usan los tests e2e):
+
+- Campo: `<input role="combobox">` con `aria-expanded`, `aria-controls`,
+  `aria-autocomplete="list"`, `autocomplete="off"` y `data-value` (valor actual).
+  Cerrado, muestra la etiqueta elegida; si el valor elegido es `""`, queda vacío y
+  la etiqueta pasa a `placeholder`.
+- Lista: `role="listbox"` en un portal a `document.body`, sólo mientras está abierta,
+  con `z-index` sobre `Modal`. Cada opción es `role="option"` con `data-value`,
+  `aria-selected` y `aria-disabled`; cada `optgroup`, `role="group"` con `aria-label`.
+- Con `name`, se agrega `<input type="hidden" name value>`.
+- La posición de la lista se calcula con `components/ui/usePosicionPanel.js`,
+  compartido con `SelectorBuscable`.
+
+---
+
 ## Cómo migrar una pantalla
 
 1. Cambiar el `fetch` a mano por `useLista` / `useDetalle`; las acciones por `useAccion`.

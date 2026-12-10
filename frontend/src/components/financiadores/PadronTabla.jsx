@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Icon } from "@/components/icons";
-import { Badge, Button } from "@/components/ui";
+import { Badge, Button, Select } from "@/components/ui";
 import { FiltroSelect } from "@/components/ui/filtros";
 import { DataTable } from "@/components/ui/tabla";
 import { cn } from "@/lib/cn";
@@ -84,10 +84,10 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
   };
   const herramientas = <>
     <BuscadorPadron key={reinicioBusqueda} parametros={parametros} editarTexto={editarTexto} aplicarYa={aplicarYa} />
-    <select aria-label="Estado" value={estadoActual} onChange={(e) => onParametrosChange(cambiarEstadoPadron(parametros, e.target.value))}
-      className={cn("h-8 rounded-md border border-campo-borde bg-superficie px-2 text-base text-texto-medio outline-none focus:border-accent", estadoActual !== "vigentes" && "border-accent-100 bg-accent-50 text-accent")}>
+    <Select aria-label="Estado" value={estadoActual} onChange={(e) => onParametrosChange(cambiarEstadoPadron(parametros, e.target.value))}
+      className={cn("h-8 w-auto min-w-[8rem] bg-superficie px-2 text-base text-texto-medio", estadoActual !== "vigentes" && "border-accent-100 bg-accent-50 text-accent")}>
       {ESTADOS.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
-    </select>
+    </Select>
     <FiltroSelect className="max-w-[10rem]" etiqueta="Plan" todos="Todos los planes" valor={parametros.get("plan") || ""} onChange={(valor) => cambiar("plan", valor)} opciones={planes.map((p) => ({ value: String(p.id), label: p.nombre }))} />
     <button type="button" aria-expanded={abierto} aria-controls={panel ? idPanel : undefined} onClick={() => (abierto ? cerrarPanel() : setFase("abriendo"))}
       className={cn("inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent", abierto || activos.length ? "bg-accent-50 text-accent" : "text-texto-suave hover:bg-superficie-2")}>

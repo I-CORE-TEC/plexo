@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { jsPDF } from "jspdf";
+import { elegirOpcion } from "./helpers/combobox";
 
 const datos = JSON.parse(readFileSync(process.env.SALUD_PRESCRIPCIONES_MANIFEST, "utf8"));
 if (datos.escenario !== "prescripciones-autorizacion-v1" ||
@@ -28,7 +29,7 @@ async function formulario(page, escenario) {
   await ingresar(page, escenario, "institucion");
   await page.goto(`/casos/${escenario.caso}#cobertura-caso`);
   await page.getByRole("button", { name: "Solicitar autorización", exact: true }).click();
-  await page.getByRole("combobox", { name: "Prestación a autorizar", exact: true }).selectOption(String(escenario.prestacion));
+  await elegirOpcion(page.getByRole("combobox", { name: "Prestación a autorizar", exact: true }), String(escenario.prestacion));
   await page.getByLabel("Justificación para el financiador", { exact: true }).fill("Solicitud completamente ficticia");
 }
 
@@ -133,7 +134,7 @@ for (const [indice, decision, estado, viewport, conObservacion] of [
       if (conObservacion) {
         expect(creada.plazo_respuesta).toBeTruthy();
         await evaluador.getByRole("button", { name: "Resolver solicitud", exact: true }).click();
-        await evaluador.getByRole("combobox", { name: "Decisión", exact: true }).selectOption("observar");
+        await elegirOpcion(evaluador.getByRole("combobox", { name: "Decisión", exact: true }), "observar");
         await evaluador.getByLabel("Motivo de la decisión", { exact: true }).fill("Aclarar referencia administrativa ficticia");
         const observacion = evaluador.waitForResponse((r) => r.url().includes(`/${creada.id}/resolver/`) && r.request().method() === "POST");
         await evaluador.getByRole("button", { name: "Registrar decisión", exact: true }).click();
@@ -162,7 +163,7 @@ for (const [indice, decision, estado, viewport, conObservacion] of [
       await evaluador.keyboard.press("Enter");
       expect(readFileSync(await (await descarga).path())).toEqual(PDF);
       await evaluador.getByRole("button", { name: "Resolver solicitud", exact: true }).click();
-      await evaluador.getByRole("combobox", { name: "Decisión", exact: true }).selectOption(decision);
+      await elegirOpcion(evaluador.getByRole("combobox", { name: "Decisión", exact: true }), decision);
       await evaluador.getByLabel("Motivo de la decisión", { exact: true }).fill("Referencia administrativa de evaluación ficticia");
       if (decision === "aprobar") {
         const hoy = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" });

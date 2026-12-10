@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { entrar } from "./apoyo";
+import { elegirOpcion, opcionesDe } from "./helpers/combobox";
 
 /**
  * Diseñador de flujos: operación del lienzo.
@@ -412,11 +413,11 @@ test.describe("Diseñador de flujos", () => {
      * un 409 que el editor mostraba como «revisá tu conexión».
      */
     const versiones = page.getByLabel("Versión del flujo");
-    const opciones = await versiones.locator("option").allTextContents();
+    const opciones = (await opcionesDe(versiones)).map((o) => o.label);
     test.skip(opciones.length < 2, "el flujo no tiene una versión publicada aparte del borrador");
 
     // Las versiones se listan de mayor a menor: la última opción es la v1.
-    await versiones.selectOption({ label: opciones[opciones.length - 1] });
+    await elegirOpcion(versiones, { label: opciones[opciones.length - 1] });
     await expect(page.getByText(/Esta versión está .* y no se edita/)).toBeVisible();
 
     await expect(page.getByTitle("Agregar nodo «Formulario»")).toBeDisabled();
@@ -528,32 +529,32 @@ test.describe("Prioridad del caso desde un formulario", () => {
     const formulario = page.getByLabel("Formulario del paso");
     // El catálogo llega por red: sin esperarlo, el desplegable todavía tiene
     // sólo el «— Elegir —» y el test se saltea sin haber probado nada.
-    await expect.poll(() => formulario.locator("option").count()).toBeGreaterThan(1);
-    const opciones = await formulario.locator("option").allTextContents();
+    await expect.poll(async () => (await opcionesDe(formulario)).length).toBeGreaterThan(1);
+    const opciones = (await opcionesDe(formulario)).map((o) => o.label);
     const triage = opciones.find((t) => /triage/i.test(t));
     test.skip(!triage, "la institución de la demo no tiene un formulario de triage");
 
-    await formulario.selectOption({ label: triage });
+    await elegirOpcion(formulario, { label: triage });
 
     const campo = page.getByLabel("Este campo define la prioridad del caso");
     await expect(campo).toBeVisible();
-    const campos = await campo.locator("option").allTextContents();
+    const campos = (await opcionesDe(campo)).map((o) => o.label);
     const nivel = campos.find((t) => /nivel/i.test(t));
     test.skip(!nivel, "el formulario de triage no tiene un campo de selección única");
 
-    await campo.selectOption({ label: nivel });
+    await elegirOpcion(campo, { label: nivel });
 
     // Una fila valor→prioridad por cada opción del campo.
     const rojo = page.getByLabel(/Prioridad para «Rojo/);
     await expect(rojo).toBeVisible();
-    await rojo.selectOption("urgente");
-    await expect(rojo).toHaveValue("urgente");
+    await elegirOpcion(rojo, "urgente");
+    await expect(rojo).toHaveAttribute("data-value", "urgente");
 
     // Se recarga y se vuelve a abrir el nodo: lo elegido tiene que haber
     // quedado guardado en el servidor, no sólo en la pantalla.
     await page.reload();
     await page.locator("[data-nodo]").last().dblclick();
-    await expect(page.getByLabel(/Prioridad para «Rojo/)).toHaveValue("urgente");
+    await expect(page.getByLabel(/Prioridad para «Rojo/)).toHaveAttribute("data-value", "urgente");
   });
 });
 
@@ -587,32 +588,32 @@ test.describe("Nodo de integración", () => {
   test("se puede elegir el modo padrón FHIR", async ({ page }) => {
     const modo = page.getByLabel("Tipo de servicio");
     await expect(modo).toBeVisible();
-    await modo.selectOption("fhir");
+    await elegirOpcion(modo, "fhir");
     await expect(page.getByLabel("Dirección del padrón")).toBeVisible();
   });
 
   test("avisa que la URL es la base y no la de búsqueda", async ({ page }) => {
     // Es el error más común: I-Core Salud le agrega /Patient?identifier=… por su cuenta.
-    await page.getByLabel("Tipo de servicio").selectOption("fhir");
+    await elegirOpcion(page.getByLabel("Tipo de servicio"), "fhir");
     await expect(page.getByText(/sin \/Patient/)).toBeVisible();
   });
 
   test("dice que no pisa datos ya cargados", async ({ page }) => {
-    await page.getByLabel("Tipo de servicio").selectOption("fhir");
+    await elegirOpcion(page.getByLabel("Tipo de servicio"), "fhir");
     await expect(page.getByText(/Nunca pisa un dato ya cargado/)).toBeVisible();
   });
 
   test("en modo padrón esconde lo que no aplica", async ({ page }) => {
     // Una ruta JSON configurada sobre un padrón FHIR no hace nada y hace perder
     // media hora a quien la escribió.
-    await page.getByLabel("Tipo de servicio").selectOption("fhir");
+    await elegirOpcion(page.getByLabel("Tipo de servicio"), "fhir");
     await expect(page.getByLabel("Guardar la respuesta en")).toHaveCount(0);
     await expect(page.getByLabel("Método")).toHaveCount(0);
   });
 
   test("volver al modo genérico devuelve sus campos", async ({ page }) => {
-    await page.getByLabel("Tipo de servicio").selectOption("fhir");
-    await page.getByLabel("Tipo de servicio").selectOption("generico");
+    await elegirOpcion(page.getByLabel("Tipo de servicio"), "fhir");
+    await elegirOpcion(page.getByLabel("Tipo de servicio"), "generico");
     await expect(page.getByLabel("Método")).toBeVisible();
     await expect(page.getByLabel("Sistema del documento")).toHaveCount(0);
   });

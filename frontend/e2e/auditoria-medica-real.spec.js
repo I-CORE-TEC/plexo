@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { elegirOpcion } from "./helpers/combobox";
 
 const datos = JSON.parse(readFileSync(process.env.SALUD_AUDITORIA_MANIFEST, "utf8"));
 if (datos.escenario !== "auditoria-medica-v1" ||
@@ -41,7 +42,7 @@ for (const [nombre, viewport] of [["escritorio", { width: 1365, height: 900 }], 
     const email = `designacion-${nombre === "móvil" ? "movil" : "desktop"}-${Date.now()}@example.invalid`;
     await modal.getByLabel("Correo electrónico", { exact: true }).fill(email);
     await modal.getByLabel("Nombre y apellido", { exact: true }).fill("Designación ficticia");
-    await modal.getByRole("combobox", { name: "Rol", exact: true }).selectOption("auditor");
+    await elegirOpcion(modal.getByRole("combobox", { name: "Rol", exact: true }), "auditor");
     const creado = await guardar(page);
     expect(creado.body.auditoria_medica).toBe(false);
     expect(creado.resultado.auditoria_medica).toBe(false);
@@ -60,7 +61,7 @@ for (const [nombre, viewport] of [["escritorio", { width: 1365, height: 900 }], 
     await page.reload();
     await fila.getByRole("button", { name: "Cambiar acceso" }).click();
     await expect(control).toBeChecked();
-    await modal.getByRole("combobox", { name: "Rol", exact: true }).selectOption("operador");
+    await elegirOpcion(modal.getByRole("combobox", { name: "Rol", exact: true }), "operador");
     expect((await guardar(page)).resultado.auditoria_medica).toBe(true);
     await fila.getByRole("button", { name: "Cambiar acceso" }).click();
     await control.focus();
@@ -122,7 +123,7 @@ test("capacidad falsa inyectada: omite el campo sensible en alta y edición", as
     if (!editar) {
       await modal.getByLabel("Correo electrónico", { exact: true }).fill(datos.usuarios.auditor);
       await modal.getByLabel("Nombre y apellido", { exact: true }).fill("Persona ficticia");
-      await modal.getByRole("combobox", { name: "Rol", exact: true }).selectOption("auditor");
+      await elegirOpcion(modal.getByRole("combobox", { name: "Rol", exact: true }), "auditor");
     }
     let body;
     await page.route("**/usuarios/", async (route) => {

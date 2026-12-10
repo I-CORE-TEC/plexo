@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { Icon } from "@/components/icons";
+import { Select } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 /**
@@ -69,12 +70,12 @@ export function Buscador({ valor, onChange, placeholder = "Buscar…", className
  */
 export function FiltroSelect({ valor, onChange, opciones, todos = "Todos", etiqueta, className }) {
   return (
-    <select
+    <Select
       value={valor}
       onChange={(e) => onChange(e.target.value)}
       aria-label={etiqueta || todos}
       className={cn(
-        "h-8 rounded-md border border-campo-borde bg-superficie px-2 text-base text-texto-medio outline-none focus:border-accent",
+        "h-8 w-44 bg-superficie px-2 text-base text-texto-medio",
         valor && "border-accent-100 bg-accent-50 text-accent",
         className,
       )}
@@ -83,7 +84,7 @@ export function FiltroSelect({ valor, onChange, opciones, todos = "Todos", etiqu
       {opciones.map((o) => (
         <option key={o.value} value={o.value}>{o.label}</option>
       ))}
-    </select>
+    </Select>
   );
 }
 

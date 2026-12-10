@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { elegirOpcion } from "./helpers/combobox";
 
 if (!process.env.SALUD_IMPORTACION_MANIFEST) throw new Error("Falta manifiesto ficticio del entorno PostgreSQL aislado.");
 const datos = JSON.parse(readFileSync(process.env.SALUD_IMPORTACION_MANIFEST, "utf8"));
@@ -26,7 +27,7 @@ async function acceso(page) {
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto(`/financiadores/padron?financiador=${datos.organizacion}`);
   await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
-  await page.getByLabel("Formato del archivo", { exact: true }).selectOption("ostel");
+  await elegirOpcion(page.getByLabel("Formato del archivo", { exact: true }), "ostel");
   await page.getByRole("checkbox", { name: "Habilitar cobertura", exact: true }).uncheck();
 }
 

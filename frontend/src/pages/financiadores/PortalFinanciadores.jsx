@@ -91,7 +91,7 @@ export default function PortalFinanciadores() {
     rol: ROLES[organizacion?.rol] || "Sin organización asignada",
     titulo: actual?.label || "Financiadores",
     items,
-    selector: lista.length > 0 && <div className="rounded-md border border-borde bg-superficie-2 px-2.5 py-2 text-xs"><label className="sr-only" htmlFor="selector-financiador">Financiador</label><select id="selector-financiador" className="w-full bg-transparent font-semibold text-texto outline-none" value={organizacion?.id || ""} onChange={(e) => setParametros({ financiador: e.target.value })}>{!organizacion && <option value="" disabled>Seleccioná un financiador</option>}{lista.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><p className="mt-1 text-texto-suave">Financiador · {({ obra_social: "Obra social", mutual: "Mutual", otro: "Organización" })[organizacion?.tipo] || "Organización"}</p></div>,
+    selector: lista.length > 0 && <div className="rounded-md border border-borde bg-superficie-2 px-2.5 py-2 text-xs"><label className="sr-only" htmlFor="selector-financiador">Financiador</label><Select id="selector-financiador" size="sm" className="font-semibold" value={organizacion?.id || ""} onChange={(e) => setParametros({ financiador: e.target.value })}>{!organizacion && <option value="" disabled>Seleccioná un financiador</option>}{lista.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</Select><p className="mt-1 text-texto-suave">Financiador · {({ obra_social: "Obra social", mutual: "Mutual", otro: "Organización" })[organizacion?.tipo] || "Organización"}</p></div>,
     volver: institucion ? { to: "/inicio", label: "Volver al hospital" } : null,
   }}>{cuerpo}</Shell>;
 }

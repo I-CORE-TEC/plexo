@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { entrar, esperarPantalla, sinDesborde } from "./apoyo";
+import { elegirOpcion } from "./helpers/combobox";
 
 /**
  * Tablero de camas.
@@ -31,7 +32,7 @@ test.describe("Internación", () => {
     await abrir(page);
     await expect(cabecera(page).getByText("ocupación · todo el hospital")).toBeVisible();
 
-    await page.getByLabel("Sector").selectOption({ label: "UTI" });
+    await elegirOpcion(page.getByLabel("Sector"), { label: "UTI" });
     await expect(cabecera(page).getByText("ocupación · UTI")).toBeVisible();
 
     // Y el número tiene que ser el mismo que muestra la tarjeta de ese sector:

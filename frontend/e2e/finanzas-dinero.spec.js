@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion } from "./helpers/combobox";
 test.beforeEach(async ({ page }) => { page.on("pageerror", (error) => console.error("Error de página:", error.message)); });
 
 const inst = { id: 2, nombre: "Hospital Escuela" };
@@ -159,8 +160,8 @@ for (const efecto of ["mantener", "reducir", "reduccion_existente"]) {
     await page.getByRole("button", { name: "Registrar devolución", exact: true }).click();
     await page.getByLabel("Importe en ARS", { exact: true }).fill("10.00");
     await page.getByLabel("Motivo", { exact: true }).fill("Devolución acordada");
-    await page.getByLabel("Qué pasa con la cuenta").selectOption(efecto);
-    if (efecto === "reduccion_existente") await page.getByLabel("Reducción ya registrada").selectOption("91");
+    await elegirOpcion(page.getByLabel("Qué pasa con la cuenta"), efecto);
+    if (efecto === "reduccion_existente") await elegirOpcion(page.getByLabel("Reducción ya registrada"), "91");
     await expect(page.getByRole("button", { name: "Confirmar devolución", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Ver resultado antes de confirmar" }).click();
     await expect(page.getByRole("region", { name: "Resultado de la devolución" })).toBeVisible();
@@ -265,8 +266,8 @@ test("política explicita cobro sin tomar costo ni asumir responsable", async ({
   await page.goto("/finanzas?mes=2026-09");
   await page.getByRole("button", { name: "Configurar cobros por atención", exact: true }).click();
   await page.getByRole("button", { name: "Configurar una atención", exact: true }).click();
-  await page.getByRole("combobox", { name: "Atención", exact: true }).selectOption("44");
-  await page.getByLabel("¿Esta atención se cobra?").selectOption("si");
+  await elegirOpcion(page.getByRole("combobox", { name: "Atención", exact: true }), "44");
+  await elegirOpcion(page.getByLabel("¿Esta atención se cobra?"), "si");
   await page.getByRole("button", { name: "Guardar política", exact: true }).click();
   await expect.poll(() => escrituras.length).toBe(1);
   expect(escrituras[0].body).toMatchObject({ prestacion: 44, cobrar: true, importe: null, contraparte_nombre: "" });
@@ -395,8 +396,8 @@ for (const puedeAprobar of [true, false]) {
     const { escrituras } = await escenario(page, { permisos: ["ver_gastos", "registrar_gastos", "corregir_gastos", ...(puedeAprobar ? ["aprobar_gastos"] : [])] });
     await page.goto("/finanzas?tab=gastos&mes=2026-09");
     await page.getByRole("button", { name: "Registrar gasto", exact: true }).click();
-    await page.getByRole("combobox", { name: "Área del gasto", exact: true }).selectOption("3");
-    await page.getByRole("combobox", { name: /^Concepto/ }).selectOption("1");
+    await elegirOpcion(page.getByRole("combobox", { name: "Área del gasto", exact: true }), "3");
+    await elegirOpcion(page.getByRole("combobox", { name: /^Concepto/ }), "1");
     await page.getByLabel("Importe en ARS").fill("25.00");
     const checkbox = page.getByRole("checkbox", { name: "Aprobado", exact: true });
     if (puedeAprobar) { await expect(checkbox).toBeChecked(); await checkbox.uncheck(); }

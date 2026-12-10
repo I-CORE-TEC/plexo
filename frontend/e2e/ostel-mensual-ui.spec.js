@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion } from "./helpers/combobox";
 
 // Padrón OSTEL del mes (#219): cinco grupos, un motivo por lote, bajas con
 // confirmación explícita y conflictos corregidos con subsanar-ostel. API interceptada.
@@ -74,7 +75,7 @@ async function escenario(page, { lote = loteMensual(), historial = [], sinProgre
 async function abrirOstel(page) {
   await page.goto("/financiadores/padron?financiador=21");
   await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
-  await page.getByLabel("Formato del archivo", { exact: true }).selectOption("ostel");
+  await elegirOpcion(page.getByLabel("Formato del archivo", { exact: true }), "ostel");
 }
 
 async function revisar(page) {

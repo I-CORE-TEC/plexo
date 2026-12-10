@@ -5,6 +5,7 @@ import { api, mensajeError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { useInstitucion } from "../auth/InstitutionContext";
 import { Icon } from "./icons";
+import { Select } from "@/components/ui";
 
 /*
  * «Ver como»: el superusuario opera con una cuenta de referencia del perfil.
@@ -99,16 +100,16 @@ export function SelectorSimulacion({ ambito }) {
     <div className="mx-3 mt-2 rounded-md border border-borde bg-superficie-2 px-2 py-2 text-xs">
       <label htmlFor="selector-simulacion" className="block font-semibold text-texto">Ver como</label>
       <div className="mt-1 flex items-center gap-1">
-        <select
+        <Select
           id="selector-simulacion"
           value={simulacion?.rol || "sistema"}
           disabled={cambiando || catalogo.isLoading}
           onChange={(e) => elegir(e.target.value)}
-          className="h-8 min-w-0 flex-1 rounded-md border border-campo-borde bg-superficie px-2 text-xs text-texto disabled:opacity-60"
+          className="h-8 min-w-0 flex-1 bg-superficie px-2 text-xs text-texto disabled:opacity-60"
         >
           <option value="sistema">Sistema · acceso completo</option>
           {perfiles.map((p) => <option key={p.rol} value={p.rol}>{p.etiqueta}</option>)}
-        </select>
+        </Select>
         <details className="group relative shrink-0">
           <summary aria-label="Ayuda sobre Ver como" className="flex size-8 cursor-pointer list-none items-center justify-center rounded-md border border-campo-borde bg-superficie font-semibold text-texto [&::-webkit-details-marker]:hidden">?</summary>
           <div className="absolute right-0 z-50 mt-1 w-56 rounded-md border border-borde bg-superficie p-3 text-xs leading-relaxed text-texto shadow-float">
