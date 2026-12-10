@@ -12,7 +12,7 @@ export const FORMATOS_IMPORTACION = Object.freeze([
   Object.freeze({
     id: "ostel", nombre: "OSTEL",
     tipos: ["padron"], modo: "administrativa",
-    descripcion: "Hojas Hoja1 y afimotook, con las 40 columnas OSTEL: CUILTIT (columna 40) es obligatorio. CUIL y NUMERO identifican individualmente; NROAFI puede compartirse. TIPO distingue activo/pasivo, no vigencia de cobertura. CUILTIT se conserva como evidencia. La vista previa agrupa el padrón del mes en altas, modificaciones, bajas, reingresos y conflictos. FECBAJ o ESTADO=B generan una baja con FECBAJ como fecha de corte; FECVTO nunca es baja.",
+    descripcion: "Hojas Hoja1 y afimotook, con las 39 columnas OSTEL (hasta ESTADO); CUILTIT y MOROSO son opcionales a continuación. CUIL y NUMERO identifican individualmente; NROAFI puede compartirse. TIPO distingue activo/pasivo, no vigencia de cobertura. CUILTIT y MOROSO (dato informado, no deuda calculada) se conservan como evidencia. La vista previa agrupa el padrón del mes en altas, modificaciones, bajas, reingresos y conflictos. La baja sale sólo de FECBAJ o del archivo de bajas; ESTADO=B es una eliminación lógica de ERIC y sin FECBAJ queda en conflictos. FECVTO nunca es baja.",
     aviso: "La habilitación para personas nuevas se elige al cargar. En personas existentes se conserva la habilitación actual y las diferencias requieren revisión. Las reglas de prestaciones siguen pendientes de OSTEL.",
     recursoRevision: "previsualizar-ostel",
     parametrosPlantilla: (tipo) => ({ tipo, formato: "ostel" }),
@@ -55,7 +55,7 @@ export const COLUMNAS_OSTEL = Object.freeze([
   ["FACTURA"], ["TABVAL"], ["NUMERO", "Número interno"], ["NROREF"], ["A_CALLE", "Calle"],
   ["A_NRO", "Altura"], ["A_PISO", "Piso"], ["A_DPTO", "Departamento"], ["A_TEL1", "Teléfono"], ["CELU1", "Celular"],
   ["EMAIL1", "Email"], ["CODPOS", "Código postal"], ["DESLOCA", "Localidad"], ["CODPROV", "Provincia"], ["CODZON"],
-  ["CODLOCA"], ["CODEST"], ["CODNAC"], ["ESTADO", "Baja si es «B» (requiere FECBAJ)"], ["CUILTIT"],
+  ["CODLOCA"], ["CODEST"], ["CODNAC"], ["ESTADO", "«B» es eliminación lógica, no baja"], ["CUILTIT", "Opcional"], ["MOROSO", "Opcional; dato informado"],
 ]);
 
 // Mismos nombres que ostel_importacion.PROVINCIAS (Georef); el backend los valida.

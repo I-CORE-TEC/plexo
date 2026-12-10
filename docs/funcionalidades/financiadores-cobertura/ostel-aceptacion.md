@@ -2468,6 +2468,55 @@ empleador ausentes del archivo, claves PROVIN/LOCALIDA no recibidas, y planes
 con igual CC e importe (se conserva el COD_PLAN original). Ninguno se completa
 por inferencia: quedan pendientes de la fuente o de carga manual.
 
+## Primer archivo real de OSTEL: 39 columnas, MOROSO y ESTADO = B (#319)
+
+### Qué cambió
+
+- **CUILTIT es opcional.** La prevalidación acepta el archivo de 39 columnas
+  (TIPO hasta ESTADO) y el de 40. Después de la columna 39 sólo se admiten
+  `CUILTIT` y `MOROSO`, en cualquier orden, sin repetirse y sin huecos. Un
+  encabezado distinto, repetido o tras un hueco es `encabezado_incorrecto` en
+  esa columna; un dato bajo una columna sin encabezado es `columna_adicional`.
+- **MOROSO** se conserva en `original` de cada fila tal como vino. Es el dato
+  informado por OSTEL, no una deuda calculada aquí. Se ve, junto con ESTADO,
+  en las columnas del archivo al revisar la fila (`COLUMNAS_OSTEL`). Una
+  columna opcional ausente queda en `None`.
+- **ESTADO = B no es baja.** Según OSTEL, en ERIC «B» es una eliminación
+  lógica. Una fila con ESTADO = B (sin distinguir mayúsculas ni espacios) y sin
+  FECBAJ queda como **conflicto** a revisar, exista o no la persona: nunca se
+  agrupa como alta, modificación, reingreso ni baja. Con FECBAJ sigue el camino
+  normal de baja. La baja sale sólo de FECBAJ o de la fuente de bajas.
+
+### Cómo funciona
+
+`prevalidar_ostel` devuelve además `Resultado.columnas` (hoja a encabezados
+reconocidos, sólo nombres del formato). `previsualizar` lee tantas columnas
+como declara esa hoja. La respuesta de `prevalidar-ostel` agrega
+`columnas_opcionales` y mantiene `columnas` sin cambios. El archivo anotado
+indica «CUILTIT o MOROSO» como encabezado esperado de la columna 40 en adelante.
+
+### Verificación
+
+Pruebas en `test_ostel_prevalidacion.py` (39, 40, MOROSO, ambos órdenes,
+repetido, hueco, columna adicional), `test_ostel_importacion.py` (vista previa
+de 39 columnas, MOROSO en `original`, ESTADO = B con y sin FECBAJ para una
+persona existente y una nueva, sin finalizar al afiliado) y `test_anotaciones.py`.
+
+### Límites
+
+- Sin CUILTIT la familia sigue yendo a revisión humana hasta #320 (agrupación
+  por NROAFI + CODEMP); acá no se modificó `familia_ostel.py`.
+- MOROSO no se copia a la ficha del afiliado ni se usa para calcular deuda:
+  sólo es evidencia del lote.
+
+### Capturas (#319)
+
+Datos ficticios, archivo de 39 columnas sin CUILTIT y con MOROSO:
+
+- [Formato OSTEL (escritorio)](capturas-319/01-formato-ostel-desktop.png) y [móvil](capturas-319/01-formato-ostel-mobile.png).
+- [Vista previa: conflicto por ESTADO = B sin FECBAJ](capturas-319/02-vista-previa-conflicto-estado-b-desktop.png).
+- [Revisión de fila con ESTADO y MOROSO (escritorio)](capturas-319/03-revision-fila-estado-moroso-desktop.png) y [móvil](capturas-319/03-revision-fila-estado-moroso-mobile.png).
+
 ## Identidad, familia y precedencia según OSTEL (#320) — 09/12/2026
 
 ### Qué cambió
@@ -2482,7 +2531,7 @@ OSTEL respondió el 04/12/2026 y su definición **reemplaza la decisión interna
 
 ### Cómo funciona
 
-`Afiliado` guarda `codemp`, `carnet` y `niv` (migración 0023, sin restricción de unicidad: se conserva el historial) y `vence_cambio_titular`. Al aplicar altas, modificaciones y reingresos se guardan CODEMP, CARNET y NIV de la fila (un valor vacío no borra) con su entrada en el historial. `ostel_importacion._repetidos` indexa las filas por documento y las personas por CARNET + NIV; `_par_baja` detecta el par baja + fila de padrón y `_clasificar` aplica la precedencia. `padron.editar_ficha` abre el vencimiento del cambio de titular.
+`Afiliado` guarda `codemp`, `carnet` y `niv` (migración 0024, sin restricción de unicidad: se conserva el historial) y `vence_cambio_titular`. Al aplicar altas, modificaciones y reingresos se guardan CODEMP, CARNET y NIV de la fila (un valor vacío no borra) con su entrada en el historial. `ostel_importacion._repetidos` indexa las filas por documento y las personas por CARNET + NIV; `_par_baja` detecta el par baja + fila de padrón y `_clasificar` aplica la precedencia. `padron.editar_ficha` abre el vencimiento del cambio de titular.
 
 ### Cómo se verificó
 

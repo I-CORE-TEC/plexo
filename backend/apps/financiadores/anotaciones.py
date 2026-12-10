@@ -24,7 +24,7 @@ AVISO = PatternFill("solid", fgColor="FEF3C7")
 ANOMALIAS = {
     "encabezado_incorrecto": "Encabezado ausente, cambiado o fuera de orden. Se esperaba «{esperado}».",
     "encabezado_ausente": "Falta la fila de encabezados.",
-    "columna_adicional": "Columna adicional con contenido: el formato tiene 40 columnas.",
+    "columna_adicional": "Columna adicional con contenido: el formato tiene 39 columnas más CUILTIT y MOROSO opcionales.",
     "formula": "Fórmula detectada; no se ejecutó. Reemplazala por su valor.",
     "error_excel": "La celda contiene un error de Excel.",
     "tipo_no_admitido": "Tipo de celda no admitido.",
@@ -79,7 +79,7 @@ def _escribir(contenido, marcas):
 def anotar_ostel(*, financiador, usuario, contenido, lote=None):
     """Sin lote, marca las anomalías técnicas que rechazaron el archivo; con
     lote, los errores de las filas a revisar y las advertencias de ficha."""
-    from .ostel_prevalidacion import COLUMNAS, ArchivoOstelInvalido, HOJAS, prevalidar_ostel
+    from .ostel_prevalidacion import BASE, COLUMNAS, ArchivoOstelInvalido, HOJAS, prevalidar_ostel
 
     requerir_financiador(usuario, financiador.pk, escritura=True)
     try:
@@ -93,10 +93,10 @@ def anotar_ostel(*, financiador, usuario, contenido, lote=None):
             if a.codigo in NO_BLOQUEANTES:
                 continue
             texto = ANOMALIAS.get(a.codigo, "Anomalía técnica.")
-            if a.codigo == "encabezado_incorrecto" and a.columna <= len(COLUMNAS):
-                texto = texto.format(esperado=COLUMNAS[a.columna - 1])
+            if a.codigo == "encabezado_incorrecto" and a.columna <= len(BASE):
+                texto = texto.format(esperado=BASE[a.columna - 1])
             elif a.codigo == "encabezado_incorrecto":
-                texto = "Encabezado fuera de las 40 columnas del formato."
+                texto = texto.format(esperado="CUILTIT o MOROSO")
             if a.codigo == "hoja_no_reconocida":
                 # El lector no conserva nombres arbitrarios; acá se marca cada
                 # hoja ajena del propio archivo de quien lo subió.
