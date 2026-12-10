@@ -242,6 +242,13 @@ class Afiliado(models.Model):
     causa_baja = models.CharField(max_length=16, blank=True, choices=[(x, x) for x in ("cese_laboral", "traspaso", "fallecimiento", "edad", "renuncia", "mora", "judicial", "otra")], default='', db_default='')
     titular = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="familiares")
     parentesco = models.CharField(max_length=12, blank=True, choices=[(x, x) for x in ("conyuge", "hijo", "hija", "conviviente", "otro")], default='', db_default='')
+    # Identidad OSTEL (#320): sin restricción de unicidad a propósito; ninguna
+    # combinación asegura unicidad histórica, así que se conserva el historial.
+    codemp = models.CharField(max_length=40, blank=True, default='', db_default='')
+    carnet = models.CharField(max_length=40, blank=True, default='', db_default='')
+    niv = models.CharField(max_length=10, blank=True, default='', db_default='')
+    # Cambio de titular (#320): vencimiento puntual de 3 meses; no termina la afiliación.
+    vence_cambio_titular = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ["nombre", "id"]

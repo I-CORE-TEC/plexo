@@ -2287,7 +2287,7 @@ original de cada fila sigue guardado en el lote).
 | DI-1 | El número visible es NROAFI, guardado en `Afiliado.numero` y compartido por el grupo familiar. El identificador individual estable es NUMERO, en `Afiliado.numero_interno`. Sin sufijos sintéticos y sin renumerar afiliados existentes. | Es lo que el importador ya guarda y la búsqueda ya cubre ambos. | Cambiar el mapeo en `ostel_importacion.py`; requiere migración de datos, por eso hoy no se hace. |
 | DI-2 | TIPODOC (#318, 09/12/2026): ya no es una decisión interna. La equivalencia sale del catálogo de OSTEL cargado como datos del financiador (tabla `tipos_documento`): el modelo recibe el CODSSS de la fila (`ET`, `CI`, `LE`, `LC`, `DU`, `CM`; `PA` pasa a `PAS`). Los valores literales del modelo siguen aceptándose. Sin equivalencia: conserva el dato anterior y avisa. Si el financiador no tiene el diccionario cargado, los códigos numéricos avisan que falta el diccionario (no hay respaldo silencioso). | Es el catálogo oficial de OSTEL; reemplaza el supuesto de #142 que cruzaba el 1 y el 4. | Recargar el diccionario con `cargar_diccionario_ostel`; no hace falta tocar código. |
 | DI-3 | CODPAR (#318): ya no es una decisión interna. Se traduce a la clase genérica `parentesco` con las claves oficiales de la fila de la tabla `parentescos` del diccionario de OSTEL, nunca por el prefijo del código. Hijo/hija sólo se resuelve con SEXO. Código fuera del catálogo o sexo desconocido: queda sin clasificar. | La clase genérica no revela discapacidad; CODPAR sigue sólo en el bloque protegido de salud. | Recargar el diccionario con `cargar_diccionario_ostel`; sólo cambia el código si OSTEL cambia el significado de CODSSS o CODAFIP. |
-| DI-4 | CUILTIT identifica al titular y NROREF lo corrobora. Si discrepan o NROREF es ambiguo, revisión humana. NROREF vacío o ausente del lote: gobierna CUILTIT con una nota visible. | Es la regla más conservadora: no elige, corrige ni fusiona nada sin evidencia. | `familia_ostel._resolver`; las pruebas de `test_familia_ostel.py` fijan cada caso. |
+| DI-4 | **Reemplazada por la definición de OSTEL del 04/12/2026 (#320).** Titular = NROAFI + CODEMP + CODPAR «AAA»; el grupo se arma por NROAFI + CODEMP; CUILTIT y NROREF corroboran sólo cuando vienen y, si señalan a otra persona, revisión humana. Antes: CUILTIT identificaba y NROREF corroboraba. | Es definición del cliente, ya no decisión interna. Sigue sin elegir, corregir ni fusionar nada sin evidencia. | `familia_ostel._resolver`; las pruebas de `test_familia_ostel.py` fijan cada caso. |
 | DI-5 | Un legajo está completo cuando una persona del financiador marca `estado_tramite=completo` tras verificar los documentos como referencias. El padrón no guarda archivos binarios. La credencial es un registro externo (tipo y fecha); no se emite una propia en esta fase. | Mantiene el padrón administrativo y evita almacenar documentos sensibles. | Si OSTEL exige emisión propia o binarios, se abre una brecha separada con formato, canal y validación. |
 | DI-6 | Geografía (#318, 09/12/2026): ya no es un supuesto. Provincia y localidad salen de los catálogos PROVIN y LOCALIDA de OSTEL, cargados como datos del financiador (tablas `provincias` y `localidades`); el nombre de la provincia sigue siendo el oficial de Georef. Planes: se conserva el COD_PLAN original en la evidencia de la fila, sin recodificar. | Es el catálogo oficial de OSTEL; confirma que CODPROV es la letra de ISO 3166-2:AR. La localidad es CODPROV + CODLOCA (o CODPROV + CODPOS), nunca el código postal solo. | Recargar el zip ERIC con `cargar_diccionario_ostel`; no hace falta tocar código. |
 
@@ -2516,3 +2516,29 @@ Datos ficticios, archivo de 39 columnas sin CUILTIT y con MOROSO:
 - [Formato OSTEL (escritorio)](capturas-319/01-formato-ostel-desktop.png) y [móvil](capturas-319/01-formato-ostel-mobile.png).
 - [Vista previa: conflicto por ESTADO = B sin FECBAJ](capturas-319/02-vista-previa-conflicto-estado-b-desktop.png).
 - [Revisión de fila con ESTADO y MOROSO (escritorio)](capturas-319/03-revision-fila-estado-moroso-desktop.png) y [móvil](capturas-319/03-revision-fila-estado-moroso-mobile.png).
+
+## Identidad, familia y precedencia según OSTEL (#320) — 09/12/2026
+
+### Qué cambió
+
+OSTEL respondió el 04/12/2026 y su definición **reemplaza la decisión interna DI-4**:
+
+- **Titular** = NROAFI + CODEMP + CODPAR «AAA». **Integrante** = NROAFI + CODEMP + CODPAR, o CARNET + NIV.
+- **Grupo familiar** (`familia_ostel`): se arma por NROAFI + CODEMP. Un CUILTIT vacío ya no impide armarlo. CUILTIT y NROREF corroboran sólo cuando vienen; no son intercambiables y ninguno se usa en lugar del otro. Si alguno señala a otra persona, o el grupo tiene cero o varios titulares «AAA», va a revisión humana y no se modifica nada. NIV (titular = 00) no define parentesco: sólo se rechaza una contradicción (AAA con NIV distinto de 00, o NIV 00 sin AAA).
+- **Duplicados**: CARNET + NIV repetido en el lote (entre personas distintas) o ya presente en otra persona del padrón es **conflicto** en todas las filas involucradas. Nunca se fusionan personas.
+- **Precedencia**: una baja con FECBAJ manda sobre la fila de padrón de la misma persona en el mismo lote (ambas quedan en el grupo baja y no se aplica la ficha de la otra), salvo que se contradigan (FECING posterior a FECBAJ): entonces ambas filas van a conflicto. Un reingreso exige FECING estrictamente posterior a la última baja. No hay corrección automática.
+- **Cambio de titular**: al cambiar el titular de un afiliado que ya tenía otro, todo el grupo nuevo recibe `vence_cambio_titular` = fecha del cambio + 3 meses (se ajusta al fin de mes), registrado en el historial. No finaliza la afiliación y no rige para otras ediciones.
+
+### Cómo funciona
+
+`Afiliado` guarda `codemp`, `carnet` y `niv` (migración 0025, sin restricción de unicidad: se conserva el historial) y `vence_cambio_titular`. Al aplicar altas, modificaciones y reingresos se guardan CODEMP, CARNET y NIV de la fila (un valor vacío no borra) con su entrada en el historial. `ostel_importacion._repetidos` indexa las filas por documento y las personas por CARNET + NIV; `_par_baja` detecta el par baja + fila de padrón y `_clasificar` aplica la precedencia. `padron.editar_ficha` abre el vencimiento del cambio de titular.
+
+### Cómo se verificó
+
+`test_familia_ostel.py` (grupo sin CUILTIT, otro CODEMP, cero o dos AAA, NIV, contradicciones), `test_identidad_ostel.py` (CARNET + NIV, persistencia, precedencia y reingreso) y `test_cambio_titular.py`. Las pruebas de `test_familia_ostel.py` cuya expectativa era «Falta CUILTIT» se actualizaron a la regla nueva.
+
+### Límites
+
+- La «auditoría» que menciona OSTEL no tiene fuente de importación hoy: la precedencia se resuelve entre filas de padrón y de bajas del mismo lote y el padrón guardado.
+- Una modificación que sólo cambia CODEMP, CARNET o NIV no los muestra en «antes y después» (sí queda en el historial al aplicar).
+- Sin CARNET + NIV en el archivo no hay control de duplicados por ese par; los de documento, CUIL y NUMERO siguen vigentes.

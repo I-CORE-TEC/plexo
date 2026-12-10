@@ -2,11 +2,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Icon } from "@/components/icons";
-import { Button, Select } from "@/components/ui";
+import { Badge, Button, Select } from "@/components/ui";
 import { FiltroSelect } from "@/components/ui/filtros";
 import { DataTable } from "@/components/ui/tabla";
 import { cn } from "@/lib/cn";
 import ColumnasPadron from "./ColumnasPadron";
+import { avisoCambioTitular, avisoVencimientoEdad } from "./vencimientoEdad";
 import { BuscadorPadron, ChipsFiltrosPadron, PanelFiltrosPadron, useBorradoresPadron } from "./FiltrosPadron";
 import "./PadronTabla.css";
 import { COLUMNAS_PADRON, cambiarConsultaPadron, cambiarEstadoPadron, estadoDerechoPadron, filtrosActivosPadron, obtenerColumnasPadron, ordenarPadron, tamanoPadron, valorColumnaPadron } from "./padronTablaEstado";
@@ -54,7 +55,9 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
       const titular = col.key === "titular_nombre" && fila.titular && fila.titular_nombre;
       const destino = fichaHref && (col.key === "nombre" ? fichaHref(fila) : titular ? fichaHref({ ...fila, id: fila.titular }) : null);
       const texto = valorColumnaPadron(fila, col, planes);
-      return destino ? <Link className="font-medium text-accent hover:underline" to={destino}>{texto}</Link> : texto;
+      const contenido = destino ? <Link className="font-medium text-accent hover:underline" to={destino}>{texto}</Link> : texto;
+      const avisos = col.key === "nombre" ? [avisoVencimientoEdad(fila.vencimiento_edad), avisoCambioTitular(fila.vence_cambio_titular)].filter(Boolean) : [];
+      return avisos.length ? <div className="flex flex-wrap items-center gap-2">{contenido}{avisos.map((aviso) => <Badge key={aviso.titulo} tone={aviso.tono} className="max-sm:h-auto max-sm:whitespace-normal max-sm:py-0.5">{aviso.texto}</Badge>)}</div> : contenido;
     },
   }));
   if (renderAcciones) columnas.push({ key: "acciones", label: "Acciones", fija: true, render: renderAcciones });

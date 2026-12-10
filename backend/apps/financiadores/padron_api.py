@@ -121,7 +121,7 @@ class PadronMixin:
             obj = p.editar_ficha(afiliado=obj, usuario=request.user, entrada=entrada)
         else:
             auditar(request.user, "consultar_ficha_padron", obj.pk, financiador=org)
-        resultado = AfiliadoSerializer(obj).data
+        resultado = AfiliadoSerializer(obj, context={"request": request}).data
         resultado["permisos"] = {f"{bloque}_{accion}": puede_padron_protegido(request.user, org.pk, bloque, accion == "edicion")
                                  for bloque in ("salud", "cobranza") for accion in ("consulta", "edicion")}
         return Response(resultado)

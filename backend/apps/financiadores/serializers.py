@@ -156,6 +156,27 @@ class AfiliadoSerializer(serializers.ModelSerializer):
     derecho = serializers.SerializerMethodField()
     estado_administrativo = serializers.SerializerMethodField()
     plan_tipo = serializers.CharField(source="plan.tipo", read_only=True, default="")
+    vencimiento_edad = serializers.SerializerMethodField()
+
+    def get_vencimiento_edad(self, obj) -> dict:
+        # Sólo lectura: informa el vencimiento, no finaliza nada. Los parentescos
+        # se cargan una vez por financiador y serializador, no por fila.
+        # Sin CODPAR no hay nada que buscar: no se consulta el diccionario.
+        from .vencimiento_edad import _codpar, parentescos_del_financiador, vencimiento_edad
+        cache = self.__dict__.setdefault("_parentescos", {})
+        if _codpar(obj) and obj.financiador_id not in cache:
+            cache[obj.financiador_id] = parentescos_del_financiador(obj.financiador_id)
+        v = vencimiento_edad(obj, parentescos=cache.get(obj.financiador_id, {}))
+        # edad_limite y motivo salen del bloque salud: sin acceso, sólo estado y vence.
+        permisos = self.__dict__.setdefault("_acceso_salud", {})
+        if obj.financiador_id not in permisos:
+            from .permisos import puede_padron_protegido
+            request = self.context.get("request")
+            usuario = getattr(request, "user", None)
+            permisos[obj.financiador_id] = bool(usuario is not None and puede_padron_protegido(usuario, obj.financiador_id, "salud"))
+        if not permisos[obj.financiador_id]:
+            return {"estado": v["estado"], "vence": v["vence"]}
+        return v
 
     def get_titular_nombre(self, obj) -> str | None:
         from .padron_consulta import nombre_titular_padron
@@ -199,10 +220,10 @@ class AfiliadoSerializer(serializers.ModelSerializer):
     class Meta:
         model = models.Afiliado
         from .padron import CAMPOS_GENERALES
-        fields = ["id", "numero", "numero_interno", "titular_nombre", "documento", "nombre", "plan", "desde", "vigente", "derecho", "finalizado_en", "motivo_finalizacion", "revision", "estado_administrativo", "plan_tipo", *CAMPOS_GENERALES, "geografia", "geografia_laboral",
+        fields = ["id", "numero", "numero_interno", "titular_nombre", "documento", "nombre", "plan", "desde", "vigente", "derecho", "finalizado_en", "motivo_finalizacion", "revision", "estado_administrativo", "plan_tipo", "vencimiento_edad", "vence_cambio_titular", *CAMPOS_GENERALES, "geografia", "geografia_laboral",
                   "fin_prestacional", "fin_prestacional_origen", "fin_prestacional_aviso", "fin_prestacional_regla", "motivo_baja_codigo", "motivo_notificado"]
         # Calculados al registrar la baja; la ficha no los edita.
-        read_only_fields = ["numero_interno", "fin_prestacional", "fin_prestacional_origen", "motivo_baja_codigo", "motivo_notificado"]
+        read_only_fields = ["numero_interno", "vence_cambio_titular", "fin_prestacional", "fin_prestacional_origen", "motivo_baja_codigo", "motivo_notificado"]
 
 
 class ReglaFinCoberturaSerializer(serializers.ModelSerializer):

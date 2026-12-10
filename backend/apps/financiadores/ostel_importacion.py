@@ -8,7 +8,7 @@ conservan códigos sin homologar. No se deducen familias.
 CUILTIT y MOROSO son columnas opcionales (#319) y se conservan como evidencia;
 vincular grupos familiares queda para #181 y #320.
 """
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime
 from hashlib import sha256
 from io import BytesIO
@@ -321,6 +321,46 @@ def _fecha(valor, columna):
     raise _conflicto(f"{columna} no es una fecha válida.", columna)
 
 
+def _valor(original, columna):
+    try:
+        return _texto(original.get(columna))
+    except ValidationError:
+        return ""
+
+
+def _norm_niv(niv):
+    return str(int(niv)) if niv.isascii() and niv.isdigit() else niv.upper()
+
+
+def _carnet_niv(fila):
+    """Clave de duplicados (#320): CARNET + NIV, sólo cuando vienen los dos."""
+    carnet, niv = _valor(fila["original"], "CARNET"), _valor(fila["original"], "NIV")
+    return (carnet, _norm_niv(niv)) if carnet and niv else None
+
+
+def _identidad_ostel(fila):
+    """CODEMP, CARNET y NIV de la fila que se guardan en el padrón; vacío no borra."""
+    valores = {k: _valor(fila["original"], c) for k, c in (("codemp", "CODEMP"), ("carnet", "CARNET"), ("niv", "NIV"))}
+    return {k: v for k, v in valores.items() if v}
+
+
+def _es_baja(fila):
+    original = fila["original"]
+    return fila["fuente"] == "bajas" or original.get("FECBAJ") not in (None, "")
+
+
+def _par_baja(fila, repetidos):
+    """Precedencia (#320): la otra fila del mismo documento en el lote cuando una es
+    baja y la otra no. Cualquier otra repetición sigue siendo un error de lote."""
+    d = fila["datos"]
+    otras = [f for f in repetidos["filas"].get(d["documento"], ()) if f is not fila]
+    if len(otras) != 1 or otras[0].get("bloqueo_fuente") or _es_baja(otras[0]) == _es_baja(fila):
+        return None
+    if any(otras[0]["datos"].get(k) != d[k] for k in ("numero_interno", "documento", "cuil")):
+        return None
+    return otras[0]
+
+
 def _diferencias(obj, d, ficha):
     """Antes y después de cada campo que la fila cambiaría; vacío = sin cambios."""
     cambios = [{"campo": k, "anterior": getattr(obj, k), "nuevo": d[k]} for k in CAMPOS if getattr(obj, k) != d[k]]
@@ -337,7 +377,7 @@ def _estado_b(original):
     return isinstance(estado, str) and estado.strip().upper() == "B"
 
 
-def _clasificar(fila, obj, hoy):
+def _clasificar(fila, obj, hoy, par=None):
     """Agrupa una fila cuya identidad ya se validó, o levanta su conflicto.
 
     Baja sólo con evidencia explícita (FECBAJ o fuente de bajas), nunca por
@@ -348,10 +388,28 @@ def _clasificar(fila, obj, hoy):
     original = fila["original"]
     baja = fila["fuente"] == "bajas" or original.get("FECBAJ") not in (None, "")
     fila.update(grupo=None, diferencias=[], fecha_baja=None, fecha_ingreso=None, plan_anterior=None,
-                ya_registrada=False)
+                ya_registrada=False, supersedida_por=None)
     if _estado_b(original) and original.get("FECBAJ") in (None, ""):
         raise _conflicto("ESTADO = B es una eliminación lógica en ERIC, no una baja. Sin FECBAJ requiere revisión.",
                          "ESTADO")
+    fecha_par = None
+    if par is not None:
+        # Una baja manda sobre la fila de padrón de la misma persona en el lote, salvo que
+        # se contradigan (FECING posterior a FECBAJ): entonces ambas van a revisión humana.
+        con_baja, sin_baja = (fila, par) if baja else (par, fila)
+        fecha_par = _fecha(con_baja["original"].get("FECBAJ"), "FECBAJ")
+        try:
+            ingreso_par = _fecha(sin_baja["original"].get("FECING"), "FECING")
+        except ValidationError:
+            ingreso_par = None
+        if fecha_par and ingreso_par and ingreso_par > fecha_par:
+            raise _conflicto("FECING posterior a la FECBAJ de la baja del mismo lote: el reingreso y la baja "
+                             "se contradicen. Revisá las fechas en el archivo.", "FECING", "FECBAJ")
+        if not baja:
+            if fecha_par is None:
+                raise _conflicto("La baja del mismo lote no tiene FECBAJ. Revisá la fila de baja.", "FECBAJ")
+            baja = True
+            fila["supersedida_por"] = par["fila"]
     reingreso = not baja and obj is not None and obj.finalizado_en is not None
     try:
         ingreso = _fecha(original.get("FECING"), "FECING")
@@ -360,7 +418,7 @@ def _clasificar(fila, obj, hoy):
             raise _conflicto("Reingreso sin FECING válida.", "FECING") from None
         ingreso = None  # FECING sólo decide reingresos y bajas anteriores al ingreso.
     if baja:
-        fecha_baja = _fecha(original.get("FECBAJ"), "FECBAJ")
+        fecha_baja = fecha_par if fila["supersedida_por"] else _fecha(original.get("FECBAJ"), "FECBAJ")
         if fecha_baja is None:
             raise _conflicto("La fila de bajas no tiene FECBAJ.", "FECBAJ")
         if fecha_baja > hoy:
@@ -416,9 +474,14 @@ def _validar(fila, lote, repetidos, referencias=None):
         raise _error(" ".join(exc.messages), "cuil") from None
     if len(d["documento"]) > 8 or d["cuil"][2:10] != d["documento"].zfill(8):
         raise _error("Documento y CUIL no concuerdan; requiere revisión humana.", "documento", "cuil")
+    par = _par_baja(fila, repetidos)
     for campo in ("numero_interno", "documento", "cuil"):
-        if repetidos[campo][d[campo]] > 1:
+        if repetidos[campo][d[campo]] > (2 if par is not None else 1):
             raise _error(f"{campo} repetido en el lote. Revisá todas las filas relacionadas.", campo)
+    clave = _carnet_niv(fila)
+    if clave and len(repetidos["carnet_niv"].get(clave, ())) > 1:
+        raise _conflicto("CARNET + NIV repetido en el lote: lo informan filas de personas distintas. "
+                         "Revisá todas las filas relacionadas.", "CARNET", "NIV")
     qs = Afiliado.objects.filter(financiador=lote.financiador)
     obj = referencias["documento"].get(d["documento"]) if referencias is not None else qs.filter(documento=d["documento"]).first()
     for campo in ("numero_interno", "cuil"):
@@ -427,6 +490,15 @@ def _validar(fila, lote, repetidos, referencias=None):
             raise _error(f"{campo} pertenece a otra identidad del padrón; no se fusionan personas.", campo)
         if obj and getattr(obj, campo) and getattr(obj, campo) != d[campo]:
             raise _error(f"{campo} contradice el padrón; revisá la identidad antes de aplicar.", campo)
+    if clave:
+        if referencias is not None:
+            ajenos = [o for o in referencias["carnet_niv"].get(clave, ()) if obj is None or o.pk != obj.pk]
+        else:
+            ajenos = [o for o in qs.exclude(carnet="").exclude(niv="") if (o.carnet.strip(), _norm_niv(o.niv.strip())) == clave
+                      and (obj is None or o.pk != obj.pk)]
+        if ajenos:
+            raise _conflicto("CARNET + NIV pertenece a otra persona del padrón; no se fusionan personas.",
+                             "CARNET", "NIV")
     agrupado = lote.resumen.get("contrato") == CONTRATO
     if obj:
         if obj.finalizado_en and not agrupado:
@@ -441,7 +513,7 @@ def _validar(fila, lote, repetidos, referencias=None):
     elif fila.get("revision_padron", 0):
         raise ValidationError("La identidad cambió desde la revisión; volvé a revisar la fila.")
     if agrupado:
-        _clasificar(fila, obj, timezone.localdate())
+        _clasificar(fila, obj, timezone.localdate(), par)
         # Decisión 27/11: la opción del lote sólo rige altas. Quien ya existe
         # conserva su cobertura sin pedir confirmación; no es un conflicto.
         fila.pop("conflicto_cobertura", None)
@@ -451,17 +523,29 @@ def _validar(fila, lote, repetidos, referencias=None):
 
 
 def _repetidos(lote):
-    return {k: Counter(f["datos"].get(k) for f in lote.filas if f["estado"] != "omitida")
-            for k in ("numero_interno", "documento", "cuil")}
+    vivas = [f for f in lote.filas if f["estado"] != "omitida"]
+    repetidos = {k: Counter(f["datos"].get(k) for f in vivas) for k in ("numero_interno", "documento", "cuil")}
+    # #320: filas por documento (precedencia de bajas) y personas por CARNET + NIV (duplicados).
+    repetidos["filas"] = defaultdict(list)
+    repetidos["carnet_niv"] = defaultdict(set)
+    for f in vivas:
+        repetidos["filas"][f["datos"].get("documento")].append(f)
+        clave = _carnet_niv(f)
+        if clave:
+            repetidos["carnet_niv"][clave].add(f["datos"].get("documento"))
+    return repetidos
 
 
 def _revisar(lote):
     repetidos = _repetidos(lote)
     referencias = {k: {} for k in ("documento", "numero_interno", "cuil")}
+    referencias["carnet_niv"] = defaultdict(list)
     for obj in Afiliado.objects.filter(financiador=lote.financiador).select_related("plan"):
-        for campo in referencias:
+        for campo in ("documento", "numero_interno", "cuil"):
             if getattr(obj, campo):
                 referencias[campo][getattr(obj, campo)] = obj
+        if obj.carnet.strip() and obj.niv.strip():
+            referencias["carnet_niv"][(obj.carnet.strip(), _norm_niv(obj.niv.strip()))].append(obj)
     for fila in lote.filas:
         if fila["estado"] in ("aplicada", "omitida"):
             continue
@@ -670,6 +754,9 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
                 obj = _validar(fila, lote, repetidos)
                 if contrato and fila["grupo"] != previsto:
                     raise _error("El padrón cambió desde la revisión. Revisá la fila nuevamente.", "documento")
+                if fila.get("grupo") == "baja" and fila.get("ya_registrada"):
+                    fila.update(estado="aplicada", errores=[], columnas_error=[], afiliado=obj.pk)
+                    continue
                 if fila.get("grupo") == "baja":
                     vigencias.finalizar_afiliacion(usuario=usuario, afiliado=obj, motivo=motivo,
                         fecha=date.fromisoformat(fila["fecha_baja"]), origen="importacion", lote=lote,
@@ -706,6 +793,16 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
                     padron.registrar_historial(obj, usuario,
                         {"numero_interno": {"anterior": anterior, "nuevo": obj.numero_interno}},
                         motivo or "Identificación interna OSTEL", "importacion", lote)
+                # CODEMP, CARNET y NIV de la fila (#320): un valor vacío no borra el dato.
+                identidad = {k: v for k, v in _identidad_ostel(fila).items() if getattr(obj, k) != v}
+                if identidad:
+                    delta = {k: {"anterior": getattr(obj, k), "nuevo": v} for k, v in identidad.items()}
+                    for k, v in identidad.items():
+                        setattr(obj, k, v)
+                    obj.revision += 1
+                    obj.full_clean()
+                    obj.save(update_fields=[*identidad, "revision"])
+                    padron.registrar_historial(obj, usuario, delta, motivo or "Identidad OSTEL", "importacion", lote)
                 padron.editar_ficha(afiliado=obj, usuario=usuario,
                     entrada={**entrada, "revision": obj.revision, "motivo": motivo or "Carga administrativa OSTEL"},
                     origen="importacion", lote=lote)

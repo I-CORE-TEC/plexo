@@ -44,6 +44,7 @@ CAMPOS_AUTORIA = {
     "financiadores.PrescripcionAutorizacion": ("creado_por",),
     "financiadores.RegistroFactura": ("creado_por", "adjunto_subido_por"),
     "financiadores.ReglaCobertura": ("creado_por",),
+    "financiadores.ReglaFinCobertura": ("creado_por", "cerrado_por"),
     "financiadores.ReservaCobertura": ("creado_por", "cerrado_por"),
     "financiadores.ResolucionSaldo": ("registrado_por",),
     "financiadores.RevisionContexto": ("registrado_por",),
