@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("financiadores", "0023_tipo_documento_ostel"),
+        ("financiadores", "0024_regla_fin_cobertura"),
     ]
 
     operations = [

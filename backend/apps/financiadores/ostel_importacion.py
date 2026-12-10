@@ -759,7 +759,8 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
                     continue
                 if fila.get("grupo") == "baja":
                     vigencias.finalizar_afiliacion(usuario=usuario, afiliado=obj, motivo=motivo,
-                        fecha=date.fromisoformat(fila["fecha_baja"]), origen="importacion", lote=lote)
+                        fecha=date.fromisoformat(fila["fecha_baja"]), origen="importacion", lote=lote,
+                        motivo_codigo=fila["original"].get("MOTIVO"))
                     fila.update(estado="aplicada", errores=[], columnas_error=[], afiliado=obj.pk)
                     continue
                 if fila.get("grupo") == "reingreso":

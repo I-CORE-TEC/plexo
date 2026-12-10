@@ -2531,7 +2531,7 @@ OSTEL respondió el 04/12/2026 y su definición **reemplaza la decisión interna
 
 ### Cómo funciona
 
-`Afiliado` guarda `codemp`, `carnet` y `niv` (migración 0024, sin restricción de unicidad: se conserva el historial) y `vence_cambio_titular`. Al aplicar altas, modificaciones y reingresos se guardan CODEMP, CARNET y NIV de la fila (un valor vacío no borra) con su entrada en el historial. `ostel_importacion._repetidos` indexa las filas por documento y las personas por CARNET + NIV; `_par_baja` detecta el par baja + fila de padrón y `_clasificar` aplica la precedencia. `padron.editar_ficha` abre el vencimiento del cambio de titular.
+`Afiliado` guarda `codemp`, `carnet` y `niv` (migración 0025, sin restricción de unicidad: se conserva el historial) y `vence_cambio_titular`. Al aplicar altas, modificaciones y reingresos se guardan CODEMP, CARNET y NIV de la fila (un valor vacío no borra) con su entrada en el historial. `ostel_importacion._repetidos` indexa las filas por documento y las personas por CARNET + NIV; `_par_baja` detecta el par baja + fila de padrón y `_clasificar` aplica la precedencia. `padron.editar_ficha` abre el vencimiento del cambio de titular.
 
 ### Cómo se verificó
 

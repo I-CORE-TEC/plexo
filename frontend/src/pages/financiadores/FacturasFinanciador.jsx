@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import { adjuntarFactura, descargarFactura, filasDe, opcionesFinanciador, rutaFacturaFinanciador, rutaFinanciador, errorFinanciador } from "@/api/financiadores";
 import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, Textarea } from "@/components/ui";
 import { EstadoVacio } from "@/components/ui/estados";
+import { NOMBRE_SISTEMA } from "@/lib/marca";
 
 const AVISO = "Versión preliminar: registra documentación de facturas. No emite comprobantes fiscales, no los valida ante ARCA, no liquida, no concilia ni registra pagos";
 const HOY = () => new Date().toLocaleDateString("en-CA");
@@ -31,8 +32,8 @@ export default function FacturasFinanciador({ organizacion, usuarioId }) {
     try { await descargarFactura(organizacion.id, id, detalle.data?.adjunto_nombre || "factura"); }
     catch (err) { setError(err); }
   }
-  return <section className="space-y-5" aria-label="Documentación de facturas">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-3"><h1 className="text-cifra font-bold">Documentación de facturas</h1><Badge tone="amber">Versión preliminar</Badge></div><p className="mt-1 text-sm text-texto-suave">Facturas recibidas y emitidas por este financiador fuera de Salud.</p></div>{puedeEscribir && !id && <Button onClick={() => setModal("nueva")}>Nueva factura</Button>}</div>
+  return <section className="space-y-5" aria-label="Facturas">
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-3"><h1 className="text-cifra font-bold">Facturas</h1><Badge tone="amber">Versión preliminar</Badge></div><p className="mt-1 text-sm text-texto-suave">Facturas recibidas y emitidas por este financiador fuera de {NOMBRE_SISTEMA}.</p></div>{puedeEscribir && !id && <Button onClick={() => setModal("nueva")}>Nueva factura</Button>}</div>
     <p className="rounded-md border border-borde bg-superficie-2 p-3 text-sm text-texto-suave">{AVISO}.</p>
     {error && <p role="alert" className="text-sm text-badge-error-fg">{errorFinanciador(error)}</p>}
     {modal === "nueva" && <Formulario organizacion={organizacion} base={base} onCancel={cerrar} onGuardado={async (factura) => { await actualizar(); setId(factura.id); }} />}

@@ -7,14 +7,14 @@ const base = {
   id: 91, financiador: 21, financiador_nombre: "Mutual del Río", institucion: 2, institucion_nombre: "Hospital Ficticio",
   caso: 41, prestacion: 7, prestacion_nombre: "Consulta", afiliado_nombre: "Persona Ficticia", afiliado_numero: "00025", documento: "00123456",
   estado: "pendiente", revision: 1, cantidad_solicitada: 2, cantidad_aprobada: 0, cantidades: { disponible: 0, comprometida: 0, consumida: 0 },
-  intento, justificacion: "Solicitud para continuidad del tratamiento", urgente: false, creado: "2026-09-16T12:00:00Z", plazo_respuesta: "2026-09-18T12:00:00Z",
+  intento, justificacion: "Solicitud para continuidad del tratamiento", urgente: false, creado: "2026-09-16T12:00:00Z", plazo_respuesta: "2099-09-18T12:00:00Z",
   puede_resolver: true, puede_reenviar: false, puede_anular: false, historial: [{ id: 1, estado: "pendiente", motivo: "Solicitud inicial", usuario_nombre: "Admisión", creado: "2026-09-16T12:00:00Z" }],
 };
 
 // La bandeja del financiador ya no rotula la acción con el número: la fila se
-// ubica por afiliado y el botón dice «Revisar» (pendiente u observada) o «Ver».
+// ubica por afiliado y el botón dice «Resolver» (si puede_resolver) o «Ver».
 const filaSolicitud = (page, afiliado = "Persona Ficticia") => page.getByRole("row", { name: new RegExp(afiliado) });
-const revisar = (page) => filaSolicitud(page).getByRole("button", { name: "Revisar", exact: true });
+const revisar = (page) => filaSolicitud(page).getByRole("button", { name: /^(Resolver|Ver)$/ });
 
 async function escenario(page, opciones = {}) {
   const estado = {
@@ -25,6 +25,7 @@ async function escenario(page, opciones = {}) {
     convenio: { id: 17, institucion_nombre: "Hospital Ficticio", estado: "activo", propuesto_por: "hospital", plazo_autorizacion_horas: null },
     version: { id: 3, flujo: 4, etiqueta: "v1", estado: opciones.publicada ? "publicada" : "borrador", tipo_circuito: opciones.publicada ? "programado" : "no_definido", nodos: [{ id: 10, tipo: "atencion", titulo: "Atención", x: 200, y: 200, config: {}, grupos: [] }], conexiones: [] },
   };
+  const siguiente = { ...base, id: 93, afiliado_nombre: "Segunda Persona", afiliado_numero: "00026" };
   const escrituras = [];
   const lecturas = [];
   await page.addInitScript((hospital) => {
@@ -40,10 +41,10 @@ async function escenario(page, opciones = {}) {
       if (path.includes("autorizaciones-cobertura")) {
         if (estado.fallo === "transitorio") { estado.fallo = ""; return route.fulfill({ status: 503, json: { detail: "No se pudo confirmar. Reintentá la misma operación." } }); }
         if (estado.fallo === "revision") {
-          estado.fallo = ""; Object.assign(estado.solicitud, { revision: 2, estado: "rechazada", puede_resolver: false });
+          estado.fallo = ""; Object.assign(estado.solicitud, { revision: 2, estado: "rechazada", puede_resolver: false, motivo_sin_acciones: "estado_terminal" });
           return route.fulfill({ status: 409, json: { detail: "La solicitud cambió. Actualizá antes de resolver." } });
         }
-        if (path.endsWith("/resolver/")) Object.assign(estado.solicitud, { estado: body.decision === "observar" ? "observada" : body.decision === "aprobar" ? "aprobada" : "rechazada", revision: 2, puede_resolver: false, motivo_resolucion: body.motivo, ...body });
+        if (path.endsWith("/resolver/")) Object.assign(estado.solicitud, { estado: body.decision === "observar" ? "observada" : body.decision === "aprobar" ? "aprobada" : "rechazada", revision: 2, puede_resolver: false, motivo_sin_acciones: "estado_terminal", motivo_resolucion: body.motivo, ...body });
         if (path.endsWith("/reenviar/")) Object.assign(estado.solicitud, { estado: "pendiente", revision: 2, puede_reenviar: false, justificacion: body.justificacion });
         estado.listaVacia = false;
         return route.fulfill({ status: 201, json: estado.solicitud });
@@ -72,11 +73,13 @@ async function escenario(page, opciones = {}) {
         instituciones: [{ id: 2, nombre: "Hospital Ficticio" }],
         prestaciones: url.searchParams.get("afiliado") && url.searchParams.get("hospital") ? [{ id: 3, nombre: "Resonancia", codigo: "RMN" }] : [] } });
     }
+    if (path === "/autorizaciones-cobertura/conteos/") return route.fulfill({ json: { pendiente: 3, observada: 1, resueltas: 5, todas: 9, vencidas_abiertas: 1, pendiente_en_plazo: 2, observada_en_plazo: 1 } });
     if (path === "/autorizaciones-cobertura/") {
       const segunda = url.searchParams.get("page") === "2";
-      return route.fulfill({ json: lista(url.searchParams.get("financiador") === "22" || estado.listaVacia ? [] : [{ ...estado.solicitud, id: segunda ? 92 : 91 }], { ...(opciones.paginada ? { count: 30, next: segunda ? null : "?page=2" } : {}), opciones: { instituciones: [{ id: 2, nombre: "Hospital Ficticio" }] } }) });
+      return route.fulfill({ json: lista(url.searchParams.get("financiador") === "22" || estado.listaVacia ? [] : [{ ...estado.solicitud, id: segunda ? 92 : 91 }, ...(opciones.siguiente ? [siguiente] : [])], { ...(opciones.paginada ? { count: 30, next: segunda ? null : "?page=2" } : {}), opciones: { instituciones: [{ id: 2, nombre: "Hospital Ficticio" }] } }) });
     }
     if (/^\/autorizaciones-cobertura\/\d+\/$/.test(path)) {
+      if (opciones.siguiente && path === "/autorizaciones-cobertura/93/") return route.fulfill({ json: siguiente });
       if (path === "/autorizaciones-cobertura/90/" && opciones.antecedenteOculto) return route.fulfill({ status: 404, json: { detail: "La solicitud anterior no está disponible con tu acceso actual." } });
       if (path === "/autorizaciones-cobertura/90/") return route.fulfill({ json: { ...estado.solicitud, id: 90, anterior: null, estado: "rechazada", puede_resolver: false } });
       return route.fulfill({ json: estado.solicitud });
@@ -106,7 +109,7 @@ test("bandeja en sidebar conserva filtros y paginación y descarta otro financia
   await page.getByRole("combobox", { name: "Institución", exact: true }).selectOption("2");
   await page.getByRole("combobox", { name: "Urgencia", exact: true }).selectOption("true");
   await page.getByLabel("Solicitada desde", { exact: true }).fill("2026-09-01");
-  await page.getByRole("button", { name: "Aplicar filtros", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Aplicar filtros" })).toHaveCount(0);
   await expect(page.getByText("30 solicitudes · Página 1")).toBeVisible();
   expect(lecturas.filter((r) => r.path === "/autorizaciones-cobertura/").at(-1).params).toMatchObject({ financiador: "21", estado: "pendiente", hospital: "2", urgente: "true", desde: "2026-09-01", page: "1" });
   await page.reload();
@@ -118,10 +121,12 @@ test("bandeja en sidebar conserva filtros y paginación y descarta otro financia
 });
 
 test("auditor sin concesión consulta historial sin resolver ni abrir historia clínica", async ({ page }) => {
-  const { lecturas, escrituras } = await escenario(page, { rol: "auditor", solicitud: { puede_resolver: false } });
+  const { lecturas, escrituras } = await escenario(page, { rol: "auditor", solicitud: { puede_resolver: false, motivo_sin_acciones: "sin_permiso" } });
   await page.goto("/financiadores/autorizaciones");
+  await expect(filaSolicitud(page).getByRole("button", { name: "Ver", exact: true })).toBeVisible();
   await revisar(page).click();
   await expect(page.getByText("Solicitud inicial", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toContainText("No tenés el permiso «Resuelve autorizaciones». Un administrador del financiador puede otorgarlo desde Usuarios.");
   await expect(page.getByRole("button", { name: "Resolver solicitud", exact: true })).toHaveCount(0);
   expect(lecturas.some((r) => /historias|\/casos\//.test(r.path))).toBe(false);
   expect(escrituras).toHaveLength(0);
@@ -198,7 +203,7 @@ test("conflicto de revisión bloquea reenvío ciego y actualiza la decisión vig
   await expect(page.getByRole("alert")).toContainText("La solicitud cambió");
   await expect(page.getByRole("button", { name: "Registrar decisión" })).toBeDisabled();
   await page.getByRole("button", { name: "Actualizar solicitud", exact: true }).click();
-  await expect(page.getByText("Esta solicitud está disponible sólo para consulta con tu acceso actual.")).toBeVisible();
+  await expect(page.getByText("La solicitud ya fue resuelta; no admite nuevas decisiones.")).toBeVisible();
   expect(escrituras).toHaveLength(1);
 });
 
@@ -400,4 +405,59 @@ test("anulación conserva el contrato institucional anterior sin datos de prescr
   await expect(page.getByText(/Solicitud actualizada/)).toBeVisible();
   expect(escrituras).toEqual([{ path: "/autorizaciones-cobertura/91/anular/", params: { institucion: "2" },
     body: { revision: 1, motivo: "Anulación ficticia anterior", clave: expect.any(String) } }]);
+});
+
+test("plazo vencido: la fila dice «Ver» y el modal explica por qué no se resuelve", async ({ page }) => {
+  await escenario(page, { solicitud: { puede_resolver: false, motivo_sin_acciones: "plazo_vencido", plazo_respuesta: "2020-01-02T15:30:00Z" } });
+  await page.goto("/financiadores/autorizaciones");
+  await expect(filaSolicitud(page).getByText("Vencida", { exact: true })).toBeVisible();
+  await expect(filaSolicitud(page).getByRole("button", { name: "Resolver", exact: true })).toHaveCount(0);
+  await filaSolicitud(page).getByRole("button", { name: "Ver", exact: true }).click();
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo).toContainText("El plazo de respuesta venció el");
+  await expect(dialogo).toContainText("la solicitud no puede resolverse.");
+  await expect(dialogo.getByText("Vencida", { exact: true })).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: "Resolver solicitud", exact: true })).toHaveCount(0);
+});
+
+test("las pestañas muestran contadores y la fila resoluble dice «Resolver»", async ({ page }) => {
+  await escenario(page);
+  await page.goto("/financiadores/autorizaciones");
+  const pestañas = page.getByRole("tablist");
+  await expect(pestañas.getByRole("tab", { name: "Pendientes 3" })).toHaveAttribute("aria-selected", "true");
+  await expect(pestañas.getByRole("tab", { name: "Observadas 1" })).toBeVisible();
+  await expect(pestañas.getByRole("tab", { name: "Resueltas 5" })).toBeVisible();
+  await expect(pestañas.getByRole("tab", { name: "Todas 9" })).toBeVisible();
+  await expect(filaSolicitud(page).getByRole("button", { name: "Resolver", exact: true })).toBeVisible();
+  await expect(filaSolicitud(page).getByText(/A tiempo|Vence hoy|Vencida/)).toBeVisible();
+  await pestañas.getByRole("tab", { name: "Observadas 1" }).click();
+  await expect(page).toHaveURL(/estado=observada/);
+});
+
+test("los filtros se aplican al cambiar, sin botón, con chips y «Limpiar todo»", async ({ page }) => {
+  const { lecturas } = await escenario(page);
+  await page.goto("/financiadores/autorizaciones?financiador=21");
+  await expect(page.getByRole("button", { name: "Aplicar filtros" })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Urgencia", exact: true }).selectOption("true");
+  await expect(page).toHaveURL(/urgente=true/);
+  await expect(page.getByRole("button", { name: "Quitar filtro Urgentes" })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Buscar afiliado o referencia" }).fill("Persona");
+  await expect(page).toHaveURL(/search=Persona/);
+  const lista = lecturas.filter((r) => r.path === "/autorizaciones-cobertura/").at(-1).params;
+  expect(lista).toMatchObject({ urgente: "true", search: "Persona" });
+  const conteos = lecturas.filter((r) => r.path === "/autorizaciones-cobertura/conteos/").at(-1).params;
+  expect(conteos).toMatchObject({ urgente: "true", search: "Persona" });
+  expect(conteos.estado).toBeUndefined();
+  await page.getByRole("button", { name: "Limpiar todo" }).click();
+  await expect(page).not.toHaveURL(/urgente=|search=/);
+});
+
+test("tras resolver avanza a la siguiente solicitud resoluble de la bandeja", async ({ page }) => {
+  await escenario(page, { siguiente: true });
+  await abrirResolucion(page);
+  await page.getByRole("combobox", { name: "Decisión", exact: true }).selectOption("rechazar");
+  await page.getByLabel("Motivo de la decisión", { exact: true }).fill("No corresponde");
+  await page.getByRole("button", { name: "Registrar decisión" }).click();
+  await expect(page.getByRole("dialog", { name: "Solicitud de autorización 93" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Solicitud actualizada" })).toBeVisible();
 });

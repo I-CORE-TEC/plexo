@@ -203,11 +203,52 @@ class AfiliadoSerializer(serializers.ModelSerializer):
         from .vigencias import derecho_padron
         return derecho_padron(self._con_financiador(obj))
 
+    fin_prestacional_aviso = serializers.SerializerMethodField()
+    fin_prestacional_regla = serializers.SerializerMethodField()
+
+    def get_fin_prestacional_aviso(self, obj) -> str:
+        from .fin_cobertura import aviso
+        return aviso(obj)
+
+    def get_fin_prestacional_regla(self, obj) -> dict | None:
+        r = obj.fin_prestacional_regla
+        if r is None:
+            return None
+        return {"id": r.pk, "motivo": r.motivo, "regimen": r.regimen, "calculo": r.calculo, "calculo_etiqueta": r.get_calculo_display(),
+                "meses": r.meses, "vigente_desde": r.vigente_desde, "vigente_hasta": r.vigente_hasta}
+
     class Meta:
         model = models.Afiliado
         from .padron import CAMPOS_GENERALES
-        fields = ["id", "numero", "numero_interno", "titular_nombre", "documento", "nombre", "plan", "desde", "vigente", "derecho", "finalizado_en", "motivo_finalizacion", "revision", "estado_administrativo", "plan_tipo", "vencimiento_edad", "vence_cambio_titular", *CAMPOS_GENERALES, "geografia", "geografia_laboral"]
-        read_only_fields = ["numero_interno", "vence_cambio_titular"]
+        fields = ["id", "numero", "numero_interno", "titular_nombre", "documento", "nombre", "plan", "desde", "vigente", "derecho", "finalizado_en", "motivo_finalizacion", "revision", "estado_administrativo", "plan_tipo", "vencimiento_edad", "vence_cambio_titular", *CAMPOS_GENERALES, "geografia", "geografia_laboral",
+                  "fin_prestacional", "fin_prestacional_origen", "fin_prestacional_aviso", "fin_prestacional_regla", "motivo_baja_codigo", "motivo_notificado"]
+        # Calculados al registrar la baja; la ficha no los edita.
+        read_only_fields = ["numero_interno", "vence_cambio_titular", "fin_prestacional", "fin_prestacional_origen", "motivo_baja_codigo", "motivo_notificado"]
+
+
+class ReglaFinCoberturaSerializer(serializers.ModelSerializer):
+    """Versión de una regla de fin de cobertura; `context["descripciones"]` mapea código de motivo a texto."""
+    motivo_descripcion = serializers.SerializerMethodField()
+    calculo_etiqueta = serializers.CharField(source="get_calculo_display", read_only=True)
+    vigente = serializers.SerializerMethodField()
+    creado_por_nombre = serializers.CharField(source="creado_por.nombre_completo", read_only=True)
+    cerrado_por_nombre = serializers.SerializerMethodField()
+    reemplaza = serializers.PrimaryKeyRelatedField(read_only=True)
+
+    def get_motivo_descripcion(self, obj) -> str:
+        return self.context.get("descripciones", {}).get(obj.motivo, "")
+
+    def get_vigente(self, obj) -> bool:
+        hoy = timezone.localdate()
+        return obj.vigente_desde <= hoy and (obj.vigente_hasta is None or obj.vigente_hasta > hoy)
+
+    def get_cerrado_por_nombre(self, obj) -> str | None:
+        return obj.cerrado_por.nombre_completo if obj.cerrado_por_id else None
+
+    class Meta:
+        model = models.ReglaFinCobertura
+        fields = ["id", "motivo", "motivo_descripcion", "regimen", "calculo", "calculo_etiqueta", "meses", "vigente_desde", "vigente_hasta", "vigente",
+                  "creado_por_nombre", "creado", "cerrado_por_nombre", "cerrado_en", "motivo_cambio", "reemplaza"]
 
 
 class ConsumoSerializer(serializers.ModelSerializer):
