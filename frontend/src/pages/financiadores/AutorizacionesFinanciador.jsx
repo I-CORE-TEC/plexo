@@ -4,10 +4,13 @@ import { useSearchParams } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { errorFinanciador } from "@/api/financiadores";
-import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, Textarea } from "@/components/ui";
+import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, Tabs, Textarea } from "@/components/ui";
+import EtiquetaPlazo from "@/components/financiadores/EtiquetaPlazo";
+import { ChipsFiltrosPadron } from "@/components/financiadores/FiltrosPadron";
 import { EstadoVacio } from "@/components/ui/estados";
 import { Buscador } from "@/components/ui/filtros";
-import { fechaHora } from "@/lib/format";
+import { fechaCalendario, fechaHora, plural } from "@/lib/format";
+import { esAbierta } from "@/lib/plazoAutorizacion";
 import DetalleAutorizacion, { ErrorAutorizacion, EstadoAutorizacion, ESTADOS_AUTORIZACION, PaginasAutorizacion } from "./DetalleAutorizacion";
 import { POR_PAGINA } from "@/api/queries";
 
@@ -19,8 +22,7 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
   const qc = useQueryClient();
   const filtros = Object.fromEntries(CAMPOS.map((campo) => [campo, parametros.get(campo) || ""]));
   if (!CAMPOS.some((campo) => parametros.has(campo))) filtros.estado = "pendiente";
-  const filtrosClave = JSON.stringify(filtros);
-  const [borrador, setBorrador] = useState(filtros);
+  const [texto, setTexto] = useState(filtros.search);
   const [masFiltros, setMasFiltros] = useState(false);
   const [detalle, setDetalle] = useState(null);
   const [nuevaManual, setNuevaManual] = useState(false);
@@ -29,13 +31,19 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
   const pagina = Number.isSafeInteger(n) && n > 0 ? n : 1;
   const query = new URLSearchParams({ financiador: organizacion.id, page: pagina, page_size: POR_PAGINA });
   Object.entries(filtros).forEach(([campo, valor]) => { if (valor) query.set(campo, valor); });
+  // Los contadores respetan los filtros salvo el estado: es lo que eligen las pestañas.
+  const queryConteos = new URLSearchParams({ financiador: organizacion.id });
+  Object.entries(filtros).forEach(([campo, valor]) => { if (valor && !["estado", "grupo"].includes(campo)) queryConteos.set(campo, valor); });
   const consulta = useQuery({
     queryKey: [...scope, "autorizaciones", query.toString()],
     queryFn: () => api.get(`/autorizaciones-cobertura/?${query}`),
     gcTime: 0, retry: false,
   });
-  useEffect(() => { setBorrador(JSON.parse(filtrosClave)); }, [filtrosClave]);
-  const editar = (campo) => (event) => setBorrador((anterior) => ({ ...anterior, [campo]: event.target.value }));
+  const conteos = useQuery({
+    queryKey: [...scope, "autorizaciones-conteos", queryConteos.toString()],
+    queryFn: () => api.get(`/autorizaciones-cobertura/conteos/?${queryConteos}`),
+    gcTime: 0, retry: false,
+  });
   const filas = consulta.data?.results || [];
   const pestaña = filtros.grupo === "resueltas" ? "resueltas" : filtros.estado === "pendiente" ? "pendiente" : filtros.estado === "observada" ? "observada" : "todas";
   function aplicar(valores, page = 1) {
@@ -44,37 +52,69 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
     if (page > 1) nuevos.set("page", page);
     setParametros(nuevos);
   }
+  // El texto se aplica al dejar de tipear; lo demás, al cambiar. El temporizador
+  // lee el último estado para no pisar un filtro elegido mientras se escribía.
+  const ultimo = useRef();
+  ultimo.current = { filtros, aplicar };
+  useEffect(() => { setTexto((t) => (t.trim() === filtros.search ? t : filtros.search)); }, [filtros.search]);
+  useEffect(() => {
+    if (texto.trim() === ultimo.current.filtros.search) return undefined;
+    const espera = setTimeout(() => ultimo.current.aplicar({ ...ultimo.current.filtros, search: texto.trim() }), 300);
+    return () => clearTimeout(espera);
+  }, [texto]);
+  const cambiar = (campo) => (event) => aplicar({ ...filtros, [campo]: event.target.value });
+  const instituciones = consulta.data?.opciones?.instituciones || [];
+  const nombreInstitucion = instituciones.find((h) => String(h.id) === filtros.hospital)?.nombre || `Institución ${filtros.hospital}`;
+  const activos = [
+    filtros.search && { clave: "search", etiqueta: `Búsqueda: ${filtros.search}` },
+    filtros.hospital && { clave: "hospital", etiqueta: nombreInstitucion },
+    filtros.origen && { clave: "origen", etiqueta: filtros.origen === "manual" ? "Origen: manual" : "Origen: institución" },
+    filtros.urgente && { clave: "urgente", etiqueta: filtros.urgente === "true" ? "Urgentes" : "No urgentes" },
+    filtros.desde && { clave: "desde", etiqueta: `Desde ${fechaCalendario(filtros.desde)}` },
+    filtros.hasta && { clave: "hasta", etiqueta: `Hasta ${fechaCalendario(filtros.hasta)}` },
+    filtros.estado && !["pendiente", "observada"].includes(filtros.estado) && { clave: "estado", etiqueta: `Estado: ${ESTADOS_AUTORIZACION[filtros.estado] || filtros.estado}` },
+  ].filter(Boolean);
+  const limpiar = () => aplicar({ ...VACIOS, estado: filtros.estado, grupo: filtros.grupo });
+  const pestañas = [["pendiente", "Pendientes"], ["observada", "Observadas"], ["resueltas", "Resueltas"], ["todas", "Todas"]].map(([key, label]) => ({ key, label, cuenta: conteos.data?.[key] }));
   function cambiarPestaña(valor) {
     aplicar({ ...filtros, estado: ["pendiente", "observada"].includes(valor) ? valor : "", grupo: ["resueltas", "todas"].includes(valor) ? valor : "" });
   }
-  async function guardado(texto) {
-    setDetalle(null); setMensaje(texto);
+  // Tras resolver, sigue la próxima solicitud abierta y resoluble de esta página; si no hay, cierra.
+  async function guardado(texto, { accion, id } = {}) {
+    const actual = filas.findIndex((fila) => fila.id === id);
+    const siguiente = accion === "resolver" ? [...filas.slice(actual + 1), ...filas.slice(0, Math.max(actual, 0))]
+      .find((fila) => fila.id !== id && esAbierta(fila.estado) && fila.puede_resolver) : null;
+    setDetalle(siguiente ? siguiente.id : null); setMensaje(texto);
     await qc.invalidateQueries({ queryKey: scope });
   }
   return <div className="space-y-5">
     {mensaje && <p role="status" className="rounded-md bg-badge-green-bg p-3 text-sm text-badge-green-fg">{mensaje}</p>}
     {organizacion.carga_solicitudes_manuales && <Button type="button" onClick={() => setNuevaManual(true)}>Nueva solicitud manual</Button>}
-    <div aria-label="Estado de autorizaciones" className="flex flex-wrap gap-6 border-b border-division">{[["pendiente", "Pendientes"], ["observada", "Observadas"], ["resueltas", "Resueltas"], ["todas", "Todas"]].map(([valor, nombre]) => <button key={valor} type="button" aria-pressed={pestaña === valor} onClick={() => cambiarPestaña(valor)} className={`border-b-2 pb-3 text-sm font-medium ${pestaña === valor ? "border-accent text-accent" : "border-transparent text-texto-suave hover:text-texto"}`}>{nombre}</button>)}</div>
-    <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); aplicar({ ...borrador, search: borrador.search.trim() }); }}>
+    <Tabs variant="underline" tabs={pestañas} valor={pestaña} onChange={cambiarPestaña} />
+    <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_auto]">
-        <Input aria-label="Buscar afiliado o referencia" placeholder="Buscar afiliado o referencia" maxLength={120} value={borrador.search} onChange={editar("search")} />
-        <Select aria-label="Institución" value={borrador.hospital} onChange={editar("hospital")}><option value="">Institución: todas</option>{borrador.hospital && !(consulta.data?.opciones?.instituciones || []).some((h) => String(h.id) === borrador.hospital) && <option value={borrador.hospital}>Institución {borrador.hospital}</option>}{(consulta.data?.opciones?.instituciones || []).map((h) => <option key={h.id} value={h.id}>{h.nombre}</option>)}</Select>
-        <Select aria-label="Origen" value={borrador.origen} onChange={editar("origen")}><option value="">Origen: todas</option><option value="institucion">Institución</option><option value="manual">Manual</option></Select>
-        <Select aria-label="Urgencia" value={borrador.urgente} onChange={editar("urgente")}><option value="">Urgencia: todas</option><option value="true">Urgentes</option><option value="false">No urgentes</option></Select>
+        <Buscador aria-label="Buscar afiliado o referencia" placeholder="Buscar afiliado o referencia" maxLength={120} valor={texto} onChange={setTexto} />
+        <Select aria-label="Institución" value={filtros.hospital} onChange={cambiar("hospital")}><option value="">Institución: todas</option>{filtros.hospital && !instituciones.some((h) => String(h.id) === filtros.hospital) && <option value={filtros.hospital}>Institución {filtros.hospital}</option>}{instituciones.map((h) => <option key={h.id} value={h.id}>{h.nombre}</option>)}</Select>
+        <Select aria-label="Origen" value={filtros.origen} onChange={cambiar("origen")}><option value="">Origen: todas</option><option value="institucion">Institución</option><option value="manual">Manual</option></Select>
+        <Select aria-label="Urgencia" value={filtros.urgente} onChange={cambiar("urgente")}><option value="">Urgencia: todas</option><option value="true">Urgentes</option><option value="false">No urgentes</option></Select>
         <button type="button" className="text-sm font-medium text-accent hover:underline" aria-expanded={masFiltros} onClick={() => setMasFiltros((valor) => !valor)}>Más filtros</button>
       </div>
-      {masFiltros && <div className="grid gap-3 rounded-md border border-borde bg-superficie p-4 sm:grid-cols-3"><Field label="Estado de autorización"><Select value={borrador.estado} onChange={(event) => setBorrador((previo) => ({ ...previo, estado: event.target.value, grupo: "" }))}><option value="">Todos los estados</option>{Object.entries(ESTADOS_AUTORIZACION).map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}</Select></Field><Field label="Solicitada desde"><Input type="date" value={borrador.desde} onChange={editar("desde")} /></Field><Field label="Solicitada hasta"><Input type="date" min={borrador.desde || undefined} value={borrador.hasta} onChange={editar("hasta")} /></Field></div>}
-      <div className="flex flex-wrap items-center gap-2"><Button type="submit" disabled={consulta.isFetching}>Aplicar filtros</Button><Button type="button" variant="ghost" onClick={() => aplicar({ ...VACIOS, estado: "pendiente" })}>Limpiar filtros</Button><Button type="button" variant="ghost" disabled={consulta.isFetching} onClick={() => consulta.refetch()}>Actualizar bandeja</Button>{JSON.stringify(borrador) !== filtrosClave && <span role="status" className="text-sm text-texto-debil">Hay filtros sin aplicar.</span>}</div>
-    </form>
+      {masFiltros && <div className="grid gap-3 rounded-md border border-borde bg-superficie p-4 sm:grid-cols-3"><Field label="Estado de autorización"><Select value={filtros.estado} onChange={(event) => aplicar({ ...filtros, estado: event.target.value, grupo: event.target.value ? "" : "todas" })}><option value="">Todos los estados</option>{Object.entries(ESTADOS_AUTORIZACION).map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}</Select></Field><Field label="Solicitada desde"><Input type="date" value={filtros.desde} onChange={cambiar("desde")} /></Field><Field label="Solicitada hasta"><Input type="date" min={filtros.desde || undefined} value={filtros.hasta} onChange={cambiar("hasta")} /></Field></div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <ChipsFiltrosPadron activos={activos} pendientes={texto.trim() !== filtros.search} quitar={(clave) => aplicar({ ...filtros, [clave]: "", ...(clave === "estado" ? { grupo: "todas" } : {}) })} limpiar={limpiar} />
+        <Button type="button" variant="ghost" className="ml-auto" disabled={consulta.isFetching} onClick={() => { consulta.refetch(); conteos.refetch(); }}>Actualizar bandeja</Button>
+      </div>
+    </div>
     <Card className="overflow-hidden">{consulta.isLoading ? <Spinner label="Consultando autorizaciones…" /> : consulta.error ? <div className="p-4"><ErrorAutorizacion error={consulta.error} reintentar={consulta.refetch} />{pagina > 1 && <Button className="mt-3" variant="secondary" onClick={() => aplicar(filtros)}>Volver a la primera página</Button>}</div> : <>
-      {!filas.length ? <EstadoVacio titulo="No hay solicitudes para estos filtros" detalle="Las solicitudes aparecerán en esta bandeja." /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-division bg-superficie-2 text-texto-debil"><tr>{["Afiliado", "Prestación", "Institución", "Origen", "Solicitada", "Urgencia", ""].map((nombre) => <th key={nombre} scope="col" className="px-4 py-3 font-semibold">{nombre}</th>)}</tr></thead><tbody>{filas.map((fila) => <tr key={fila.id} className="border-b border-division last:border-0">
+      {!filas.length ? <EstadoVacio titulo="No hay solicitudes para estos filtros" detalle="Las solicitudes aparecerán en esta bandeja." /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-division bg-superficie-2 text-texto-debil"><tr>{["Afiliado", "Prestación", "Institución", "Origen", "Solicitada", "Vence", "Urgencia", ""].map((nombre) => <th key={nombre} scope="col" className="px-4 py-3 font-semibold">{nombre}</th>)}</tr></thead><tbody>{filas.map((fila) => <tr key={fila.id} className="border-b border-division last:border-0">
         <td className="px-4 py-3 align-top"><span className="font-medium text-texto">{fila.afiliado_nombre}</span><p className="mt-1 text-xs text-texto-debil">{fila.afiliado_numero}</p></td>
-        <td className="px-4 py-3 align-top">{fila.prestacion_nombre}<p className="mt-1 text-xs text-texto-debil">{fila.cantidad_solicitada} unidades · <EstadoAutorizacion estado={fila.estado} /></p></td>
+        <td className="px-4 py-3 align-top">{fila.prestacion_nombre}<p className="mt-1 text-xs text-texto-debil">{plural(fila.cantidad_solicitada, "unidad", "unidades")} · <EstadoAutorizacion estado={fila.estado} /></p></td>
         <td className="px-4 py-3 align-top">{fila.institucion_nombre}</td>
         <td className="px-4 py-3 align-top"><Badge tone="gray">{fila.origen === "manual" ? "Manual" : "Institución"}</Badge></td>
         <td className="px-4 py-3 align-top">{fechaHora(fila.creado)}<p className="mt-1 text-xs text-texto-debil">{fila.creado_por_nombre}</p></td>
+        <td className="px-4 py-3 align-top">{esAbierta(fila.estado) && fila.plazo_respuesta ? <><EtiquetaPlazo plazo={fila.plazo_respuesta} estado={fila.estado} /><p className="mt-1 text-xs text-texto-debil">{fechaHora(fila.plazo_respuesta)}</p></> : <span className="text-texto-debil">—</span>}</td>
         <td className="px-4 py-3 align-top"><Badge tone={fila.urgente ? "error" : "gray"}>{fila.urgente ? "Urgente" : "No urgente"}</Badge></td>
-        <td className="px-4 py-3 align-top"><Button size="sm" variant="secondary" onClick={() => setDetalle(fila.id)}>{["pendiente", "observada"].includes(fila.estado) ? "Revisar" : "Ver"}</Button></td>
+        <td className="px-4 py-3 align-top"><Button size="sm" variant="secondary" onClick={() => setDetalle(fila.id)}>{fila.puede_resolver ? "Resolver" : "Ver"}</Button></td>
       </tr>)}</tbody></table></div>}
       <PaginasAutorizacion consulta={consulta} pagina={pagina} cambiar={(page) => aplicar(filtros, page)} />
     </>}</Card>

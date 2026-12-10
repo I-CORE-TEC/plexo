@@ -1058,7 +1058,7 @@ test("desde el padrón abre la ficha con prestaciones y autorizaciones sin justi
   });
   await page.goto("/financiadores/padron?financiador=21&estado=todos");
   await page.getByRole("link", { name: "Persona Ficticia" }).click();
-  await expect(page.getByRole("heading", { name: "Ficha del afiliado", exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Persona Ficticia", exact: true, level: 1 })).toBeVisible();
   await page.getByRole("tab", { name: "Cobertura y actividad" }).click();
   await expect(page.getByRole("region", { name: "Prestaciones" })).toContainText("Hospital vecino");
   await expect(page.getByRole("region", { name: "Autorizaciones", exact: true })).toContainText("Consulta autorizada");
@@ -1081,7 +1081,7 @@ test("Historia clínica desde la ficha exige motivo y descarta evoluciones al ce
   // La historia clínica vive en la ficha: se entra por el nombre del afiliado.
   await page.getByRole("link", { name: "Persona Ficticia" }).click();
   await expect(page).toHaveURL(/\/financiadores\/padron\/45\?/);
-  await expect(page.getByRole("heading", { name: "Ficha del afiliado", exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Persona Ficticia", exact: true, level: 1 })).toBeVisible();
   await page.getByRole("tab", { name: "Historia clínica" }).click();
   const historia = page.getByRole("region", { name: "Historia clínica", exact: true });
   await historia.getByRole("button", { name: "Ver evoluciones" }).click();
@@ -1117,7 +1117,7 @@ test("plataforma navega la ficha con su propio menú, como en el portal", async 
   await escenario(page, { plataforma: true });
   await page.route("**/api/financiadores/21/ficha-afiliado*/**", (route) => route.fulfill({ json: { ...lista([]), afiliado: { id: 45, nombre: "Persona Ficticia", documento: "00123456", numero: "00025", desde: "2026-01-01", estado: "vigente" }, cupos: [], historial: [] } }));
   await page.goto("/financiadores/padron/45?financiador=21");
-  await expect(page.getByRole("heading", { name: "Ficha del afiliado", exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Persona Ficticia", exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Menú de plataforma" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Menú del financiador" })).toHaveCount(0);
 });

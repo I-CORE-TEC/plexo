@@ -120,6 +120,8 @@
   --color-campo-borde: var(--ostel-grafito-500); /* border-default-medium */
   --color-secundario: var(--ostel-grafito-50); /* bg-neutral-secondary */
   --color-secundario-hover: var(--ostel-grafito-100); /* bg-neutral-tertiary */
+  --color-deshabilitado: var(--ostel-grafito-50); /* bg-disabled */
+  --color-sobre-deshabilitado: var(--ostel-grafito-400); /* fg-disabled */
   --color-secundario-borde: var(--ostel-grafito-200); /* border-default */
   --color-danger-fuerte: var(--ostel-error-solido); /* bg-danger */
   --color-sobre-danger: var(--ostel-blanco); /* text-white */
@@ -226,6 +228,8 @@
   --color-campo-borde: var(--ostel-grafito-600); /* border-default-medium */
   --color-secundario: var(--ostel-grafito-800); /* bg-neutral-tertiary */
   --color-secundario-hover: var(--ostel-grafito-700); /* bg-quaternary-medium */
+  --color-deshabilitado: var(--ostel-grafito-800); /* bg-disabled */
+  --color-sobre-deshabilitado: var(--ostel-grafito-500); /* fg-disabled */
   --color-secundario-borde: var(--ostel-grafito-700); /* border-secondary */
   --color-texto: var(--ostel-grafito-50); /* heading */
   --color-texto-fuerte: var(--ostel-grafito-50); /* heading */

@@ -42,7 +42,7 @@ export const CAMPOS_ALTA = [
   // Orden del wireframe: la grilla es de dos columnas y se completa fila por fila.
   { paso: 0, name: "tipo_documento", label: "Tipo de documento", required: true, options: TIPOS_DOCUMENTO },
   { paso: 0, name: "documento", label: "Número de documento", required: true, maxLength: 80, inputMode: "numeric" },
-  { paso: 0, name: "cuil", label: "CUIL", maxLength: 13, inputMode: "numeric", placeholder: "20-30123456-7", hint: "11 números, sin guiones. Debe coincidir con el documento." },
+  { paso: 0, name: "cuil", label: "CUIL", maxLength: 13, inputMode: "numeric", placeholder: "20301234567", hint: "11 números, sin guiones: el formato se agrega solo. Debe coincidir con el documento." },
   { paso: 0, name: "numero", label: "Número de afiliado", required: true, maxLength: 80, hint: "Como texto, con sus ceros." },
   { paso: 0, name: "nombres", label: "Nombres", required: true, maxLength: 160, autoComplete: "given-name", placeholder: "Ej.: María José" },
   { paso: 0, name: "apellidos", label: "Apellidos", required: true, maxLength: 160, autoComplete: "family-name", placeholder: "Ej.: González Pérez" },
@@ -90,8 +90,23 @@ export function tieneDatos(datos) {
   return Object.entries(datos).some(([k, v]) => !vacio(v) && (v !== false || k === "cobertura_habilitada") && String(v) !== String(base[k] ?? ""));
 }
 
-/** ¿El paso opcional tiene algo cargado? Sin datos se muestra «Pendiente», no «Completo». */
+/** ¿El paso opcional tiene algo cargado? Sin datos se muestra «Omitido», no «Completo». */
 export const pasoConDatos = (paso, datos) => camposDelPaso(paso, datos).some((campo) => !vacio(datos[campo.name]));
+
+/**
+ * Estado de un paso en el avance del alta. Los pasos opcionales que quedaron sin
+ * datos figuran «omitido» (decisión del usuario), no «pendiente» (falta hacer algo).
+ */
+export function estadoPasoAlta(i, { paso, conErrores, visitados, datos }) {
+  if (i === paso) return "actual";
+  if (conErrores.has(i)) return "revisar";
+  const ultimo = PASOS.length - 1;
+  if (i === ultimo) return "pendiente";
+  const opcional = !PASOS[i].obligatorio;
+  if (opcional && !pasoConDatos(i, datos)) return visitados.has(i) || paso > i ? "omitido" : "pendiente";
+  if (!visitados.has(i)) return "pendiente";
+  return Object.keys(validarPaso(i, datos)).length ? "revisar" : "completo";
+}
 
 /** Errores del paso como { campo: mensaje }, en el orden en que se muestran. */
 export function validarPaso(paso, datos, hoy = hoyAR()) {

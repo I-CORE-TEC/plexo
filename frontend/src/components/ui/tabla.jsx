@@ -75,10 +75,12 @@ function Encabezado({ col, orden, ordenarPor, compacta }) {
   const activo = orden === col.orden || orden === `-${col.orden}`;
   const desc = orden === `-${col.orden}`;
   const clases = cn(
-    "whitespace-nowrap px-5 text-left text-sm font-semibold uppercase tracking-wide text-texto-suave",
+    "whitespace-nowrap px-5 text-left text-sm font-semibold text-texto-suave",
     compacta ? "py-2" : "py-3",
     col.className,
     col.fija && "sticky right-0 z-20 bg-superficie-2 shadow-[-6px_0_8px_-7px_rgba(0,0,0,.35)]",
+    // Sólo desde md: en móvil, dos columnas fijas dejan sin lugar al resto.
+    col.fijaIzq && "md:sticky md:left-0 md:z-20 md:bg-superficie-2 md:shadow-[6px_0_8px_-7px_rgba(0,0,0,.35)]",
   );
 
   if (!col.orden) {
@@ -98,7 +100,7 @@ function Encabezado({ col, orden, ordenarPor, compacta }) {
         type="button"
         onClick={() => ordenarPor(col.orden)}
         className={cn(
-          "group flex w-full items-center gap-1.5 px-5 text-left text-sm font-semibold uppercase tracking-wide",
+          "group flex w-full items-center gap-1.5 px-5 text-left text-sm font-semibold",
           compacta ? "py-2" : "py-3",
           activo ? "text-accent" : "text-texto-debil hover:text-texto-medio",
         )}
@@ -176,6 +178,7 @@ export function DataTable({
   detalleSinRelleno = false,
   mantenerEncabezados = false,
   adaptable = false,
+  barraUnaLinea = false,
 }) {
   const { pagina, orden, tamano, densidad, setDensidad, irA, ordenarPor, cambiarTamano } = tabla;
   const compacta = densidad === "compacta";
@@ -187,10 +190,10 @@ export function DataTable({
   return (
     <div className={cn("overflow-hidden rounded-lg border border-borde bg-superficie", adaptable && "finance-table")}>
       {/* La barra existe siempre: aunque no haya filtros, aloja la densidad. */}
-      <div className="flex flex-wrap items-center justify-between gap-md border-b border-division px-5 py-2.5">
+      <div className={cn("flex flex-wrap items-center justify-between gap-md border-b border-division px-5 py-2.5", barraUnaLinea && "lg:flex-nowrap")}>
         {/* Ocupa el ancho libre: si envuelve, envuelve adentro y la densidad no cae sola a otro renglón. */}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-md">{barra}</div>
-        <div className="flex items-center gap-1">
+        <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-md", barraUnaLinea && "lg:flex-nowrap")}>{barra}</div>
+        <div className="flex shrink-0 items-center gap-1">
         {onExportar && (
           <button
             type="button"
@@ -283,6 +286,7 @@ export function DataTable({
                             !c.envolver && "whitespace-nowrap",
                             c.className,
                             c.fija && "sticky right-0 z-10 bg-superficie group-hover:bg-superficie-2 group-focus-visible:bg-superficie-2 shadow-[-6px_0_8px_-7px_rgba(0,0,0,.35)]",
+                            c.fijaIzq && "md:sticky md:left-0 md:z-10 md:bg-superficie md:group-hover:bg-superficie-2 md:group-focus-visible:bg-superficie-2 md:shadow-[6px_0_8px_-7px_rgba(0,0,0,.35)]",
                           )}
                         >
                           {c.truncar ? (

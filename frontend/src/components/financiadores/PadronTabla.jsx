@@ -49,7 +49,7 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
   const actuales = useRef();
   actuales.current = { parametros, onParametrosChange };
   const columnas = COLUMNAS_PADRON.filter((c) => elegidas.includes(c.key)).map((col) => ({
-    key: col.key, label: col.label, orden: col.key,
+    key: col.key, label: col.label, orden: col.key, fijaIzq: col.key === "nombre",
     render: (fila) => {
       const titular = col.key === "titular_nombre" && fila.titular && fila.titular_nombre;
       const destino = fichaHref && (col.key === "nombre" ? fichaHref(fila) : titular ? fichaHref({ ...fila, id: fila.titular }) : null);
@@ -91,7 +91,7 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
       <Icon name="filter" size={15} />Filtros{activos.length > 0 && <span className="rounded-pill bg-accent px-1.5 text-xs font-semibold tabular-nums text-sobre-accent">{activos.length}</span>}
     </button>
     {/* Lo que cambia la vista (no el resultado) va a la derecha, junto a la densidad. */}
-    <div className="ml-auto flex items-center gap-md">
+    <div className="ml-auto flex shrink-0 items-center gap-md">
       <ColumnasPadron elegidas={elegidas} parametros={parametros} onParametrosChange={onParametrosChange} />
       {barra}
     </div>
@@ -101,7 +101,7 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
 
   return <section aria-label="Padrón de afiliados" className="padron-tabla flex min-w-0 items-start">
     <div className="min-w-0 flex-1" aria-busy={estado.cargando || estado.refrescando || undefined}>
-      <DataTable titulo="Padrón de afiliados" columnas={columnas} filas={filas} total={total} paginas={paginas} estado={estado} tabla={tabla} mantenerEncabezados adaptable vacio={vacio}
+      <DataTable titulo="Padrón de afiliados" columnas={columnas} filas={filas} total={total} paginas={paginas} estado={estado} tabla={tabla} mantenerEncabezados adaptable barraUnaLinea vacio={vacio}
         barra={herramientas} subbarra={(activos.length > 0 || pendientes) && <ChipsFiltrosPadron activos={activos} pendientes={pendientes} quitar={quitar} limpiar={limpiar} />} />
     </div>
     {/* El hueco anima su ancho: la tabla se achica y se agranda con el panel.

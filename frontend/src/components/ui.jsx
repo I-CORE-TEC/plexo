@@ -43,7 +43,7 @@ export const Button = forwardRef(function Button({ variant = "primary", size = "
         "inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-colors",
         size === "sm" ? "h-9 px-3 text-md" : "h-10 px-4.5 text-md",
         disabled
-          ? "cursor-not-allowed bg-division text-texto-tenue"
+          ? "cursor-not-allowed bg-deshabilitado text-sobre-deshabilitado"
           : BOTON_VARIANTE[variant] || BOTON_VARIANTE.primary,
         className,
       )}
@@ -165,9 +165,11 @@ export function Ayuda({ children, etiqueta = "Ver ayuda", align = "left", classN
         aria-expanded={abierto}
         title={etiqueta}
         onClick={(e) => { e.preventDefault(); setAbierto((v) => !v); }}
-        className="inline-flex size-4 items-center justify-center rounded-full border border-borde text-micro font-bold leading-none text-texto-debil transition-colors hover:border-accent hover:text-accent"
+        className="group -m-1 inline-flex size-6 items-center justify-center rounded-full text-texto-debil transition-colors hover:text-accent"
       >
-        ?
+        {/* Área de toque de 24 px (WCAG 2.5.8) con el círculo visible de 16 px; el
+            margen negativo evita que el botón agrande la línea del título. */}
+        <span aria-hidden="true" className="inline-flex size-4 items-center justify-center rounded-full border border-borde text-micro font-bold leading-none transition-colors group-hover:border-accent">?</span>
       </button>
       {abierto && (
         <>
@@ -572,8 +574,9 @@ export function Tabs({ tabs, valor, onChange, className, variant = "pills" }) {
             )}
           >
             {t.label}
+            {t.cuenta != null && " "}
             {t.cuenta != null && (
-              <span className={cn("ml-1.5 text-xs tabular-nums", activa ? "text-accent" : "text-texto-tenue")}>
+              <span className={cn("ml-0.5 text-xs tabular-nums", activa ? "text-accent" : "text-texto-tenue")}>
                 {t.cuenta}
               </span>
             )}
