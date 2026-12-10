@@ -168,4 +168,8 @@ Los identificadores cambian en cada carga. Buscá los registros en pantalla por 
 
 En el estado inicial, el mes en curso tiene **7 atenciones financieras**. La historia preparada abarca los doce meses que terminan en el mes de la carga. Los totales esperados de esta guía son de septiembre con todas las áreas, salvo indicación expresa.
 
+## Nota técnica · reintentos de gastos
+
+Si una solicitud de registro se repite con la misma clave y los mismos datos, se reutiliza el gasto existente; si la clave ya corresponde a otros datos, se informa un conflicto. La validación de unicidad puede detectar una colisión antes del `INSERT`; el servicio vuelve a leer el gasto ganador sólo para la restricción `gasto_clave_reintento_unica`. Las demás validaciones siguen rechazando la carga, y una colisión detectada por la base de datos conserva su manejo actual. La regresión determinista de PostgreSQL fuerza al competidor entre la búsqueda inicial y `Gasto.save`; no se cambió el esquema. Para revertir, retirar la recuperación de validación y sus pruebas, sin tocar migraciones.
+
 **Documento imprimible:** abrí `guia-finanzas-central.html` en el navegador y usá **Ctrl+P**; puede guardarse como PDF. No necesita otro servidor.

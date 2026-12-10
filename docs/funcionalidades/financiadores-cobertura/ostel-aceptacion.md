@@ -2542,3 +2542,23 @@ OSTEL respondió el 04/12/2026 y su definición **reemplaza la decisión interna
 - La «auditoría» que menciona OSTEL no tiene fuente de importación hoy: la precedencia se resuelve entre filas de padrón y de bajas del mismo lote y el padrón guardado.
 - Una modificación que sólo cambia CODEMP, CARNET o NIV no los muestra en «antes y después» (sí queda en el historial al aplicar).
 - Sin CARNET + NIV en el archivo no hay control de duplicados por ese par; los de documento, CUIL y NUMERO siguen vigentes.
+
+## Base local de auditoría ERIC (#322) — 09/12/2026
+
+`backend/apps/financiadores/ostel_auditoria_eric.py` define una interfaz interna
+para eventos ya normalizados: código exacto y los literales TABVAL, FACTURA,
+NROBENE, NROPENS, CODEST, CODZON y LOGICO como texto o nulo. Conserva el orden
+y las repeticiones recibidos; no interpreta un archivo, agrupa eventos, asigna
+fechas o afiliados, ni modifica el padrón o la cobertura. Los literales se
+mantienen fuera de `repr` y de los mensajes de error.
+
+La clasificación no convierte B (eliminación lógica) en baja; V permanece como
+baja o vencimiento sin afirmar fecha ni finalización prestacional; F sólo se
+clasifica como auditoría futura. Los códigos M/N y C/D mantienen sus mitades
+anterior/posterior como clasificaciones distintas, sin emparejamiento. No hay
+diccionario de homologación disponible,
+por lo que esos siete valores permanecen sin homologar. La lectura del export,
+el historial por afiliado y su uso operativo esperan los contratos de OSTEL.
+
+Atlas F1: sin impacto — esta base local no modifica pantallas, decisiones o rutas de cobertura.
+Atlas F4: sin impacto — esta base local no modifica pantallas, decisiones o rutas de autorizaciones.
