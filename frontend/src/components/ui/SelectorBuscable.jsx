@@ -1,7 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button, Field, Input } from "@/components/ui";
 import { Icon } from "@/components/icons";
+import { usePosicionPanel } from "./usePosicionPanel";
 
 /** Selector presentacional: el consumidor conserva consulta, alcance y paginación. */
 export default function SelectorBuscable({ label, value, onChange, search, onSearchChange,
@@ -9,7 +10,6 @@ export default function SelectorBuscable({ label, value, onChange, search, onSea
   disabled = false, placeholder = "Buscar o seleccionar…", emptyMessage = "No hay coincidencias." }) {
   const [abierto, setAbierto] = useState(false);
   const [activo, setActivo] = useState(-1);
-  const [posicion, setPosicion] = useState(null);
   const campo = useRef(null);
   const panel = useRef(null);
   const listaId = useId();
@@ -34,29 +34,7 @@ export default function SelectorBuscable({ label, value, onChange, search, onSea
     document.addEventListener("pointerdown", salir);
     return () => document.removeEventListener("pointerdown", salir);
   }, [abierto, onSearchChange]);
-  useLayoutEffect(() => {
-    if (!abierto || disabled) { setPosicion(null); return undefined; }
-    const ubicar = () => {
-      const caja = campo.current?.getBoundingClientRect();
-      if (!caja || caja.bottom < 0 || caja.top > window.innerHeight) { setPosicion(null); return; }
-      const abajo = window.innerHeight - caja.bottom - 12;
-      const arriba = caja.top - 12;
-      const altura = Math.min(panel.current?.scrollHeight || 240, 300);
-      const invertir = abajo < altura && arriba > abajo;
-      const maxHeight = Math.max(0, Math.min(300, invertir ? arriba : abajo));
-      const width = Math.min(caja.width, window.innerWidth - 16);
-      const nueva = { left: Math.max(8, Math.min(caja.left, window.innerWidth - width - 8)), width, maxHeight,
-        top: invertir ? caja.top - Math.min(altura, maxHeight) - 4 : caja.bottom + 4 };
-      setPosicion((anterior) => anterior && Object.keys(nueva).every((k) => anterior[k] === nueva[k]) ? anterior : nueva);
-    };
-    ubicar();
-    const observador = new ResizeObserver(ubicar);
-    if (campo.current) observador.observe(campo.current);
-    if (panel.current) observador.observe(panel.current);
-    window.addEventListener("resize", ubicar);
-    window.addEventListener("scroll", ubicar, true);
-    return () => { observador.disconnect(); window.removeEventListener("resize", ubicar); window.removeEventListener("scroll", ubicar, true); };
-  }, [abierto, disabled]);
+  const posicion = usePosicionPanel({ abierto, deshabilitado: disabled, campo, panel });
 
   return <div className="min-w-0" onBlur={(e) => {
     if (!e.currentTarget.contains(e.relatedTarget) && !panel.current?.contains(e.relatedTarget)) cerrar();

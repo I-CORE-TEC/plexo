@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { errorDeRespuesta, tokens } from "@/api/client";
 import { query, useLista } from "@/api/queries";
 import { Icon } from "@/components/icons";
+import { Select } from "@/components/ui";
 import { EstadoError, EstadoVacio, SkeletonTabla } from "@/components/ui/estados";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
@@ -131,13 +132,13 @@ function Paginador({ pagina, paginas, total, tamano, desde, hasta, irA, cambiarT
       <div className="flex items-center gap-md">
         <label className="flex items-center gap-1.5 text-sm text-texto-debil">
           Filas
-          <select
+          <Select
             value={tamano}
             onChange={(e) => cambiarTamano(Number(e.target.value))}
-            className="h-8 rounded-md border border-campo-borde bg-superficie px-1.5 text-base outline-none"
+            className="h-8 w-20 bg-superficie px-1.5 text-base"
           >
             {TAMANOS.map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
+          </Select>
         </label>
         <div className="flex items-center gap-1">
           <button className={btn} onClick={() => irA(1)} disabled={pagina <= 1} aria-label="Primera página"><Icon name="chevronsLeft" size={15} /></button>
