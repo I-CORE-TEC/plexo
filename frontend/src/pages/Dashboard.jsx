@@ -6,7 +6,7 @@ import { api } from "@/api/client";
 import { useAuth } from "@/auth/AuthContext";
 import { useInstitucion } from "@/auth/InstitutionContext";
 import { Icon } from "@/components/icons";
-import { Badge, Card } from "@/components/ui";
+import { Badge, Card, Select } from "@/components/ui";
 import { EstadoError, EstadoVacio, Skeleton } from "@/components/ui/estados";
 import { useFiltroUrl } from "@/components/ui/filtros";
 import { antiguedad, casoId, duracionMinutos } from "@/lib/format";
@@ -244,10 +244,10 @@ function SolapasArea({ areas, tab, setTab }) {
   const items = [{ id: "general", nombre: "General" }, ...(areas || []).map((a) => ({ id: String(a.area_id), nombre: a.nombre }))];
   return <>
     <label className="sr-only" htmlFor="tablero-area">Área del tablero</label>
-    <select id="tablero-area" aria-label="Área del tablero" value={String(tab)} onChange={(e) => setTab(e.target.value)}
-      className="h-9 min-w-36 rounded-md border border-borde bg-superficie px-3 text-xs text-texto focus:border-accent focus:outline-none">
+    <Select id="tablero-area" aria-label="Área del tablero" value={String(tab)} onChange={(e) => setTab(e.target.value)}
+      className="h-9 w-auto min-w-36 bg-superficie px-3 text-xs text-texto">
       {items.map((it) => <option key={it.id} value={it.id}>{it.nombre}</option>)}
-    </select>
+    </Select>
   </>;
 }
 

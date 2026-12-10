@@ -2,11 +2,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Icon } from "@/components/icons";
-import { Button } from "@/components/ui";
+import { Badge, Button, Select } from "@/components/ui";
 import { FiltroSelect } from "@/components/ui/filtros";
 import { DataTable } from "@/components/ui/tabla";
 import { cn } from "@/lib/cn";
 import ColumnasPadron from "./ColumnasPadron";
+import { avisoCambioTitular, avisoVencimientoEdad } from "./vencimientoEdad";
 import { BuscadorPadron, ChipsFiltrosPadron, PanelFiltrosPadron, useBorradoresPadron } from "./FiltrosPadron";
 import "./PadronTabla.css";
 import { COLUMNAS_PADRON, cambiarConsultaPadron, cambiarEstadoPadron, estadoDerechoPadron, filtrosActivosPadron, obtenerColumnasPadron, ordenarPadron, tamanoPadron, valorColumnaPadron } from "./padronTablaEstado";
@@ -49,12 +50,14 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
   const actuales = useRef();
   actuales.current = { parametros, onParametrosChange };
   const columnas = COLUMNAS_PADRON.filter((c) => elegidas.includes(c.key)).map((col) => ({
-    key: col.key, label: col.label, orden: col.key,
+    key: col.key, label: col.label, orden: col.key, fijaIzq: col.key === "nombre",
     render: (fila) => {
       const titular = col.key === "titular_nombre" && fila.titular && fila.titular_nombre;
       const destino = fichaHref && (col.key === "nombre" ? fichaHref(fila) : titular ? fichaHref({ ...fila, id: fila.titular }) : null);
       const texto = valorColumnaPadron(fila, col, planes);
-      return destino ? <Link className="font-medium text-accent hover:underline" to={destino}>{texto}</Link> : texto;
+      const contenido = destino ? <Link className="font-medium text-accent hover:underline" to={destino}>{texto}</Link> : texto;
+      const avisos = col.key === "nombre" ? [avisoVencimientoEdad(fila.vencimiento_edad), avisoCambioTitular(fila.vence_cambio_titular)].filter(Boolean) : [];
+      return avisos.length ? <div className="flex flex-wrap items-center gap-2">{contenido}{avisos.map((aviso) => <Badge key={aviso.titulo} tone={aviso.tono} className="max-sm:h-auto max-sm:whitespace-normal max-sm:py-0.5">{aviso.texto}</Badge>)}</div> : contenido;
     },
   }));
   if (renderAcciones) columnas.push({ key: "acciones", label: "Acciones", fija: true, render: renderAcciones });
@@ -81,17 +84,17 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
   };
   const herramientas = <>
     <BuscadorPadron key={reinicioBusqueda} parametros={parametros} editarTexto={editarTexto} aplicarYa={aplicarYa} />
-    <select aria-label="Estado" value={estadoActual} onChange={(e) => onParametrosChange(cambiarEstadoPadron(parametros, e.target.value))}
-      className={cn("h-8 rounded-md border border-campo-borde bg-superficie px-2 text-base text-texto-medio outline-none focus:border-accent", estadoActual !== "vigentes" && "border-accent-100 bg-accent-50 text-accent")}>
+    <Select aria-label="Estado" value={estadoActual} onChange={(e) => onParametrosChange(cambiarEstadoPadron(parametros, e.target.value))}
+      className={cn("h-8 w-auto min-w-[8rem] bg-superficie px-2 text-base text-texto-medio", estadoActual !== "vigentes" && "border-accent-100 bg-accent-50 text-accent")}>
       {ESTADOS.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
-    </select>
+    </Select>
     <FiltroSelect className="max-w-[10rem]" etiqueta="Plan" todos="Todos los planes" valor={parametros.get("plan") || ""} onChange={(valor) => cambiar("plan", valor)} opciones={planes.map((p) => ({ value: String(p.id), label: p.nombre }))} />
     <button type="button" aria-expanded={abierto} aria-controls={panel ? idPanel : undefined} onClick={() => (abierto ? cerrarPanel() : setFase("abriendo"))}
       className={cn("inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent", abierto || activos.length ? "bg-accent-50 text-accent" : "text-texto-suave hover:bg-superficie-2")}>
       <Icon name="filter" size={15} />Filtros{activos.length > 0 && <span className="rounded-pill bg-accent px-1.5 text-xs font-semibold tabular-nums text-sobre-accent">{activos.length}</span>}
     </button>
     {/* Lo que cambia la vista (no el resultado) va a la derecha, junto a la densidad. */}
-    <div className="ml-auto flex items-center gap-md">
+    <div className="ml-auto flex shrink-0 items-center gap-md">
       <ColumnasPadron elegidas={elegidas} parametros={parametros} onParametrosChange={onParametrosChange} />
       {barra}
     </div>
@@ -101,7 +104,7 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
 
   return <section aria-label="Padrón de afiliados" className="padron-tabla flex min-w-0 items-start">
     <div className="min-w-0 flex-1" aria-busy={estado.cargando || estado.refrescando || undefined}>
-      <DataTable titulo="Padrón de afiliados" columnas={columnas} filas={filas} total={total} paginas={paginas} estado={estado} tabla={tabla} mantenerEncabezados adaptable vacio={vacio}
+      <DataTable titulo="Padrón de afiliados" columnas={columnas} filas={filas} total={total} paginas={paginas} estado={estado} tabla={tabla} mantenerEncabezados adaptable barraUnaLinea vacio={vacio}
         barra={herramientas} subbarra={(activos.length > 0 || pendientes) && <ChipsFiltrosPadron activos={activos} pendientes={pendientes} quitar={quitar} limpiar={limpiar} />} />
     </div>
     {/* El hueco anima su ancho: la tabla se achica y se agranda con el panel.

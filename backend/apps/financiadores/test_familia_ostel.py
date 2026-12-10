@@ -10,6 +10,7 @@ from rest_framework.test import APITestCase
 from apps.accounts.models import Usuario
 from . import models as m
 from .ostel_synthetic import COLUMNAS, Lote, generar_xlsx, _persona
+from .test_equivalencias_ostel import cargar_catalogo_ostel
 
 
 class FamiliaOstelFixture:
@@ -18,13 +19,14 @@ class FamiliaOstelFixture:
         self.user = Usuario.objects.create_user("familia-ostel@example.invalid")
         self.member = m.MembresiaFinanciador.objects.create(financiador=self.org, usuario=self.user, rol="operador")
         self.client.force_authenticate(self.user)
+        cargar_catalogo_ostel(self.org)
         self.base = f"/api/financiadores/{self.org.pk}/"
         self.raiz = dict(zip(COLUMNAS, _persona(1)))
 
     def importar(self, intermedias=(), raiz_primero=False, integrante_extra=None, raiz_extra=None):
-        integrante = _persona(2, NUMERO="000002", CUILTIT=self.raiz["CUIL"], NROAFI=self.raiz["NROAFI"],
-                              **(integrante_extra or {}))
-        raiz = _persona(1, **{"NUMERO": "000001", "CUILTIT": self.raiz["CUIL"], **(raiz_extra or {})})
+        integrante = _persona(2, **{"NUMERO": "000002", "CUILTIT": self.raiz["CUIL"], "NROAFI": self.raiz["NROAFI"],
+                                    **(integrante_extra or {})})
+        raiz = _persona(1, **{"NUMERO": "000001", "CUILTIT": self.raiz["CUIL"], "CODPAR": "AAA", **(raiz_extra or {})})
         filas = (raiz, *intermedias, integrante) if raiz_primero else (integrante, *intermedias, raiz)
         archivo = generar_xlsx(Lote("familia", filas))
         respuesta = self.client.post(self.base + "previsualizar-ostel/", {
@@ -70,7 +72,7 @@ class FamiliaOstelTests(FamiliaOstelFixture, APITestCase):
         titular = m.Afiliado.objects.get(cuil=self.raiz["CUIL"])
         self.assertEqual(propuesta.data, {"titular": titular.pk, "revision": self.familiar.revision,
                                          "revision_titular": titular.revision, "parentesco": "",
-                                         "observaciones": ["NROREF sin informar: se usa CUILTIT."]})
+                                         "observaciones": []})
         original = m.Importacion.objects.values().get(pk=self.lote.pk)
         respuesta = self.confirmar(propuesta.data)
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
@@ -122,7 +124,7 @@ class FamiliaOstelTests(FamiliaOstelFixture, APITestCase):
         propuesta = self.proponer().data
         originales = json.loads(json.dumps(self.lote.filas))
         variantes = []
-        for campo, valor in (("CUILTIT", ""), ("CUILTIT", "123"), ("CUIL", self.raiz["CUIL"])):
+        for campo, valor in (("CUILTIT", "123"), ("CUIL", self.raiz["CUIL"])):
             filas = json.loads(json.dumps(originales))
             filas[0]["original"][campo] = valor
             variantes.append(filas)
@@ -193,8 +195,8 @@ class FamiliaOstelTests(FamiliaOstelFixture, APITestCase):
 
 
 class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
-    """DI-4 (decisión interna en nombre de OSTEL): CUILTIT identifica, NROREF corrobora."""
-    DISCORDANTE = "NROREF y CUILTIT identifican titulares distintos; requiere revisión. No se elige uno automáticamente."
+    """Definición de OSTEL (04/12/2026, #320): NROAFI + CODEMP + CODPAR AAA identifica al titular; CUILTIT y NROREF corroboran."""
+    DISCORDANTE = "NROREF y NROAFI + CODEMP identifican titulares distintos; requiere revisión. No se elige uno automáticamente."
 
     def texto_error(self, respuesta):
         return json.dumps(respuesta.data, ensure_ascii=False)
@@ -226,7 +228,7 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
         historia = m.HistorialAfiliacion.objects.filter(afiliado=self.familiar).latest("pk")
         self.assertEqual(historia.cambios, {"titular_id": {"anterior": None, "nuevo": titular.pk},
                                             "parentesco": {"anterior": "", "nuevo": "hija"}})
-        self.assertIn("Parentesco por equivalencia interna CODPAR v2026-12-02-interna.", historia.motivo)
+        self.assertIn("Parentesco por catálogo PARIENTE de OSTEL v2026-12-09-catalogo-ostel.", historia.motivo)
 
     def test_nroref_discordante_con_cuiltit_requiere_revision_sin_mutar(self):
         self.importar((_persona(3, NUMERO="000003"),), integrante_extra={"NROREF": "000003"})
@@ -246,12 +248,12 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
         self.lote.save(update_fields=["filas"])
         self.rechazadas("NROREF es ambiguo en el lote; requiere revisión.")
 
-    def test_nroref_ausente_del_lote_usa_cuiltit_con_nota_historica(self):
+    def test_nroref_ausente_del_lote_usa_nroafi_codemp_con_nota_historica(self):
         self.importar(integrante_extra={"NROREF": "999999"})
         propuesta = self.proponer()
         self.assertEqual(propuesta.status_code, 200, getattr(propuesta, "data", None))
         self.assertEqual(propuesta.data["observaciones"], [
-            "NROREF no coincide con ningún NUMERO del lote (excepción histórica o titular fuera del lote): se usa CUILTIT."])
+            "NROREF no coincide con ningún NUMERO del lote (excepción histórica o titular fuera del lote): se usa NROAFI + CODEMP."])
         self.assertEqual(self.confirmar(propuesta.data).status_code, 200)
         self.assertEqual(m.Afiliado.objects.get(pk=self.familiar.pk).titular.cuil, self.raiz["CUIL"])
 
@@ -264,7 +266,7 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
         self.assertEqual(self.confirmar(self.proponer().data).status_code, 200)
 
     def test_confirmar_completa_parentesco_vacio(self):
-        self.importar(integrante_extra={"CODPAR": "CO", "SEXO": "M"})
+        self.importar(integrante_extra={"CODPAR": "CO1", "SEXO": "M"})
         propuesta = self.proponer().data
         self.assertEqual(propuesta["parentesco"], "conyuge")
         self.assertEqual(self.confirmar(propuesta).data["parentesco"], "conyuge")
@@ -272,7 +274,7 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
         self.assertEqual(self.familiar.parentesco, "conyuge")
 
     def test_parentesco_existente_no_se_reemplaza(self):
-        self.importar(integrante_extra={"CODPAR": "CO", "SEXO": "M"})
+        self.importar(integrante_extra={"CODPAR": "CO1", "SEXO": "M"})
         self.familiar.parentesco = "conviviente"
         self.familiar.save(update_fields=["parentesco"])
         propuesta = self.proponer().data
@@ -293,7 +295,7 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
     def test_solo_cuiltit_sin_nroref_vincula_como_antes(self):
         self.importar()
         propuesta = self.proponer()
-        self.assertEqual(propuesta.data["observaciones"], ["NROREF sin informar: se usa CUILTIT."])
+        self.assertEqual(propuesta.data["observaciones"], [])
         respuesta = self.confirmar(propuesta.data)
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
         historia = m.HistorialAfiliacion.objects.filter(afiliado=self.familiar).latest("pk")
@@ -306,10 +308,74 @@ class FamiliaOstelNrorefTests(FamiliaOstelFixture, APITestCase):
         propuesta = self.proponer()
         self.assertEqual(propuesta.status_code, 200, getattr(propuesta, "data", None))
         self.assertEqual(propuesta.data["observaciones"], [
-            "NROREF no coincide con ningún NUMERO del lote (excepción histórica o titular fuera del lote): se usa CUILTIT."])
+            "NROREF no coincide con ningún NUMERO del lote (excepción histórica o titular fuera del lote): se usa NROAFI + CODEMP."])
 
     def test_nroref_numerico_coincide_con_numero_numerico_del_titular(self):
         self.importar(raiz_extra={"NUMERO": "1"}, integrante_extra={"NROREF": 1.0})
         propuesta = self.proponer()
         self.assertEqual(propuesta.status_code, 200, getattr(propuesta, "data", None))
         self.assertEqual(propuesta.data["observaciones"], [])
+
+
+class FamiliaOstelNroafiCodempTests(FamiliaOstelFixture, APITestCase):
+    """#320: el grupo se arma por NROAFI + CODEMP; CUILTIT y NROREF sólo corroboran cuando vienen."""
+
+    def rechazada(self):
+        antes = self.huella()
+        self.assertEqual(self.proponer().status_code, 400)
+        self.assertEqual(self.confirmar({"titular": 1, "revision": 1, "revision_titular": 1}).status_code, 400)
+        self.assertEqual(self.huella(), antes)
+
+    def test_grupo_sin_cuiltit_se_arma_por_nroafi_y_codemp(self):
+        self.importar(integrante_extra={"CUILTIT": None})
+        titular = m.Afiliado.objects.get(cuil=self.raiz["CUIL"])
+        propuesta = self.proponer()
+        self.assertEqual(propuesta.status_code, 200, getattr(propuesta, "data", None))
+        self.assertEqual(propuesta.data["titular"], titular.pk)
+        self.assertEqual(propuesta.data["observaciones"], ["CUILTIT sin informar: el grupo se arma por NROAFI + CODEMP."])
+        respuesta = self.confirmar(propuesta.data)
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.familiar.refresh_from_db()
+        self.assertEqual(self.familiar.titular_id, titular.pk)
+
+    def test_otro_codemp_con_mismo_nroafi_no_es_el_mismo_grupo(self):
+        self.importar(integrante_extra={"CODEMP": "OTRA-EMPRESA"})
+        self.rechazada()
+
+    def test_grupo_sin_codpar_aaa_va_a_revision(self):
+        self.importar(raiz_extra={"CODPAR": "00"})
+        self.rechazada()
+
+    def test_dos_titulares_aaa_en_el_grupo_van_a_revision(self):
+        otro = _persona(3, NUMERO="000003", NROAFI=self.raiz["NROAFI"], CODPAR="AAA")
+        self.importar((otro,))
+        self.rechazada()
+
+    def test_cuiltit_que_senala_a_otra_persona_va_a_revision(self):
+        otra = _persona(3, NUMERO="000003")
+        self.importar((otra,), integrante_extra={"CUILTIT": dict(zip(COLUMNAS, otra))["CUIL"]})
+        self.rechazada()
+
+    def test_nroref_no_reemplaza_a_cuiltit_ausente_si_contradice_al_grupo(self):
+        self.importar((_persona(3, NUMERO="000003"),), integrante_extra={"CUILTIT": None, "NROREF": "000003"})
+        self.rechazada()
+
+    def test_nroref_coherente_corrobora_sin_cuiltit(self):
+        self.importar(integrante_extra={"CUILTIT": None, "NROREF": "000001"})
+        propuesta = self.proponer()
+        self.assertEqual(propuesta.status_code, 200, getattr(propuesta, "data", None))
+        self.assertEqual(self.confirmar(propuesta.data).status_code, 200)
+
+    def test_niv_contradictorio_con_aaa_va_a_revision(self):
+        self.importar(raiz_extra={"NIV": "01"})
+        self.rechazada()
+
+    def test_niv_cero_sin_aaa_va_a_revision(self):
+        self.importar(integrante_extra={"NIV": "00"})
+        self.rechazada()
+
+    def test_niv_cero_del_titular_y_nivel_del_integrante_no_definen_parentesco(self):
+        self.importar(raiz_extra={"NIV": "00"}, integrante_extra={"NIV": "01"})
+        propuesta = self.proponer()
+        self.assertEqual(propuesta.status_code, 200, getattr(propuesta, "data", None))
+        self.assertEqual(propuesta.data["parentesco"], "")

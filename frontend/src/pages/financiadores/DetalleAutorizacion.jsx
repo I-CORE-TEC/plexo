@@ -5,7 +5,10 @@ import { api } from "@/api/client";
 import { POR_PAGINA } from "@/api/queries";
 import { errorFinanciador } from "@/api/financiadores";
 import { Ayuda, Badge, Button, Field, Input, Modal, Select, Spinner, Textarea } from "@/components/ui";
+import EtiquetaPlazo from "@/components/financiadores/EtiquetaPlazo";
+import { Paginacion } from "@/components/ui/paginacion";
 import { fechaHora, plural } from "@/lib/format";
+import { textoSinAcciones } from "@/lib/plazoAutorizacion";
 
 export const ESTADOS_AUTORIZACION = {
   pendiente: "Pendiente", observada: "Observada", aprobada: "Aprobada",
@@ -24,16 +27,10 @@ export function ErrorAutorizacion({ error, reintentar }) {
   </div>;
 }
 
+// Envoltorio de la paginación compartida: lo usan la bandeja, el caso y la ficha del afiliado.
 export function PaginasAutorizacion({ consulta, pagina, cambiar }) {
-  const total = consulta.data?.count ?? 0;
-  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
-  return <div className="flex flex-wrap items-center justify-between gap-3 border-t border-division p-4 text-sm">
-    <span>{plural(total, "solicitud", "solicitudes")} · {total === 0 ? "Sin páginas" : `Página ${pagina} de ${paginas}`}</span>
-    <div className="flex gap-2">
-      <Button type="button" size="sm" variant="secondary" disabled={pagina <= 1 || consulta.isFetching} onClick={() => cambiar(pagina - 1)}>Anterior</Button>
-      <Button type="button" size="sm" variant="secondary" disabled={total === 0 || !consulta.data?.next || consulta.isFetching} onClick={() => cambiar(pagina + 1)}>Siguiente</Button>
-    </div>
-  </div>;
+  return <Paginacion pagina={pagina} total={consulta.data?.count ?? 0} tamanio={POR_PAGINA} onCambiar={cambiar}
+    etiqueta={["solicitud", "solicitudes"]} cargando={consulta.isFetching} />;
 }
 
 export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuardado, onVerSolicitud, ocupadoClinica = false, consultaPrescripciones = false }) {
@@ -48,7 +45,7 @@ export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuar
     {consulta.isLoading ? <Spinner label="Consultando solicitud…" /> : consulta.error ? <ErrorAutorizacion error={consulta.error} reintentar={consulta.refetch} /> : d && <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2"><EstadoAutorizacion estado={d.estado} /><Badge tone="gray">{d.origen === "manual" ? "Manual" : "Institución"}</Badge>{d.urgente && <Badge tone="error">Urgente</Badge>}</div>
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        {[["Institución", d.institucion_nombre], ["Financiador", d.financiador_nombre], ["Afiliado", d.afiliado_nombre], ["Número de afiliado", d.afiliado_numero], ["Documento", d.documento], ["Prestación", d.prestacion_nombre], ["Cantidad solicitada", d.cantidad_solicitada], ["Plazo de respuesta", d.plazo_respuesta ? fechaHora(d.plazo_respuesta) : "Sin plazo de respuesta"], ["Cargada por", d.creado_por_nombre], ["Fecha de carga", fechaHora(d.creado)]].map(([label, valor]) => <div key={label}><dt className="text-texto-debil">{label}</dt><dd className="mt-1 break-words font-semibold">{valor ?? "—"}</dd></div>)}
+        {[["Institución", d.institucion_nombre], ["Financiador", d.financiador_nombre], ["Afiliado", d.afiliado_nombre], ["Número de afiliado", d.afiliado_numero], ["Documento", d.documento], ["Prestación", d.prestacion_nombre], ["Cantidad solicitada", d.cantidad_solicitada], ["Plazo de respuesta", d.plazo_respuesta ? <span className="inline-flex flex-wrap items-center gap-2">{fechaHora(d.plazo_respuesta)}<EtiquetaPlazo plazo={d.plazo_respuesta} estado={d.estado} /></span> : "Sin plazo de respuesta"], ["Cargada por", d.creado_por_nombre], ["Fecha de carga", fechaHora(d.creado)]].map(([label, valor]) => <div key={label}><dt className="text-texto-debil">{label}</dt><dd className="mt-1 break-words font-semibold">{valor ?? "—"}</dd></div>)}
       </dl>
       {d.anterior && <div className="flex flex-wrap items-center gap-2 rounded-md bg-superficie-2 p-3 text-sm"><span>Solicitud anterior: #{d.anterior}</span>{onVerSolicitud && <Button type="button" size="sm" variant="secondary" onClick={() => onVerSolicitud(d.anterior)}>Ver antecedente {d.anterior}</Button>}</div>}
       <section><h3 className="font-semibold">Justificación para el financiador</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm">{d.justificacion}</p></section>
@@ -59,7 +56,7 @@ export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuar
       </section>}
       {Number(d.cantidad_aprobada) > 0 && <section className="rounded-md bg-superficie-2 p-3 text-sm">
         <h3 className="font-semibold">Alcance de la aprobación</h3>
-        <p className="mt-1">{d.cantidad_aprobada} unidades · Del {fecha(d.vigencia_desde)} al {fecha(d.vigencia_hasta)}</p>
+        <p className="mt-1">{plural(Number(d.cantidad_aprobada), "unidad", "unidades")} · Del {fecha(d.vigencia_desde)} al {fecha(d.vigencia_hasta)}</p>
         <p className="mt-1">Disponibles: {d.cantidades?.disponible ?? "—"} · Comprometidas: {d.cantidades?.comprometida ?? "—"} · Realizadas: {d.cantidades?.consumida ?? "—"}</p>
         {d.numero_externo && <p className="mt-1">Número externo: {d.numero_externo}</p>}
       </section>}
@@ -114,12 +111,12 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
     } : accion === "reenviar" ? { justificacion: formulario.justificacion.trim() } : { motivo: formulario.motivo.trim() };
     try {
       await api.post(`/autorizaciones-cobertura/${d.id}/${accion}/?${new URLSearchParams(ambito)}`, { ...body, revision: d.revision, clave: clave.current });
-      await onGuardado("Solicitud actualizada. La decisión no registra una prestación realizada.");
+      await onGuardado("Solicitud actualizada. La decisión no registra una prestación realizada.", { accion, id: d.id });
     } catch (e) { setError(e); }
     finally { enVuelo.current = false; setOcupado(false); }
   }
 
-  if (!d.puede_resolver && !d.puede_reenviar && !d.puede_anular) return <p className="text-sm text-texto-debil">Esta solicitud está disponible sólo para consulta con tu acceso actual.</p>;
+  if (!d.puede_resolver && !d.puede_reenviar && !d.puede_anular) return <p className="text-sm text-texto-debil">{textoSinAcciones(d.motivo_sin_acciones, d.plazo_respuesta, fechaHora)}</p>;
   return <section className="space-y-3 border-t border-division pt-4">
     {!accion ? <div className="flex flex-wrap gap-2">
       {d.puede_resolver && <><Button disabled={bloqueado} onClick={() => setAccion("resolver")}>Resolver solicitud</Button><Ayuda>Aprobar habilita la prestación dentro de su vigencia y cantidad. No registra una atención realizada, no aumenta el cupo del plan ni acepta un copago.</Ayuda></>}

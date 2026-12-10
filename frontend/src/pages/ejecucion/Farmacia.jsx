@@ -104,17 +104,17 @@ export default function Farmacia() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs tabs={TABS} valor={tab} onChange={setTab} variant="underline" className="w-auto" />
-        <select
+        <Select
           aria-label="Depósito"
           value={deposito}
           onChange={(e) => setDeposito(e.target.value)}
-          className="h-9 rounded-md border border-campo-borde bg-superficie px-2 text-md outline-none focus:border-accent"
+          className="h-9 w-56 bg-superficie px-2 text-md"
         >
           <option value="">Todos los depósitos</option>
           {depositos.filas.map((d) => (
             <option key={d.id} value={d.id}>{d.nombre}</option>
           ))}
-        </select>
+        </Select>
       </div>
 
       {tab === "alertas" && (

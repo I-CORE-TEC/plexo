@@ -194,15 +194,19 @@ export function MiCuenta() {
     } finally { setOcupado(""); }
   }
 
-  return <div className="mx-auto max-w-3xl space-y-5 px-4 py-8">
-    <Link to="/directorio" className="inline-block text-sm text-accent underline">Volver a mi espacio de trabajo</Link>
-    <header><h1 className="text-xl font-bold">Mi cuenta institucional</h1><p className="mt-1 break-all text-sm text-texto-debil">{user?.email}</p></header>
+  // Identifica la cuenta para el gestor de contraseñas: sin este campo, el
+  // navegador pone el email actual en «Nuevo email» al autocompletar.
+  const usuarioOculto = <input type="text" name="username" autoComplete="username" value={user?.email || ""} readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />;
+
+  return <div className="mx-auto max-w-3xl space-y-5 p-lg sm:p-[30px]">
+    <header><h1 className="text-xl font-bold">Mi cuenta</h1><p className="mt-1 break-all text-sm text-texto-debil">{user?.email}</p></header>
     {simulacion ? <Aviso error>Finalizá la simulación antes de gestionar tu cuenta.</Aviso> : <>
       <Aviso error>{error}</Aviso>
       <Card className="p-5 sm:p-6">
         <h2 className="mb-2 text-lg font-bold">Cambiar contraseña</h2>
         <p className="mb-4 text-sm text-texto-debil">Al guardarla se cerrarán todas tus sesiones y tendrás que ingresar nuevamente.</p>
         <form onSubmit={cambiarPassword} className="space-y-4" aria-busy={ocupado === "password"}>
+          {usuarioOculto}
           <Field label="Contraseña actual"><Input type="password" value={actualPassword} onChange={(e) => setActualPassword(e.target.value)} autoComplete="current-password" required /></Field>
           <PasswordNueva password={nuevaPassword} confirmar={confirmarPassword} onPassword={setNuevaPassword} onConfirmar={setConfirmarPassword} />
           <Button type="submit" disabled={!!ocupado || !actualPassword || !nuevaPassword || nuevaPassword !== confirmarPassword}>{ocupado === "password" ? "Guardando…" : "Cambiar contraseña"}</Button>
@@ -212,7 +216,8 @@ export function MiCuenta() {
         <h2 className="mb-2 text-lg font-bold">Cambiar email de ingreso</h2>
         <p className="mb-4 text-sm text-texto-debil">Tu email actual seguirá vigente hasta confirmar el enlace enviado al nuevo correo.</p>
         <form onSubmit={cambiarEmail} className="space-y-4" aria-busy={ocupado === "email"}>
-          <Field label="Nuevo email"><Input type="email" value={nuevoEmail} onChange={(e) => setNuevoEmail(e.target.value)} autoComplete="email" required /></Field>
+          {usuarioOculto}
+          <Field label="Nuevo email"><Input type="email" name="nuevo-correo-de-ingreso" value={nuevoEmail} onChange={(e) => setNuevoEmail(e.target.value)} autoComplete="off" required /></Field>
           <Field label="Contraseña actual"><Input type="password" value={actualEmailPassword} onChange={(e) => setActualEmailPassword(e.target.value)} autoComplete="current-password" required /></Field>
           {solicitado && <Aviso>Solicitud aceptada. Si puede completarse el cambio, recibirás instrucciones en el nuevo correo. Esto no confirma la entrega.</Aviso>}
           <Button type="submit" disabled={!!ocupado || !actualEmailPassword || !nuevoEmail.trim()}>{ocupado === "email" ? "Solicitando…" : "Solicitar cambio de email"}</Button>

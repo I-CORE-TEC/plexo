@@ -130,8 +130,8 @@ class PrevalidacionOstelTests(TestCase):
         contenido = cambiar(archivo(), "xl/worksheets/sheet1.xml",
                             lambda d: d.replace(b'<row r="1">', b'<row r="2">').replace(b'1"', b'2"'))
         self.assertIn("encabezado_ausente", self.codigos(ostel.prevalidar_ostel(contenido)))
-        resultado = ostel.prevalidar_ostel(archivo(encabezados=ostel.COLUMNAS[:-1]))
-        self.assertEqual(resultado.anomalias, (ostel.Anomalia("encabezado_incorrecto", "Hoja1", 1, 40),))
+        resultado = ostel.prevalidar_ostel(archivo(encabezados=ostel.COLUMNAS[:38]))
+        self.assertEqual(resultado.anomalias, (ostel.Anomalia("encabezado_incorrecto", "Hoja1", 1, 39),))
 
     def test_archivos_invalidos_y_limites(self):
         for contenido in (b"", b"no zip", "no bytes"):
@@ -350,7 +350,7 @@ def demo():
 
 
 class CuiltitOstelTests(TestCase):
-    """Desde la entrega del 26/10/2026 CUILTIT (columna 40) es obligatorio."""
+    """CUILTIT y MOROSO (desde la columna 40) son opcionales (#319)."""
 
     def fila(self, cuiltit="20990185011"):
         return [f"FICTICIO-{i:02}" for i in range(39)] + [cuiltit]
@@ -362,9 +362,37 @@ class CuiltitOstelTests(TestCase):
         self.assertEqual([f.celdas[39].valor for f in resultado.filas["Hoja1"]],
                          ["00990185011", "20990185011"])
 
-    def test_archivo_de_39_columnas_es_encabezado_incorrecto(self):
-        resultado = ostel.prevalidar_ostel(archivo([self.fila()[:39]], encabezados=ostel.COLUMNAS[:39]))
-        self.assertEqual(resultado.anomalias, (ostel.Anomalia("encabezado_incorrecto", "Hoja1", 1, 40),))
+    def test_archivo_de_39_columnas_es_valido(self):
+        resultado = ostel.prevalidar_ostel(archivo([self.fila()[:39]], encabezados=ostel.BASE))
+        self.assertEqual(resultado.anomalias, ())
+        self.assertEqual(resultado.columnas, {"Hoja1": ostel.BASE})
+        self.assertEqual(len(resultado.filas["Hoja1"][0].celdas), 39)
+
+    def test_formatos_validos_con_cuiltit_y_moroso(self):
+        casos = (
+            (ostel.COLUMNAS, ostel.COLUMNAS),
+            (ostel.BASE + ("MOROSO",), ostel.BASE + ("MOROSO",)),
+            (ostel.BASE + ("CUILTIT", "MOROSO"), ostel.BASE + ("CUILTIT", "MOROSO")),
+            (ostel.BASE + ("MOROSO", "CUILTIT"), ostel.BASE + ("MOROSO", "CUILTIT")),
+        )
+        for encabezados, esperado in casos:
+            with self.subTest(encabezados=encabezados[39:]):
+                fila = self.fila()[:39] + ["valor"] * (len(encabezados) - 39)
+                resultado = ostel.prevalidar_ostel(archivo([fila], encabezados=encabezados))
+                self.assertEqual(resultado.anomalias, ())
+                self.assertEqual(resultado.columnas, {"Hoja1": esperado})
+
+    def test_columna_opcional_repetida_o_tras_un_hueco_es_incorrecta(self):
+        resultado = ostel.prevalidar_ostel(archivo(
+            [self.fila()], encabezados=ostel.BASE + ("CUILTIT", "CUILTIT")))
+        self.assertEqual(resultado.anomalias, (ostel.Anomalia("encabezado_incorrecto", "Hoja1", 1, 41),))
+        resultado = ostel.prevalidar_ostel(archivo(
+            [self.fila()], encabezados=ostel.BASE + (None, "MOROSO")))
+        self.assertIn(ostel.Anomalia("encabezado_incorrecto", "Hoja1", 1, 41), resultado.anomalias)
+
+    def test_39_columnas_con_dato_en_la_40_es_columna_adicional(self):
+        resultado = ostel.prevalidar_ostel(archivo([self.fila()], encabezados=ostel.BASE))
+        self.assertEqual(resultado.anomalias, (ostel.Anomalia("columna_adicional", "Hoja1", 2, 40),))
 
     def test_columna_40_con_otro_encabezado_es_incorrecta(self):
         for encabezado in ("CUILTIT ", "cuiltit", "OTRA"):

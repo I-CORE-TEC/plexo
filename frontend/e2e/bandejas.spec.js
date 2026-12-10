@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { entrar } from "./apoyo";
+import { opcionesDe } from "./helpers/combobox";
 
 /**
  * Bandeja de tareas. Lo importante es que cada pestaña sea un filtro DEL
@@ -59,7 +60,7 @@ test.describe("Bandeja", () => {
     await expect(buscador).toBeVisible();
     await buscador.fill("Quiroga");
     await expect.poll(async () => {
-      const opciones = await dialogo.locator('select[aria-label="Paciente"] option').allTextContents();
+      const opciones = (await opcionesDe(dialogo.getByRole("combobox", { name: "Paciente", exact: true }))).map((o) => o.label);
       return opciones.some((o) => /Quiroga/.test(o));
     }).toBe(true);
 

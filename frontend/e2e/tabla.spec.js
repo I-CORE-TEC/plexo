@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { entrar, sinDesborde } from "./apoyo";
+import { elegirOpcion } from "./helpers/combobox";
 
 /**
  * La tabla de Casos. Cubre el fallo que motivó construirla: las 17 pantallas
@@ -106,7 +107,7 @@ test.describe("Tabla de casos", () => {
     };
     expect(await total()).toBe(todos);
 
-    await page.getByLabel("Filtrar por estado").selectOption({ label: "En espera" });
+    await elegirOpcion(page.getByLabel("Filtrar por estado"), { label: "En espera" });
     await expect.poll(total).toBeLessThan(todos);
     expect(await total()).toBeGreaterThan(0);
   });

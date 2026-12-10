@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion } from "./helpers/combobox";
 
 const institucion = { id: 2, nombre: "Hospital Escuela" };
 const lista = (results) => ({ count: results.length, results, next: null, previous: null });
@@ -45,7 +46,7 @@ async function escenario(page, { valores = [], sensible = false, permiteSensible
 }
 
 async function abrirValores(page) {
-  await page.getByLabel("Atención configurada", { exact: false }).selectOption("1");
+  await elegirOpcion(page.getByLabel("Atención configurada", { exact: false }), "1");
   await page.getByRole("button", { name: /^Materiales/ }).click();
   return page.getByRole("list", { name: "Valores del componente", exact: true });
 }
@@ -133,9 +134,9 @@ for (const tipo of ["prestacion", "componente"]) {
       const { escrituras } = await escenario(page);
       if (tipo === "prestacion") {
         await page.getByRole("button", { name: "Configurar otra atención", exact: true }).click();
-        await page.getByLabel("Atención del flujo publicado").selectOption("45");
+        await elegirOpcion(page.getByLabel("Atención del flujo publicado"), "45");
       } else {
-        await page.getByLabel("Atención configurada", { exact: false }).selectOption("1");
+        await elegirOpcion(page.getByLabel("Atención configurada", { exact: false }), "1");
         await page.getByRole("button", { name: "Agregar componente", exact: true }).click();
         await page.getByLabel("Nombre", { exact: true }).fill("Insumos descartables");
       }

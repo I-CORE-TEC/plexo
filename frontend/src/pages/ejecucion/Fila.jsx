@@ -6,7 +6,7 @@ import { useAccion, useLista } from "@/api/queries";
 import { useAuth } from "@/auth/AuthContext";
 import { useInstitucion } from "@/auth/InstitutionContext";
 import { Icon } from "@/components/icons";
-import { Badge, Button } from "@/components/ui";
+import { Badge, Button, Select } from "@/components/ui";
 import { EstadoError, EstadoVacio, Skeleton } from "@/components/ui/estados";
 import { useToast } from "@/components/ui/toast";
 import { antiguedad, casoId } from "@/lib/format";
@@ -213,14 +213,14 @@ export default function Fila() {
           <p className="text-base text-texto-debil">FIFO + urgencia · se llama desde cada box</p>
         </div>
         {areas.length > 1 && (
-          <select
+          <Select
             aria-label="Área de la fila"
             value={areaSel ?? ""}
             onChange={(e) => setAreaSel(Number(e.target.value))}
-            className="h-9 rounded-md border border-campo-borde bg-superficie px-2 text-md outline-none focus:border-accent"
+            className="h-9 w-56 bg-superficie px-2 text-md"
           >
             {areas.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
-          </select>
+          </Select>
         )}
         <div className="text-right">
           <div className="text-cifra font-extrabold leading-none tabular-nums">{fila.length}</div>

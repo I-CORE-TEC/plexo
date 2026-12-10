@@ -25,7 +25,7 @@ from apps.demo.claves import clave_demo
 from apps.demo.entorno import exigir_entorno_de_prueba
 from apps.farmacia import motor as farmacia_motor
 from apps.farmacia.models import Deposito, Insumo, LineaPedido, Lote, Pedido
-from apps.financiadores import autorizaciones, models as m, vigencias
+from apps.financiadores import autorizaciones, fin_cobertura, models as m, vigencias
 from apps.financiadores.cobertura import cotizacion, reservar, seleccionar_afiliacion
 from apps.financiadores.facturas import clave_duplicado
 from apps.financiadores.padron import validar_generales
@@ -355,9 +355,12 @@ class Command(BaseCommand):
         )
         afiliado.numero_interno = "000525"
         afiliado.tipo_documento, afiliado.cuil = "DNI", identificador_fiscal(int(documento))
-        afiliado.save(update_fields=["numero_interno", "tipo_documento", "cuil"])
+        afiliado.regimen = "dependencia"
+        afiliado.save(update_fields=["numero_interno", "tipo_documento", "cuil", "regimen"])
+        # Reglas de fin de cobertura (#321): la baja 04 de dependencia extiende la cobertura hasta el 31/01/2027.
+        fin_cobertura.precargar_reglas_ostel(financiador=self.org, usuario=self.cuentas["admin"])
         vigencias.finalizar_afiliacion(
-            usuario=self.cuentas["admin"], afiliado=afiliado, fecha=date(2026, 10, 31),
+            usuario=self.cuentas["admin"], afiliado=afiliado, fecha=date(2026, 10, 31), motivo_codigo="04",
             motivo="Baja administrativa ficticia de la demo para probar el reingreso",
         )
 

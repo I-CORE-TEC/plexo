@@ -1,4 +1,5 @@
 """Ficha administrativa y habilitación explícita; las fechas no conceden derechos."""
+from calendar import monthrange
 from datetime import date
 import re
 
@@ -86,7 +87,7 @@ def validar_cbu(valor):
 def validar_generales(obj):
     validar_cuit(obj.cuil)
     validar_cuit(obj.cuit_empleador, "cuit_empleador")
-    if obj.cuil and obj.tipo_documento == "DNI":
+    if obj.cuil and obj.tipo_documento in ("DNI", "DU"):
         if not obj.documento.isascii() or not obj.documento.isdecimal() or len(obj.documento) > 8 or obj.cuil[2:10] != obj.documento.zfill(8):
             raise ValidationError({"cuil": "El CUIL no coincide con el DNI. No se fusionan identidades."})
     if obj.fecha_nacimiento and obj.fecha_nacimiento > timezone.localdate():
@@ -111,6 +112,18 @@ def estado_administrativo(obj):
     if obj.baja_efectiva:
         return "baja_programada" if obj.baja_efectiva > timezone.localdate() else "baja_administrativa"
     return "activo" if obj.estado_tramite == "completo" else "en_tramite"
+
+
+# Cambio de titular (OSTEL, 04/12/2026): vencimiento puntual de 3 meses para el grupo.
+MESES_CAMBIO_TITULAR = 3
+
+
+def sumar_meses(fecha, meses):
+    """Suma meses de calendario; si el día no existe en el mes destino, usa el último."""
+    indice = fecha.year * 12 + fecha.month - 1 + meses
+    anio, mes = divmod(indice, 12)
+    mes += 1
+    return date(anio, mes, min(fecha.day, monthrange(anio, mes)[1]))
 
 
 def _json(valor):
@@ -246,6 +259,14 @@ def editar_ficha(*, afiliado, usuario, entrada, origen="manual", lote=None):
             obj.geografia_laboral = None
     delta = cambios(obj, entrada)
     delta.update(delta_geo)
+    # Un cambio real de titular (de uno existente a otro) abre el vencimiento
+    # puntual; asignar el primer titular no lo abre.
+    nuevo_titular = entrada.get("titular_id")
+    cambio_titular = "titular_id" in entrada and obj.titular_id is not None and nuevo_titular not in (None, obj.titular_id)
+    vence = sumar_meses(timezone.localdate(), MESES_CAMBIO_TITULAR) if cambio_titular else None
+    if cambio_titular:
+        entrada["vence_cambio_titular"] = vence
+        delta["vence_cambio_titular"] = {"anterior": _json(obj.vence_cambio_titular), "nuevo": _json(vence)}
     for campo, valor in entrada.items():
         setattr(obj, campo, valor)
     if obj.titular_id:
@@ -258,6 +279,18 @@ def editar_ficha(*, afiliado, usuario, entrada, origen="manual", lote=None):
         obj.revision += 1
         obj.save()
         registrar_historial(obj, usuario, delta, motivo, origen, lote)
+        if cambio_titular:
+            # Todo el grupo nuevo vence junto; nunca finaliza la afiliación.
+            resto = m.Afiliado.objects.select_for_update().filter(
+                financiador_id=obj.financiador_id, titular_id=nuevo_titular).exclude(pk=obj.pk).order_by("pk")
+            for otro in resto:
+                anterior = otro.vence_cambio_titular
+                otro.vence_cambio_titular = vence
+                otro.revision += 1
+                otro.save(update_fields=["vence_cambio_titular", "revision"])
+                registrar_historial(otro, usuario,
+                    {"vence_cambio_titular": {"anterior": _json(anterior), "nuevo": _json(vence)}},
+                    "Cambio de titular del grupo familiar: vencimiento de 3 meses.", origen, lote)
     return obj
 
 

@@ -3,7 +3,8 @@
 import { PARENTESCOS, REGIMENES } from "../components/financiadores/padronCampos.js";
 
 const opciones = (valores) => Object.entries(valores).map(([id, nombre]) => ({ id, nombre }));
-const TIPOS_DOCUMENTO = opciones({ DNI: "DNI", LE: "LE", LC: "LC", CI: "CI", PAS: "Pasaporte", OTRO: "Otro" });
+const esDni = (tipo) => tipo === "DNI" || tipo === "DU"; // DU (OSTEL) valida igual que DNI
+const TIPOS_DOCUMENTO = opciones({ DNI: "DNI", LE: "LE", LC: "LC", CI: "CI", PAS: "Pasaporte", OTRO: "Otro", DU: "DU", ET: "ET (en trámite)", CM: "CM (cert. migratorio)" });
 const SEXOS = opciones({ F: "Femenino", M: "Masculino", X: "X" });
 
 export const hoyAR = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
@@ -41,7 +42,7 @@ export const CAMPOS_ALTA = [
   // Orden del wireframe: la grilla es de dos columnas y se completa fila por fila.
   { paso: 0, name: "tipo_documento", label: "Tipo de documento", required: true, options: TIPOS_DOCUMENTO },
   { paso: 0, name: "documento", label: "Número de documento", required: true, maxLength: 80, inputMode: "numeric" },
-  { paso: 0, name: "cuil", label: "CUIL", maxLength: 13, inputMode: "numeric", placeholder: "20-30123456-7", hint: "11 números, sin guiones. Debe coincidir con el documento." },
+  { paso: 0, name: "cuil", label: "CUIL", maxLength: 13, inputMode: "numeric", placeholder: "20301234567", hint: "11 números, sin guiones: el formato se agrega solo. Debe coincidir con el documento." },
   { paso: 0, name: "numero", label: "Número de afiliado", required: true, maxLength: 80, hint: "Como texto, con sus ceros." },
   { paso: 0, name: "nombres", label: "Nombres", required: true, maxLength: 160, autoComplete: "given-name", placeholder: "Ej.: María José" },
   { paso: 0, name: "apellidos", label: "Apellidos", required: true, maxLength: 160, autoComplete: "family-name", placeholder: "Ej.: González Pérez" },
@@ -89,8 +90,23 @@ export function tieneDatos(datos) {
   return Object.entries(datos).some(([k, v]) => !vacio(v) && (v !== false || k === "cobertura_habilitada") && String(v) !== String(base[k] ?? ""));
 }
 
-/** ¿El paso opcional tiene algo cargado? Sin datos se muestra «Pendiente», no «Completo». */
+/** ¿El paso opcional tiene algo cargado? Sin datos se muestra «Omitido», no «Completo». */
 export const pasoConDatos = (paso, datos) => camposDelPaso(paso, datos).some((campo) => !vacio(datos[campo.name]));
+
+/**
+ * Estado de un paso en el avance del alta. Los pasos opcionales que quedaron sin
+ * datos figuran «omitido» (decisión del usuario), no «pendiente» (falta hacer algo).
+ */
+export function estadoPasoAlta(i, { paso, conErrores, visitados, datos }) {
+  if (i === paso) return "actual";
+  if (conErrores.has(i)) return "revisar";
+  const ultimo = PASOS.length - 1;
+  if (i === ultimo) return "pendiente";
+  const opcional = !PASOS[i].obligatorio;
+  if (opcional && !pasoConDatos(i, datos)) return visitados.has(i) || paso > i ? "omitido" : "pendiente";
+  if (!visitados.has(i)) return "pendiente";
+  return Object.keys(validarPaso(i, datos)).length ? "revisar" : "completo";
+}
 
 /** Errores del paso como { campo: mensaje }, en el orden en que se muestran. */
 export function validarPaso(paso, datos, hoy = hoyAR()) {
@@ -105,11 +121,11 @@ export function validarPaso(paso, datos, hoy = hoyAR()) {
     const texto = String(valor).trim();
     if (campo.maxLength && texto.length > campo.maxLength) errores[campo.name] = `Hasta ${campo.maxLength} caracteres.`;
     else if (campo.type === "email" && !EMAIL.test(texto)) errores[campo.name] = "Ingresá un correo válido, como nombre@correo.com.";
-    else if (campo.name === "documento" && datos.tipo_documento === "DNI" && !/^\d{7,8}$/.test(soloDigitos(texto))) errores[campo.name] = "El DNI tiene 7 u 8 números.";
+    else if (campo.name === "documento" && esDni(datos.tipo_documento) && !/^\d{7,8}$/.test(soloDigitos(texto))) errores[campo.name] = "El DNI tiene 7 u 8 números.";
     else if (campo.name === "cuil") {
       if (soloDigitos(texto).length !== 11) errores.cuil = "El CUIL tiene 11 números.";
       else if (!cuitValido(texto)) errores.cuil = "El CUIL no es válido: revisá el dígito verificador.";
-      else if (datos.tipo_documento === "DNI" && datos.documento && soloDigitos(texto).slice(2, 10) !== soloDigitos(datos.documento).padStart(8, "0")) errores.cuil = "El CUIL no coincide con el número de documento.";
+      else if (esDni(datos.tipo_documento) && datos.documento && soloDigitos(texto).slice(2, 10) !== soloDigitos(datos.documento).padStart(8, "0")) errores.cuil = "El CUIL no coincide con el número de documento.";
     } else if (campo.name === "cuit_empleador") {
       if (soloDigitos(texto).length !== 11) errores.cuit_empleador = "El CUIT tiene 11 números.";
       else if (!cuitValido(texto)) errores.cuit_empleador = "El CUIT no es válido: revisá el dígito verificador.";

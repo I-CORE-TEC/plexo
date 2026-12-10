@@ -3,6 +3,8 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { LogoFull, LogoMark } from "./Logo";
 import { NOMBRE_SISTEMA } from "@/lib/marca";
 import { Avatar, IconButton, Popover } from "./ui";
+import { EsqueletoArmazon } from "./ui/esqueletoArmazon";
+import { tituloDocumento } from "../lib/tituloDocumento";
 import { Icon } from "./icons";
 import { api } from "../api/client";
 import { useLista } from "../api/queries";
@@ -34,6 +36,7 @@ const TITULOS = {
   "/dashboard": "Tablero",
   "/supervision": "Supervisión",
   "/notificaciones": "Notificaciones",
+  "/mi-cuenta": "Mi cuenta",
   "/bandeja": "Bandeja",
   "/filas": "Filas de espera",
   "/internacion": "Internación",
@@ -271,11 +274,16 @@ function TopBar({ onAbrirMenu, titulo, contexto, hospital = true, plataforma = f
           <Icon name="back" size={17} />
         </button>
       )}
-      {/* `truncate` y no `nowrap`: un título largo en pantalla angosta debe
+      {/* Miga de pan, no título: el único h1 de la página es el de su contenido.
+          `truncate` y no `nowrap`: un título largo en pantalla angosta debe
           recortarse, no empujar la barra y desbordar la página. */}
-      <h1 className="truncate text-xs font-medium text-texto-suave">
-        <span>{contexto}</span><span className="mx-2">/</span><span className="text-texto">{titulo || tituloDeRuta(location.pathname)}</span>
-      </h1>
+      <nav aria-label="Migas de pan" className="min-w-0">
+        <ol className="flex min-w-0 text-xs font-medium text-texto-suave">
+          <li className="truncate">{contexto}</li>
+          <li aria-hidden="true" className="mx-2 shrink-0">/</li>
+          <li aria-current="page" className="truncate text-texto">{titulo}</li>
+        </ol>
+      </nav>
       {/* El buscador se esconde en angosto: compite con el título y la campana.
           Queda accesible desde «Pacientes». */}
       <div className="hidden flex-1 justify-center md:flex">
@@ -375,7 +383,14 @@ const contadorClase = (col) =>
     col ? "absolute right-0.5 top-0.5 border border-accent-100 px-1 text-micro leading-4" : "ml-auto",
   );
 
-export function Shell({ children, financiador = null, plataforma = false }) {
+/**
+ * Armazón de la app: menú lateral + barra superior.
+ *
+ * `cargando`: mientras la pantalla todavía no sabe quién es el usuario ni su
+ * organización (p. ej. la lista de financiadores), muestra el esqueleto del
+ * armazón en lugar de un menú reducido o de «Sin organización asignada».
+ */
+export function Shell({ children, financiador = null, plataforma = false, cargando = false }) {
   const esFinanciador = Boolean(financiador);
   const esPlataforma = plataforma && !esFinanciador;
   const permisosFinanzas = usePermisosFinanzas({ enabled: !esFinanciador && !esPlataforma });
@@ -468,12 +483,21 @@ export function Shell({ children, financiador = null, plataforma = false }) {
     ? "Super admin"
     : roles.map((r) => ROL_LABEL[r] || r).join(" · ") || "Usuario";
   const gruposInstitucion = GRUPOS;
+  const tituloPagina = (esPlataforma ? (location.pathname.startsWith("/financiadores") ? "Financiadores" : ({ usuarios: "Usuarios", financiadores: "Financiadores", accesos: "Registro de accesos" })[new URLSearchParams(location.search).get("vista")] || (puedeVer("gobierno_plataforma") ? "Instituciones" : "Registro de accesos")) : financiador?.titulo) || tituloDeRuta(location.pathname);
+  // «Sección · Sistema» en la pestaña; al salir del armazón vuelve el título previo.
+  useEffect(() => {
+    const previo = document.title;
+    return () => { document.title = previo; };
+  }, []);
+  useEffect(() => { document.title = tituloDocumento(tituloPagina, NOMBRE_SISTEMA); }, [tituloPagina]);
   const ambitoActual = ambitoSimulable({ simulacion, esPlataforma, esFinanciador, institucion, location });
   const itemVisible = (item) => {
     if (item.especial === "finanzas") return permisosFinanzas.acceso && !permisosFinanzas.error;
     if (item.especial === "coberturas") return puedeVer("casos_operar") || (!permisosFinanzas.error && (permisosFinanzas.acceso || permisosFinanzas.tiene("resolver_cobertura")));
     return !item.cap || puedeVer(item.cap);
   };
+
+  if (cargando) return <EsqueletoArmazon etiqueta="Cargando tu espacio de trabajo…" />;
 
   return (
     <RefreshCtx.Provider value={{ refresco, setRefresco }}>
@@ -588,7 +612,7 @@ export function Shell({ children, financiador = null, plataforma = false }) {
         {/* Navegación */}
         <nav aria-label={esFinanciador ? "Menú del financiador" : esPlataforma ? "Menú de plataforma" : "Menú principal"} style={{ flex: 1, overflowY: "auto", padding: colapsado ? "12px 10px" : "12px 12px", display: "flex", flexDirection: "column", gap: 3 }}>
           {esPlataforma ? <>
-            {!colapsado && <div className="px-3 pb-1.5 pt-3 text-xs font-bold tracking-wide text-texto-tenue">PLATAFORMA</div>}
+            {!colapsado && <div className="px-3 pb-1.5 pt-3 text-sm font-bold tracking-wide text-texto-tenue">PLATAFORMA</div>}
             {[
               ...(puedeVer("gobierno_plataforma") ? [
                 { to: "/directorio?vista=instituciones", label: "Instituciones", icon: "building", key: "instituciones" },
@@ -606,7 +630,7 @@ export function Shell({ children, financiador = null, plataforma = false }) {
               </Link>;
             })}
           </> : esFinanciador ? <>
-            {!colapsado && <div className="px-3 pb-1.5 pt-3 text-xs font-bold tracking-wide text-texto-tenue">MI FINANCIADOR</div>}
+            {!colapsado && <div className="px-3 pb-1.5 pt-3 text-sm font-bold tracking-wide text-texto-tenue">MI FINANCIADOR</div>}
             {financiador.items.map((item) => (
               <NavLink key={item.key} to={item.to} end={item.end ?? true} className={itemClase(colapsado)} title={item.label} aria-label={item.label}>
                 <Icon name={item.icon} size={17} />
@@ -631,7 +655,7 @@ export function Shell({ children, financiador = null, plataforma = false }) {
                         if (nuevos.has(g.label)) nuevos.delete(g.label); else nuevos.add(g.label);
                         return nuevos;
                       })}
-                      className="flex w-full items-center justify-between rounded-md px-3 pb-1.5 pt-3 text-left text-xs font-bold tracking-wide text-texto-tenue hover:bg-superficie-2 focus-visible:outline-2 focus-visible:outline-accent">
+                      className="flex w-full items-center justify-between rounded-md px-3 pb-1.5 pt-3 text-left text-sm font-bold tracking-wide text-texto-tenue hover:bg-superficie-2 focus-visible:outline-2 focus-visible:outline-accent">
                       {g.label}<Icon name="chevronRight" size={13} className={gruposCerrados.has(g.label) ? "" : "rotate-90"} />
                     </button>}
                 <div className={cn("grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none", colapsado || !gruposCerrados.has(g.label) ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
@@ -671,8 +695,8 @@ export function Shell({ children, financiador = null, plataforma = false }) {
             </NavLink>
           )}
           </>}
-          <NavLink to="/mi-cuenta" className={itemClase(colapsado)} title="Mi cuenta institucional">
-            <Icon name="users" size={17} />
+          <NavLink to="/mi-cuenta" className={itemClase(colapsado)} title="Mi cuenta">
+            <Icon name="user" size={17} />
             <span className={colapsado ? "sr-only" : undefined}>Mi cuenta</span>
           </NavLink>
         </nav>
@@ -716,7 +740,7 @@ export function Shell({ children, financiador = null, plataforma = false }) {
       <main className="flex h-screen min-w-0 flex-1 flex-col">
         <BannerSimulacion />
         <TopBar onAbrirMenu={() => setCajon(true)}
-          titulo={esPlataforma ? (location.pathname.startsWith("/financiadores") ? "Financiadores" : ({ usuarios: "Usuarios", financiadores: "Financiadores", accesos: "Registro de accesos" })[new URLSearchParams(location.search).get("vista")] || (puedeVer("gobierno_plataforma") ? "Instituciones" : "Registro de accesos")) : financiador?.titulo}
+          titulo={tituloPagina}
           contexto={esPlataforma ? "Plataforma" : esFinanciador ? financiador.nombre : institucion?.nombre || "Institución"}
           hospital={!esFinanciador && !esPlataforma}
           plataforma={esPlataforma}

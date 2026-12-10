@@ -145,7 +145,7 @@ class PadronMensualGruposTests(TestCase):
             ("baja futura", lambda: self.existente(2), fila(2, FECBAJ=futura),
              "FECBAJ es una fecha futura. La baja se carga cuando ocurra."),
             ("estado B sin fecha", lambda: self.existente(3), fila(3, ESTADO="B"),
-             "ESTADO indica baja pero falta FECBAJ."),
+             "ESTADO = B es una eliminación lógica en ERIC, no una baja. Sin FECBAJ requiere revisión."),
             ("baja sin padrón", lambda: None, fila(4, FECBAJ=date(2026, 6, 30)),
              "Baja de un documento que no está en el padrón."),
             ("baja ya finalizada con otra fecha", lambda: self.finalizado(5), fila(5, FECBAJ=date(2026, 6, 30)),
@@ -247,11 +247,11 @@ class PadronMensualGruposTests(TestCase):
         obj.refresh_from_db()
         self.assertEqual(obj.motivo_finalizacion, "Cierre ficticio anterior")
 
-    def test_original_conserva_las_40_columnas(self):
+    def test_original_conserva_las_columnas_del_archivo(self):
         self.existente(1)
         lote = self.preview([fila(1, FECBAJ=date(2026, 6, 30))])
         guardada = Importacion.objects.get(pk=lote["id"]).filas[0]["original"]
-        self.assertEqual(len(guardada), 40)
+        self.assertEqual(len(guardada), 41)  # 39 base + CUILTIT y MOROSO (#319)
         self.assertEqual((guardada["FECBAJ"], guardada["FECVTO"]), ("2026-06-30T00:00:00", "2026-12-31T00:00:00"))
 
     # S2: aplicar por grupo --------------------------------------------------
