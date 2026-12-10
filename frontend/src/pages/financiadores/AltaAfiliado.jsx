@@ -13,14 +13,14 @@ import { normalizarDocumento } from "@/lib/paciente";
 import { NOMBRE_SISTEMA } from "@/lib/marca";
 import { parametrosFicha, parametrosListado } from "@/lib/padronNavigation";
 import { borrarBorradorAlta, guardarBorradorAlta, leerBorradorAlta } from "@/lib/borradorAlta";
-import { CAMPOS_ALTA, PASOS, camposDelPaso, cuerpoAlta, datosIniciales, formatoCuit, obligatoriosCompletos, pasoConDatos, pasoDeCampo, requerido, tieneDatos, validarPaso } from "@/lib/altaAfiliado";
+import { CAMPOS_ALTA, PASOS, camposDelPaso, cuerpoAlta, datosIniciales, formatoCuit, estadoPasoAlta, obligatoriosCompletos, pasoConDatos, pasoDeCampo, requerido, tieneDatos, validarPaso } from "@/lib/altaAfiliado";
 import { REGIMENES } from "@/components/financiadores/padronCampos";
 import Geografia, { GeografiaTexto } from "@/components/issue136_Geografia";
 import { cuerpoGeo, geografiaInicial, hayGeoPendiente, nombreGeo } from "@/lib/issue136_geografia";
 import { ROLES, itemsFinanciador } from "./menuFinanciador";
 
 const REVISION = PASOS.length - 1;
-const ETIQUETAS_ESTADO = { completo: "Completo", actual: "En curso", revisar: "Revisar", pendiente: "Pendiente" };
+const ETIQUETAS_ESTADO = { completo: "Completo", actual: "En curso", revisar: "Revisar", pendiente: "Pendiente", omitido: "Omitido" };
 const fecha = (valor) => valor ? String(valor).slice(0, 10).split("-").reverse().join("/") : "—";
 const idCampo = (name) => `alta-${name}`;
 
@@ -187,7 +187,7 @@ function FormularioAlta({ usuarioId, organizacion, planes, parametros, volver })
     }
     borrarBorradorAlta(usuarioId, organizacion.id);
     await Promise.all([qc.invalidateQueries({ queryKey: ["financiadores", usuarioId, organizacion.id] }), qc.invalidateQueries({ queryKey: ["financiador", usuarioId, organizacion.id] })]);
-    toast.ok("Afiliación registrada. Queda con el trámite pendiente: completá la documentación y la credencial desde la ficha.");
+    toast.ok("Afiliación registrada. Queda en trámite: completá la documentación y la credencial desde la ficha.");
     navigate(`/financiadores/padron/${resultado.id}?${parametrosFicha(parametros, organizacion.id, Number(parametros.get("padron_page") || 1))}`);
   }
 
@@ -202,13 +202,7 @@ function FormularioAlta({ usuarioId, organizacion, planes, parametros, volver })
     navigate(volver);
   }
 
-  function estadoPaso(i) {
-    if (i === paso) return "actual";
-    if (conErrores.has(i)) return "revisar";
-    if (i === REVISION || !visitados.has(i)) return "pendiente";
-    if (PASOS[i].obligatorio) return Object.keys(validarPaso(i, datos)).length ? "revisar" : "completo";
-    return pasoConDatos(i, datos) && !Object.keys(validarPaso(i, datos)).length ? "completo" : "pendiente";
-  }
+  const estadoPaso = (i) => estadoPasoAlta(i, { paso, conErrores, visitados, datos });
 
   const fichaDuplicado = duplicado.id ? `/financiadores/padron/${duplicado.id}?${parametrosFicha(parametros, organizacion.id, Number(parametros.get("padron_page") || 1))}` : null;
   const listaErrores = Object.entries(errores).map(([name, mensaje]) => ({ name, label: CAMPOS_ALTA.find((c) => c.name === name)?.label || name, mensaje: mensaje === "duplicado" ? "ya existe un afiliado con este documento." : mensaje }));
@@ -290,13 +284,13 @@ function FormularioAlta({ usuarioId, organizacion, planes, parametros, volver })
     <Card className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
       <div className="flex min-w-0 flex-1 items-center gap-4">
         <Button type="button" variant="ghost" className="font-semibold text-accent" disabled={enviando} onClick={() => tieneDatos(datos) ? setConfirmarSalida(true) : navigate(volver)}>Cancelar</Button>
-        <p className="min-w-[12rem] flex-1 text-sm text-texto-debil">{paso === REVISION ? "Al registrar, el afiliado queda en estado «Trámite pendiente» y podés gestionar la credencial desde su ficha."
+        <p className="min-w-[12rem] flex-1 text-sm text-texto-debil">{paso === REVISION ? "Al registrar, el afiliado queda «En trámite» y podés gestionar la credencial desde su ficha."
           : opcional ? "Paso opcional: podés seguir sin completarlo o registrar el alta ahora."
           : paso === 0 ? "«Registrar» se habilita al completar los pasos 1 y 2. Los pasos 3 y 4 son opcionales."
-          : "Al tocar «Siguiente» se valida solo este paso. El foco va al primer error."}</p>
+          : "Al tocar «Siguiente» se valida solo este paso."}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        {paso === 0 && <Button type="button" variant="secondary" disabled={enviando || !tieneDatos(datos)} onClick={guardarYSalir}>Guardar borrador</Button>}
+        {paso < REVISION && <Button type="button" variant="secondary" disabled={enviando || !tieneDatos(datos)} onClick={guardarYSalir}>Guardar borrador</Button>}
         {paso > 0 && <Button type="button" variant="secondary" disabled={enviando} onClick={() => { setDesdeRevision(false); ir(paso - 1); }}>← Anterior</Button>}
         {opcional && completos && <Button type="button" variant="secondary" disabled={enviando} onClick={registrar}>{enviando ? "Registrando…" : "Registrar ahora"}</Button>}
         {paso === REVISION

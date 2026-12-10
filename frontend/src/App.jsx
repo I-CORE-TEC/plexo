@@ -6,6 +6,8 @@ import { useInstitucion } from "./auth/InstitutionContext";
 import { Shell } from "./components/Shell";
 import { Button, Card, Spinner } from "./components/ui";
 import { EstadoError } from "./components/ui/estados";
+import { EsqueletoArmazon } from "./components/ui/esqueletoArmazon";
+import { ROLES, accesoFinanciador, itemsFinanciador } from "./pages/financiadores/menuFinanciador";
 import { useTemaDeRuta } from "./lib/tema";
 
 const Login = lazy(() => import("./pages/Login"));
@@ -148,7 +150,8 @@ function usePuerta() {
   const { user, loading, error, reintentar } = useAuth();
   // Se recuerda a dónde iba: después del login se lo devuelve ahí.
   const loc = useLocation();
-  if (loading) return <Spinner label="Cargando sesión…" />;
+  // Esqueleto del armazón y no un spinner suelto: el menú no aparece reducido ni salta.
+  if (loading) return <EsqueletoArmazon etiqueta="Cargando sesión…" />;
   if (error)
     return (
       <EstadoError
@@ -190,13 +193,38 @@ function Protected({ children, cap }) {
   if (puerta) return puerta;
   // Se recuerda a dónde iba: la entrada elige institución y lo devuelve ahí.
   if (!institucion) return <Navigate to="/directorio" state={{ desde: loc.pathname + loc.search }} replace />;
-  if (cargandoRoles) return <Spinner label="Cargando permisos..." />;
+  if (cargandoRoles) return <EsqueletoArmazon etiqueta="Cargando permisos…" />;
   if (cap && !puedeVer(cap)) return <Shell><AccesoDenegado /></Shell>;
   return <Shell><Suspense fallback={<PantallaCargando />}>{children}</Suspense></Shell>;
 }
 
 function AuthOnly({ children }) {
   return usePuerta() ?? children;
+}
+
+// «Mi cuenta» es de la persona, no de una institución: se muestra dentro del
+// mismo armazón que el resto de su espacio. Con una institución en contexto usa el
+// menú del hospital; si no, el de plataforma o el de su financiador (sin el
+// selector de organización, que vive en el portal: aquí se usa la primera
+// membresía).
+function EnArmazonDeCuenta({ children }) {
+  const puerta = usePuerta();
+  const { user } = useAuth();
+  const { institucion, cargandoRoles } = useInstitucion();
+  if (puerta) return puerta;
+  if (institucion && cargandoRoles) return <EsqueletoArmazon etiqueta="Cargando permisos…" />;
+  const contenido = <Suspense fallback={<PantallaCargando />}>{children}</Suspense>;
+  if (institucion) return <Shell>{contenido}</Shell>;
+  if (accesoFinanciador(user).plataforma) return <Shell plataforma>{contenido}</Shell>;
+  const membresia = user?.financiadores?.[0];
+  if (!membresia) return <Shell>{contenido}</Shell>;
+  const sufijo = user.financiadores.length > 1 ? `?financiador=${membresia.id}` : "";
+  return <Shell financiador={{
+    nombre: membresia.nombre,
+    rol: ROLES[membresia.rol] || "Financiador",
+    titulo: "Mi cuenta",
+    items: itemsFinanciador({ organizacion: membresia, plataforma: false, sufijo }),
+  }}>{contenido}</Shell>;
 }
 
 const P = (el, cap) => <Protected cap={cap}>{el}</Protected>;
@@ -230,7 +258,7 @@ export default function App() {
       {/* Pantalla pública de llamados (TV de sala de espera): sin login, por token. */}
       <Route path="/pantalla/:token" element={<PantallaLlamados />} />
       <Route path="/directorio" element={<AuthOnly><Entrada /></AuthOnly>} />
-      <Route path="/mi-cuenta" element={<AuthOnly><MiCuenta /></AuthOnly>} />
+      <Route path="/mi-cuenta" element={<EnArmazonDeCuenta><MiCuenta /></EnArmazonDeCuenta>} />
       <Route path="/atlas" element={<AuthOnly><Atlas /></AuthOnly>} />
       <Route path="/financiadores/padron/nuevo" element={<AuthOnly><AltaAfiliado /></AuthOnly>} />
       <Route path="/financiadores/padron/:afiliado" element={<AuthOnly><FichaAfiliado /></AuthOnly>} />

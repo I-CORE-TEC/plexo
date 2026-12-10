@@ -20,7 +20,7 @@ async function ficha(page, cambios, historial = []) {
     return route.fulfill({ json: lista([]) });
   });
   await page.goto("/financiadores/padron/45?financiador=21");
-  await expect(page.getByRole("paragraph").filter({ hasText: /^Persona ficticia #184$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Persona ficticia #184", exact: true })).toBeVisible();
 }
 
 for (const caso of [
@@ -32,7 +32,7 @@ for (const caso of [
   test(`issue184: ficha ${caso.nombre}`, async ({ page }) => {
     await ficha(page, caso.datos);
     // La cabecera contiene el título y resumen, antes de las pestañas.
-    const cabecera = page.getByRole("heading", { name: "Ficha del afiliado", exact: true }).locator("../..");
+    const cabecera = page.getByText("Ficha del afiliado", { exact: true }).locator("../..");
     await expect(cabecera.getByText(caso.cabecera, { exact: true })).toBeVisible();
     await expect(page.getByText("Derechos actuales", { exact: true }).locator("..").locator("dd")).toHaveText(caso.derechos);
     if (caso.datos.cobertura_habilitada === false) {
@@ -70,7 +70,7 @@ test("issue184: historial conserva autor motivo desconocidos y navegación sin a
   await expect(historia.getByRole("button", { name: "Siguiente", exact: true })).toBeDisabled();
   await historia.getByRole("button", { name: "Anterior", exact: true }).click();
   await expect(historia.getByRole("listitem")).toHaveCount(10);
-  const cabecera = page.getByRole("heading", { name: "Ficha del afiliado", exact: true }).locator("../..");
+  const cabecera = page.getByText("Ficha del afiliado", { exact: true }).locator("../..");
   await expect(cabecera.getByText("Sólo administrativa", { exact: true })).toBeVisible();
   await expect(cabecera.getByText("Vigente", { exact: true })).toHaveCount(0);
 });

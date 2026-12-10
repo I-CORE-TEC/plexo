@@ -296,6 +296,45 @@ en un monitor de 1366. Cruzando los 24px deja de contar como «texto grande» pa
 WCAG y el mínimo salta de 3:1 a 4.5:1. Los colores de esta pantalla tienen que
 cumplir **4.5:1**, no el mínimo del televisor más grande.
 
+## Armazón y componentes compartidos (auditoría #325)
+
+Reglas que salieron de la auditoría del módulo Financiador y valen para toda la app.
+
+- **Deshabilitado atenuado, no relleno.** Tokens `bg-deshabilitado` (`#F0ECF9`) y
+  `text-sobre-deshabilitado` (`#9E95BD`), con valores propios en tema oscuro. `Button`
+  ya los usa; cualquier control inactivo nuevo debe usarlos y no `bg-division`.
+  El texto queda por debajo de 4,5:1 a propósito (WCAG exime a los controles
+  inactivos). Si `npm run escalas` no se corre tras agregar tokens, `cn()` no los
+  deduplica en los overrides por `className`.
+- **Un solo h1 por página y la miga no es título.** La miga de la barra superior
+  es `<nav aria-label="Migas de pan">`; el h1 es el de la página (en la ficha, el
+  nombre del afiliado). Si una pantalla no define h1, el `Shell` agrega uno oculto con
+  el título de la sección.
+- **Título de pestaña `Sección · <NOMBRE_SISTEMA>`**, aplicado una vez por el
+  `Shell` con `lib/tituloDocumento.js`; las páginas no tocan `document.title`. El
+  portal del paciente no usa `Shell` y fija el suyo.
+- **Esqueleto mientras carga la sesión.** `EsqueletoArmazon` reemplaza al spinner
+  suelto y `<Shell cargando>` lo muestra mientras no se sabe la organización: nada de
+  menú reducido ni «Sin organización asignada» que después cambia.
+- **`Ayuda` tiene área de toque de 24 × 24 px** con el círculo visible de 16 px
+  (margen negativo para no mover la línea).
+- **«Mi cuenta» va dentro del `Shell`**, con un único nombre en menú, título y miga.
+  El campo «Nuevo email» no se autocompleta (`autoComplete="off"`) y los dos
+  formularios llevan un `username` oculto con el email actual.
+- **Íconos distintos por ítem de menú** (hay un test en `menuFinanciador.test.js`) y
+  rótulos de grupo a 14 px.
+- **`Paginacion`** (`components/ui/paginacion.jsx`) es la única paginación de los
+  listados: `{ pagina, total, tamanio, onCambiar, etiqueta, totalPaginas?, cargando? }`.
+  Siempre muestra «Mostrando X–Y de N …» (`lib/paginacion.js`), también sin resultados.
+  `onCambiar(pagina)` sirve con `setPagina` o con `irA` de `useTablaUrl`.
+- **`MenuAcciones`** (`components/ui/menuAcciones.jsx`): una acción principal visible
+  (`principal`) y el resto en «Más acciones» (`items`); las `peligroso` van al final y
+  en rojo. Teclado: flechas, Home/End, Esc devuelve el foco al botón.
+
+Pendiente de la diseñadora (no implementado): **P3** degradado del botón primario vs.
+color plano y **P4** color de peligro. Hasta entonces se mantiene el degradado y el
+token `danger-fuerte` actuales.
+
 ## Deuda conocida
 
 - **`slate400` de la marca no llega a AA** (2,63:1 sobre blanco) y con ese gris
