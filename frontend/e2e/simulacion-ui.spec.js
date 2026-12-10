@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion, opcionesDe } from "./helpers/combobox";
 
 /**
  * «Ver como» del superusuario: simulación de perfiles con cuentas de referencia.
@@ -117,16 +118,16 @@ test("el superusuario simula enfermería con la cuenta de referencia y vuelve a 
   const estado = await escenario(page);
   await page.goto("/inicio");
   const selector = page.getByLabel("Ver como", { exact: true });
-  await expect(selector).toHaveValue("sistema");
+  await expect(selector).toHaveAttribute("data-value", "sistema");
   await expect(grupo(page, "CONFIGURACIÓN")).toBeVisible();
   // Una cuenta ausente se preparará al elegir el perfil, sin bloquear el selector.
-  await expect(selector.locator("option", { hasText: "Médico / profesional" })).toBeEnabled();
+  expect((await opcionesDe(selector)).find((o) => o.label.includes("Médico / profesional"))?.disabled).toBe(false);
   await expect(page.getByText("Este ámbito no tiene cuentas de referencia preparadas.")).toHaveCount(0);
   await page.getByLabel("Ayuda sobre Ver como").click();
   // La autoría a nombre del superusuario la explica la ayuda; el banner ya no la repite.
   await expect(page.getByText(/se prepara su cuenta técnica si hace falta.*quedan registrados a tu nombre/)).toBeVisible();
 
-  await selector.selectOption("enfermeria");
+  await elegirOpcion(selector, "enfermeria");
   const banner = page.getByRole("status", { name: "Simulación de perfil activa" });
   await expect(banner).toContainText("Simulando Enfermería");
   await expect(banner).toContainText("Institución: Hospital de prueba");
@@ -140,7 +141,7 @@ test("el superusuario simula enfermería con la cuenta de referencia y vuelve a 
 
   await banner.getByRole("button", { name: "Volver a Sistema" }).click();
   await expect(banner).toHaveCount(0);
-  await expect(page.getByLabel("Ver como", { exact: true })).toHaveValue("sistema");
+  await expect(page.getByLabel("Ver como", { exact: true })).toHaveAttribute("data-value", "sistema");
   await expect(grupo(page, "CONFIGURACIÓN")).toBeVisible();
   expect(estado.finalizadas).toEqual([{ id: "sesion-1", motivo: "salida" }]);
   expect(await page.evaluate(() => sessionStorage.getItem("salud.simulacion"))).toBeNull();
@@ -153,7 +154,7 @@ test("el superusuario simula enfermería con la cuenta de referencia y vuelve a 
 test("cerrar sesión termina la simulación y no la deja guardada", async ({ page }) => {
   const estado = await escenario(page);
   await page.goto("/inicio");
-  await page.getByLabel("Ver como", { exact: true }).selectOption("enfermeria");
+  await elegirOpcion(page.getByLabel("Ver como", { exact: true }), "enfermeria");
   await expect(page.getByRole("status", { name: "Simulación de perfil activa" })).toBeVisible();
   await page.getByRole("button", { name: "Salir" }).click();
   await expect(page).toHaveURL(/\/login/);
@@ -164,32 +165,32 @@ test("cerrar sesión termina la simulación y no la deja guardada", async ({ pag
 test("si el servidor rechaza la simulación vuelve a Sistema y lo avisa", async ({ page }) => {
   const estado = await escenario(page);
   await page.goto("/inicio");
-  await page.getByLabel("Ver como", { exact: true }).selectOption("enfermeria");
+  await elegirOpcion(page.getByLabel("Ver como", { exact: true }), "enfermeria");
   await expect(page.getByRole("status", { name: "Simulación de perfil activa" })).toBeVisible();
   estado.rechazar = true;
   await menu(page).getByRole("link", { name: "Pacientes", exact: true }).click();
   await expect(page.getByText("La simulación terminó: La simulación venció.")).toBeVisible();
   await expect(page.getByRole("status", { name: "Simulación de perfil activa" })).toHaveCount(0);
-  await expect(page.getByLabel("Ver como", { exact: true })).toHaveValue("sistema");
+  await expect(page.getByLabel("Ver como", { exact: true })).toHaveAttribute("data-value", "sistema");
   expect(await page.evaluate(() => sessionStorage.getItem("salud.simulacion"))).toBeNull();
 });
 
 test("abrir otra simulación en una segunda pestaña invalida la primera", async ({ page }) => {
   const estado = await escenario(page);
   await page.goto("/inicio");
-  await page.getByLabel("Ver como", { exact: true }).selectOption("enfermeria");
+  await elegirOpcion(page.getByLabel("Ver como", { exact: true }), "enfermeria");
   await expect(page.getByRole("status", { name: "Simulación de perfil activa" })).toBeVisible();
 
   const segunda = await page.context().newPage();
   await escenario(segunda, { estadoCompartido: estado });
   await segunda.goto("/inicio");
-  await segunda.getByLabel("Ver como", { exact: true }).selectOption("enfermeria");
+  await elegirOpcion(segunda.getByLabel("Ver como", { exact: true }), "enfermeria");
   await expect(segunda.getByRole("status", { name: "Simulación de perfil activa" })).toBeVisible();
   expect(estado.iniciadas).toHaveLength(2);
 
   await page.goto("/inicio");
   await expect(page.getByRole("status", { name: "Simulación de perfil activa" })).toHaveCount(0);
-  await expect(page.getByLabel("Ver como", { exact: true })).toHaveValue("sistema");
+  await expect(page.getByLabel("Ver como", { exact: true })).toHaveAttribute("data-value", "sistema");
   expect(await page.evaluate(() => sessionStorage.getItem("salud.simulacion"))).toBeNull();
   await expect(segunda.getByRole("status", { name: "Simulación de perfil activa" })).toBeVisible();
   expect(JSON.parse(await segunda.evaluate(() => sessionStorage.getItem("salud.simulacion"))).id).toBe("sesion-2");
@@ -208,8 +209,8 @@ test("desde un financiador de plataforma simula al operador con su portal", asyn
   const estado = await escenario(page, { institucion: null });
   await page.goto("/financiadores?financiador=21");
   const selector = page.getByLabel("Ver como", { exact: true });
-  await expect(selector.locator("option", { hasText: "Operador de financiador" })).toBeEnabled();
-  await selector.selectOption("operador");
+  expect((await opcionesDe(selector)).find((o) => o.label.includes("Operador de financiador"))?.disabled).toBe(false);
+  await elegirOpcion(selector, "operador");
   await expect(page.getByRole("status", { name: "Simulación de perfil activa" })).toContainText("Financiador: Mutual del Río");
   await expect(page.getByRole("navigation", { name: "Menú del financiador" })).toBeVisible();
   expect(estado.iniciadas).toEqual([{ ambito: "financiador", rol: "operador", financiador: 21 }]);
@@ -221,7 +222,7 @@ test("desde un financiador de plataforma simula al operador con su portal", asyn
 test("el auditor estatal sin institución llega al registro de accesos", async ({ page }) => {
   const estado = await escenario(page, { institucion: null });
   await page.goto("/directorio");
-  await page.getByLabel("Ver como", { exact: true }).selectOption("auditor");
+  await elegirOpcion(page.getByLabel("Ver como", { exact: true }), "auditor");
   await expect(page.getByRole("status", { name: "Simulación de perfil activa" })).toContainText("Auditor estatal");
   // `exact`: el topbar del Shell repite la sección en un h1 «Plataforma/Registro de accesos».
   await expect(page.getByRole("heading", { name: "Registro de accesos", exact: true })).toBeVisible();

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { elegirOpcion } from "./helpers/combobox";
 
 const datos = JSON.parse(readFileSync(process.env.SALUD_FAMILIA_MANIFEST, "utf8"));
 if (datos.escenario !== "familia-ostel-v1" || !datos.email.endsWith("@example.invalid")) {
@@ -19,7 +20,7 @@ async function cargar(page, caso) {
   await expect(page).not.toHaveURL(/\/login/);
   await page.goto(`/financiadores/padron?financiador=${datos.organizacion}`);
   await page.getByRole("button", { name: "Importar Excel", exact: true }).click();
-  await page.getByLabel("Formato del archivo", { exact: true }).selectOption("ostel");
+  await elegirOpcion(page.getByLabel("Formato del archivo", { exact: true }), "ostel");
   await page.getByRole("checkbox", { name: "Habilitar cobertura", exact: true }).uncheck();
   await page.getByLabel("Archivo Excel (.xlsx)", { exact: true }).setInputFiles(datos.casos[caso]);
   await page.getByRole("button", { name: "Revisar archivo", exact: true }).click();

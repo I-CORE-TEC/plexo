@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion } from "./helpers/combobox";
 
 async function entrarFinanzas(page, usuario = "admin") {
   const claveDemo = process.env.FINANZAS_DEMO_PASSWORD;
@@ -18,10 +19,10 @@ test.beforeEach(async ({ page }) => entrarFinanzas(page));
 test("mes y área actualizan automáticamente y sobreviven a recarga", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Actualizar", exact: true })).toHaveCount(0);
   await expect(page.locator("p.uppercase").filter({ hasText: "Finanzas y cobros" })).toHaveCount(0);
-  await page.getByRole("combobox", { name: "Área", exact: true }).selectOption({ label: "Consultorios Demo" });
+  await elegirOpcion(page.getByRole("combobox", { name: "Área", exact: true }), { label: "Consultorios Demo" });
   await expect(page).toHaveURL(/area=\d+/);
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Área", exact: true })).toHaveValue(/\d+/);
+  await expect(page.getByRole("combobox", { name: "Área", exact: true })).toHaveAttribute("data-value", /\d+/);
   await expect(page.getByLabel("Mes económico", { exact: true })).toHaveValue("2026-09");
   await expect(page.locator("tbody")).not.toContainText("Diagnóstico con diferencia");
 });
@@ -111,7 +112,7 @@ test("ajustes y reemplazos visibles; atribuciones conservan el total exacto", as
 });
 
 test("institucional filtra repartos sin mezclar áreas", async ({ page }) => {
-  await page.getByRole("combobox", { name: "Área", exact: true }).selectOption("null");
+  await elegirOpcion(page.getByRole("combobox", { name: "Área", exact: true }), "null");
   await page.getByRole("tab", { name: "Distribución", exact: true }).click();
   await expect(page.locator("tbody")).toContainText("Limpieza institucional");
   await expect(page.locator("tbody")).not.toContainText("Consultorios Demo");

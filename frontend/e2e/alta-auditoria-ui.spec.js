@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion } from "./helpers/combobox";
 
 // Auditoría #325 (H14/H16/H19): alta por pasos y ficha. API simulada, sin datos reales.
 const lista = (results) => ({ count: results.length, next: null, previous: null, results });
@@ -37,7 +38,7 @@ test("el alta ofrece «Guardar borrador» en cada paso y marca «Omitido» los o
 
   await expect(page.getByRole("heading", { name: "2. Afiliación" })).toBeVisible();
   await expect(guardar).toBeVisible();
-  await page.locator("#alta-plan").selectOption({ label: "Plan Río" });
+  await elegirOpcion(page.locator("#alta-plan"), { label: "Plan Río" });
   await page.getByLabel("Delegación").fill("Sede Central");
   await page.getByLabel("Motivo del alta").fill("Adhesión voluntaria");
   await page.getByRole("button", { name: /^Siguiente/ }).click();

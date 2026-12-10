@@ -308,11 +308,16 @@ test.describe("médico", () => {
     await fijarTema(page, "claro");
     await esperarMenu(page);
 
-    const agendas = page.locator("select").first();
+    // La agenda se elige en un buscador (combobox con lista): se prueban sus opciones.
+    const agendas = page.getByRole("combobox", { name: "Profesional o recurso" });
     const vacia = page.getByText("La agenda no atiende este día");
-    const opciones = await agendas.locator("option").evaluateAll((os) => os.map((o) => o.value));
-    for (const valor of opciones) {
-      await agendas.selectOption(valor);
+    await agendas.click();
+    await expect(page.getByRole("option").first()).toBeVisible();
+    const nombres = await page.getByRole("option").allTextContents();
+    await page.keyboard.press("Escape");
+    for (const nombre of nombres) {
+      await agendas.click();
+      await page.getByRole("option", { name: nombre, exact: true }).click();
       await esperarPantalla(page);
       if (!(await vacia.isVisible().catch(() => false))) break;
     }

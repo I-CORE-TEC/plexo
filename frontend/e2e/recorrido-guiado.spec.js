@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { entrarPlataforma } from "./apoyo";
+import { elegirOpcion } from "./helpers/combobox";
 
 /**
  * El recorrido guiado, actuado.
@@ -45,7 +46,7 @@ async function arrancarRecorrido(page) {
 
 /** El recorrido a 2×, que es la mitad de espera con el mismo comportamiento. */
 async function acelerar(page) {
-  await page.locator(PANEL).getByLabel("Velocidad del recorrido").selectOption("2");
+  await elegirOpcion(page.locator(PANEL).getByLabel("Velocidad del recorrido"), "2");
 }
 
 /**
@@ -61,7 +62,7 @@ async function acelerar(page) {
 function campo(page, etiqueta) {
   return page.locator('[role="dialog"] label')
     .filter({ has: page.locator("div", { hasText: etiqueta }) })
-    .locator("input, select, textarea").first();
+    .locator("input, textarea").first();
 }
 
 test.describe("Recorrido guiado", () => {
@@ -123,11 +124,11 @@ test.describe("Recorrido guiado", () => {
 
     // El desplegable queda en la persona elegida por su texto, no en un id.
     const profesional = campo(page, "Profesional");
-    await expect(profesional).toHaveValue(/\d+/, { timeout: 30_000 });
-    await expect(profesional.locator("option:checked")).toContainText("Vera");
+    await expect(profesional).toHaveAttribute("data-value", /\d+/, { timeout: 30_000 });
+    await expect(profesional).toHaveValue(/Vera/);
 
     const flujo = campo(page, "Flujo que se abre al presentarse");
-    await expect(flujo.locator("option:checked")).toContainText("Guardia escuela", { timeout: 30_000 });
+    await expect(flujo).toHaveValue(/Guardia escuela/, { timeout: 30_000 });
 
     await expect(dialogo).toBeHidden({ timeout: 40_000 });
     await expect(page.getByText("Consultorio escuela").first()).toBeVisible({ timeout: 30_000 });

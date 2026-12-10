@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync, accessSync } from "node:fs";
+import { elegirOpcion } from "./helpers/combobox";
 
 if (!process.env.PADRON130_MANIFEST || !process.env.PADRON130_PASSWORD || !process.env.PADRON130_XLSX) {
   throw new Error("Preflight padrón130: faltan PADRON130_MANIFEST, PADRON130_PASSWORD y/o PADRON130_XLSX externos del entorno aislado autorizado. No se omiten pruebas.");
@@ -177,13 +178,13 @@ test("documento, CUIL, apellido y número buscan el mismo afiliado en servidor",
   }
   await page.getByRole("button", { name: /^Filtros/ }).click();
   await page.getByRole("button", { name: /^Trámite y credencial/ }).click();
-  await page.getByRole("combobox", { name: "Estado administrativo", exact: true }).selectOption("baja_administrativa");
+  await elegirOpcion(page.getByRole("combobox", { name: "Estado administrativo", exact: true }), "baja_administrativa");
   await expect.poll(async () => new URL(page.url()).searchParams.get("estado_administrativo")).toBe("baja_administrativa");
   await page.reload();
   await expect(page.getByRole("button", { name: "Quitar filtro Estado administrativo: Baja administrativa" })).toBeVisible();
   await page.getByRole("button", { name: /^Filtros/ }).click();
   await page.getByRole("button", { name: /^Trámite y credencial/ }).click();
-  await expect(page.getByRole("combobox", { name: "Estado administrativo", exact: true })).toHaveValue("baja_administrativa");
+  await expect(page.getByRole("combobox", { name: "Estado administrativo", exact: true })).toHaveAttribute("data-value", "baja_administrativa");
 });
 
 test("legajo y transición de trámite se escriben, recargan y auditan", async ({ page, request }) => {
@@ -197,7 +198,7 @@ test("legajo y transición de trámite se escriben, recargan y auditan", async (
   await page.goto(rutaUI("estudiante"));
   await page.getByRole("region", { name: "Legajo administrativo", exact: true }).getByRole("button", { name: "Editar presentación", exact: true }).first().click();
   const modal = page.getByRole("dialog");
-  await modal.getByRole("combobox", { name: "Estado de presentación", exact: true }).selectOption("verificado");
+  await elegirOpcion(modal.getByRole("combobox", { name: "Estado de presentación", exact: true }), "verificado");
   await modal.getByLabel("Fecha de verificación", { exact: true }).fill(hoy);
   await modal.getByLabel("Vencimiento", { exact: true }).fill(hoy);
   await modal.getByLabel("Motivo del cambio").fill("Ensayo ficticio: verificación de presentación");
@@ -206,7 +207,7 @@ test("legajo y transición de trámite se escriben, recargan y auditan", async (
   const escrito = await leer(request, `${rutaAPI("estudiante")}legajo/`, headers);
   expect(escrito.results.find((item) => item.id === documento.id)).toEqual(expect.objectContaining({ estado: "verificado", adjunto: false, verificado_en: hoy }));
   await page.getByRole("button", { name: "Editar trámite y credencial", exact: true }).click();
-  await page.getByRole("dialog").getByRole("combobox", { name: "Estado del trámite", exact: true }).selectOption("completo");
+  await elegirOpcion(page.getByRole("dialog").getByRole("combobox", { name: "Estado del trámite", exact: true }), "completo");
   await page.getByRole("dialog").getByLabel("Motivo del cambio").fill("Ensayo ficticio: completar trámite documentado");
   await page.getByRole("dialog").getByRole("button", { name: "Guardar cambios", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

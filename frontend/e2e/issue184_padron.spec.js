@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { opcionesDe } from "./helpers/combobox";
 
 const ruta = "/e2e/fixtures/issue184_padron.html?estado=todos&columnas=nombre,numero,derecho,estado_administrativo&ordering=-numero&flt_localidad=Ficticia";
 
@@ -30,7 +31,7 @@ test("issue184: derecho y administrativo conservan texto distinto y precedencia"
   await expect(administrativa.getByRole("cell", { name: "Sólo administrativa", exact: true })).toBeVisible();
   await expect(administrativa.getByRole("cell", { name: "En trámite", exact: true })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "Finalizada Ficticia" }).getByRole("cell", { name: "Finalizada", exact: true })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Estado", exact: true }).getByRole("option", { name: "Sólo registro administrativo", exact: true })).toHaveCount(1);
+  expect((await opcionesDe(page.getByRole("combobox", { name: "Estado", exact: true }))).filter((o) => o.label === "Sólo registro administrativo")).toHaveLength(1);
 });
 
 test("issue184: Escape devuelve foco y recarga conserva columnas y filtros", async ({ page }) => {

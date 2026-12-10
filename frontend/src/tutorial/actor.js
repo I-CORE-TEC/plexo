@@ -144,16 +144,28 @@ export function escribirEnControl(control, valor) {
   return true;
 }
 
-/** Elige una opción de un `<select>` por su texto, no por su value. */
+/** Busca, entre opciones con texto, la que coincide exacto o la primera que lo contiene. */
+function opcionPorTexto(opciones, texto) {
+  const buscado = norm(texto);
+  return opciones.find((o) => norm(o.textContent) === buscado)
+    || opciones.find((o) => norm(o.textContent).includes(buscado));
+}
+
+/** Elige una opción de un `<select>` nativo por su texto, no por su value. */
 export function elegirOpcion(select, texto) {
   if (!select || !select.options) return false;
-  const buscado = norm(texto);
-  const opciones = Array.from(select.options);
-  const op = opciones.find((o) => norm(o.textContent) === buscado)
-    || opciones.find((o) => norm(o.textContent).includes(buscado));
+  const op = opcionPorTexto(Array.from(select.options), texto);
   if (!op) return false;
   return escribirEnControl(select, op.value);
 }
+
+/** Las opciones visibles de un combobox (`Select` de ui.jsx) mientras su lista está abierta. */
+export function opcionesDeCombobox(control) {
+  const lista = document.getElementById(control?.getAttribute("aria-controls") || "");
+  return lista ? Array.from(lista.querySelectorAll('[role="option"]:not([aria-disabled="true"])')) : [];
+}
+
+export const esCombobox = (control) => control?.getAttribute?.("role") === "combobox";
 
 // --------------------------------------------------------------------------- //
 // El intérprete
@@ -295,6 +307,18 @@ export function crearActor(ctl) {
         await viajar(control);
         ctl.mover(null, null, true);
         await pausa(RITMO.antesDelClick);
+        // El `Select` buscable: se abre la lista, se deja ver un momento y se hace
+        // clic en la opción, igual que haría una persona.
+        if (esCombobox(control)) {
+          if (control.getAttribute("aria-expanded") !== "true") control.click();
+          const op = await hastaElemento(() => opcionPorTexto(opcionesDeCombobox(control), a.opcion) || null, a.tope || 2000);
+          if (!op) return "no-actuado";
+          await pausa(RITMO.entreOpciones * 3);
+          if (!ctl.vigente()) throw new Cancelado();
+          op.click();
+          await pausa(RITMO.leerCampo);
+          return "ok";
+        }
         // Las opciones se recorren de a una para que se vea de dónde sale la que
         // queda elegida: en la demo importa que «Santiago Vera» sea uno de varios
         // profesionales posibles, no un valor que apareció solo.
