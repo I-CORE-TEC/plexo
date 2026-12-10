@@ -46,6 +46,7 @@
 | Documento funcional — Mesa de Entradas | 1 | Parcial — pendiente de validación de OSTEL |
 | Documento funcional — Auditoría Médica | 1 | Parcial — pendiente de validación de OSTEL |
 | Documento funcional — Liquidaciones y Reintegros | 1 | Parcial — pendiente de validación de OSTEL |
+| [Documento funcional — Compras de medicamentos, prótesis y órtesis, y Recupero SURGE](ostel-m6-compras-recupero-v1.html) | 1 | Presentado — pendiente de validación de OSTEL |
 
 !!! note "Publicación de los documentos funcionales"
     Los documentos funcionales se publican en este sitio, enlazados desde [Iniciativas](../iniciativas.md), una vez validados por OSTEL por email.
