@@ -45,7 +45,7 @@ export default function Ticketera({ financiadorId, usuarioId, ticketId, base }) 
       : consulta.error ? <ErrorTicketera error={consulta.error} reintentar={consulta.refetch} />
       : ticketId ? <DetalleTicket key={ticketId} ticketId={ticketId} financiadorId={financiadorId} usuarioId={usuarioId} contexto={contexto} base={base} />
       : <>
-        <div className="overflow-x-auto"><Tabs variant="underline" valor={vista} onChange={cambiarVista} tabs={pestanas.map((clave) => ({ key: clave, label: ETIQUETAS[clave] }))} /></div>
+        <div className="overflow-x-auto whitespace-nowrap"><Tabs variant="underline" valor={vista} onChange={cambiarVista} tabs={pestanas.map((clave) => ({ key: clave, label: ETIQUETAS[clave] }))} /></div>
         {vista === "configuracion" ? <ConfiguracionTicketera financiadorId={financiadorId} contexto={contexto} usuarioId={usuarioId} />
           : vista === "nuevo" ? <NuevoTicket financiadorId={financiadorId} usuarioId={usuarioId} contexto={contexto} base={base} />
           : <ListaTickets key={vista} vista={vista} financiadorId={financiadorId} usuarioId={usuarioId} contexto={contexto} base={base} />}

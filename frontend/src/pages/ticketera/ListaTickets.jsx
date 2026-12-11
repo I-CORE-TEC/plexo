@@ -87,13 +87,13 @@ export default function ListaTickets({ vista, financiadorId, usuarioId, contexto
             <thead className="hidden bg-superficie-2 text-texto-debil md:table-header-group"><tr>{COLUMNAS.map((c) => <th key={c} scope="col" className="px-4 py-3">{c}</th>)}</tr></thead>
             <tbody className="block md:table-row-group">
               {filas.map((t) => <tr key={t.id} className="block border-t border-division py-2 first:border-t-0 md:table-row md:py-0">
-                <td data-label="Número" className={CELDA}><Link className="font-mono font-semibold text-accent hover:underline" to={`${base}/${t.id}?financiador=${financiadorId}`}>{t.codigo}</Link></td>
+                <td data-label="Número" className={CELDA}><Link className="whitespace-nowrap font-mono font-semibold text-accent hover:underline" to={`${base}/${t.id}?financiador=${financiadorId}`}>{t.codigo}</Link></td>
                 <td data-label="Estado" className={CELDA}><Badge tone={tonoEstado(t.estado)}>{t.estado_etiqueta}</Badge></td>
                 <td data-label="Prioridad" className={CELDA}>{t.prioridad === "alta" ? <Badge tone="error">Alta</Badge> : <span className="text-texto-tenue">Normal</span>}</td>
                 <td data-label="Motivo" className={CELDA}>{t.motivo?.nombre}</td>
                 <td data-label="Área" className={CELDA}>{t.area?.nombre}</td>
                 <td data-label="Solicitante" className={CELDA}>{t.solicitante_nombre}</td>
-                <td data-label="Actualizado" className={CELDA}>{fechaHora(t.actualizado)}</td>
+                <td data-label="Actualizado" className={`${CELDA} md:whitespace-nowrap`}>{fechaHora(t.actualizado)}</td>
               </tr>)}
             </tbody>
           </table>
