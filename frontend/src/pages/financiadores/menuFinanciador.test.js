@@ -80,3 +80,15 @@ test("cada ítem visible del menú tiene un ícono distinto, y ninguno usa el de
   assert.equal(new Set(iconos).size, iconos.length, `íconos repetidos: ${iconos.join(", ")}`);
   assert.ok(!iconos.includes(ICONO_MI_CUENTA));
 });
+
+test("Mesa de entradas la ven los tres roles, con el financiador en la ruta, y nadie sin membresía", () => {
+  for (const rol of ["admin", "operador", "auditor"]) {
+    const item = menu({ rol }).find((entrada) => entrada.key === "tickets");
+    assert.equal(item?.label, "Mesa de entradas");
+    assert.equal(item.to, "/financiadores/tickets?financiador=7");
+    assert.equal(menu({ rol }).map((entrada) => entrada.key)[1], "tickets");
+  }
+  assert.equal(menu(null).some((entrada) => entrada.key === "tickets"), false);
+  assert.equal(menu({ rol: null }).some((entrada) => entrada.key === "tickets"), false);
+  assert.equal(menu({ rol: null }, { plataforma: true }).some((entrada) => entrada.key === "tickets"), false);
+});

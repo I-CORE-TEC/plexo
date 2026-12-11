@@ -75,6 +75,7 @@ validar.
 | [Farmacia e insumos](funcionalidades/farmacia-insumos/README.md) | Stock por depósito y lote, movimientos, pedidos, alertas, trazabilidad |
 | [Finanzas, costos y cobros](funcionalidades/finanzas-costos/README.md) | El documento más extenso: gastos, aprobaciones, reparto, costos por atención, pagos y cobros, reportes |
 | [Financiadores, cobertura y copagos](funcionalidades/financiadores-cobertura/README.md) | Portal del financiador, planes y reglas, padrón, convenios, cupo compartido, copago, autorizaciones |
+| [Ticketera (mesa de entradas digital)](funcionalidades/ticketera/README.md) | Tickets con número de seguimiento, ruteo motivo → área, bandeja por área, pedir un dato, derivar, adjuntos e historial inmutable; carga a nombre de terceros por la mesa de entradas |
 
 ### Control y plataforma
 
@@ -129,7 +130,7 @@ aplicación corriendo el 17–18/09/2026.
 | [`ESCENARIO-GUARDIA.md`](ESCENARIO-GUARDIA.md) | El escenario de referencia: guardia con triage Manchester, los 8 flujos publicados, el recorrido de prueba y cómo cargarlo |
 | [`NOTIFICACIONES.md`](NOTIFICACIONES.md) | Los 4 eventos que disparan aviso, a quién y desde qué punto del motor; la API y la campana |
 | [`FUNDACION-FRONTEND.md`](FUNDACION-FRONTEND.md) | Cómo está construido el frontend y las reglas al tocarlo: tokens, piezas, cómo migrar una pantalla, la suite e2e |
-| [`MODELO-DE-DATOS.md`](MODELO-DE-DATOS.md) | El mapa de las 93 entidades en 13 apps, con la regla que gobierna cada una |
+| [`MODELO-DE-DATOS.md`](MODELO-DE-DATOS.md) | El mapa de las 102 entidades en 14 apps, con la regla que gobierna cada una |
 | [`PRUEBAS.md`](PRUEBAS.md) | Cómo correr las suites y las tres trampas del entorno que dan fallas falsas |
 | [`DESPLIEGUE.md`](DESPLIEGUE.md) | Qué necesita una instalación real, cómo se actualiza y **qué hacer cuando se pierde la base** |
 | [`INTEGRACION-API.md`](INTEGRACION-API.md) | Para el área de sistemas del otro lado: autenticación, alcance por institución, acciones, errores y FHIR |

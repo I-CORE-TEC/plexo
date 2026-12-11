@@ -28,6 +28,7 @@ Cada ficha describe: proposito funcional, actores, alcance actual, reglas de neg
 - [Farmacia e insumos](farmacia-insumos/README.md)
 - [Finanzas, costos y cobros](finanzas-costos/README.md)
 - [Financiadores, cobertura y copagos](financiadores-cobertura/README.md)
+- [Ticketera (mesa de entradas digital)](ticketera/README.md)
 
 ### Control y plataforma
 

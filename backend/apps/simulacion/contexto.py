@@ -77,6 +77,10 @@ CAMPOS_AUTORIA = {
     "registros.EntradaHistoria": ("autor",),
     "registros.HistoriaClinica": ("antecedentes_por",),
     "registros.Receta": ("autor",),
+    "ticketera.AdjuntoTicket": ("subido_por",),
+    "ticketera.ComentarioTicket": ("autor",),
+    "ticketera.EventoTicket": ("actor",),
+    "ticketera.Ticket": ("creado_por",),
 }
 
 # Campos que NO son autoría: pertenencia, asignación, destinatario, o los
@@ -99,6 +103,8 @@ CAMPOS_OPERATIVOS = {
     "instituciones.Grupo": ("miembros",),
     "simulacion.CuentaReferencia": ("usuario",),
     "simulacion.SesionSimulacion": ("superusuario", "cuenta"),
+    # Asignación a un área de la ticketera: pertenencia, no autoría.
+    "ticketera.IntegranteArea": ("usuario",),
 }
 
 

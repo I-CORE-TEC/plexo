@@ -795,6 +795,28 @@ Reglas clave:
 - El hospital y el financiador ven cada uno lo suyo. El financiador accede a prestación, fecha, cantidad e importe propio; sólo su administrador y el designado para resolver autorizaciones acceden a las evoluciones firmadas acotadas y auditadas de la historia clínica del financiador.
 - Un financiador no consulta el padron ni los consumos de otro.
 
+### Ticketera (mesa de entradas del financiador)
+
+No agrega roles ni capacidades. El acceso es la **membresia del financiador** (`admin`, `operador`, `auditor`), con la misma regla de `rol_financiador`: el superusuario cuenta como `admin`. Sobre eso se suma la **pertenencia a un area de la ticketera** (no es la `Area` del hospital), que el `admin` asigna en la pantalla de configuracion, con la marca de **referente**. La **mesa de entradas** es el area que crea la carga inicial del catalogo; la configuracion no permite marcar otra. No se toca el esquema de membresias.
+
+| Accion | Miembro cualquiera | Auditor integrante | Operador integrante | Referente (operador) | Mesa de entradas (operador) | Admin / superusuario |
+|---|---|---|---|---|---|---|
+| Crear ticket propio, ver «Mis tickets» | si | si | si | si | si | si |
+| Ver el ticket que cargo (sin lo interno) y comentar en el | si | si | si | si | si | si |
+| Ver bandeja y detalle de sus areas | no | si | si | si | si | todas |
+| Tomar, pedir un dato, solucionar, derivar, comentar como area y comentario interno | no | no | sus areas | sus areas | sus areas | todas |
+| Marcar prioridad | no | no | no | sus areas | no (salvo que sea referente) | todas |
+| Cargar a nombre de terceros | no | no | no | no | si | si |
+| Configurar areas, integrantes y motivos | no | no | no | no | no | si |
+
+Reglas clave:
+
+- «Solicitante» no es un rol: es quien cargo el ticket. Los afiliados, prestadores y terceros no tienen acceso; los carga la mesa de entradas.
+- Ser integrante de un area sin ser operador (auditor) da lectura, no accion.
+- Un ticket que el usuario no puede ver responde 404; sin membresia en el financiador, 403. Nunca se cruzan organizaciones.
+- Los adjuntos y comentarios internos solo los ve el lado area; la descarga de adjuntos exige poder ver el ticket.
+- Detalle funcional: [`funcionalidades/ticketera/README.md`](funcionalidades/ticketera/README.md).
+
 ### Operacion y monitoreo
 
 Superusuario/equipo tecnico:

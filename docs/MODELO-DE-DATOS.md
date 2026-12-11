@@ -1,7 +1,7 @@
 # Modelo de datos
 
-> El mapa de entidades del sistema: **93 modelos en 13 apps**. Verificado contra el
-> código el 22/09/2026.
+> El mapa de entidades del sistema: **102 modelos en 14 apps** (93 en 13 apps
+> verificados contra el código el 22/09/2026, más los 9 de `ticketera`).
 >
 > No reemplaza a `models.py`, que es la fuente. Sirve para ubicarse: qué existe, de
 > qué cuelga y qué regla lo gobierna.
@@ -234,6 +234,45 @@ casos.Caso ──> AfiliacionCaso ──> ReservaCobertura ──> DistribucionC
 **No tiene modelos.** Es una fachada de sólo lectura que proyecta `Ciudadano`,
 `Caso`, `Institucion` y las afiliaciones vigentes como `Patient`, `Encounter`,
 `Organization` y `Coverage`.
+
+---
+
+## 6. Mesa de entradas
+
+### `ticketera` — 9 modelos
+
+Ficha funcional: [`funcionalidades/ticketera/README.md`](funcionalidades/ticketera/README.md).
+
+```
+TipoSolicitante                              (catálogo global: afiliado, prestador, otro, personal interno)
+      └── MotivoTicket ──> AreaTicketera ──> IntegranteArea ──> accounts.Usuario
+                                  │
+ContadorTicket                    │
+      └── Ticket ─────────────────┘          (el área actual; el motivo se conserva)
+            ├──> ComentarioTicket ──> AdjuntoTicket
+            └──> EventoTicket                (historial inmutable)
+```
+
+| Modelo | Campos clave y restricciones |
+|---|---|
+| `TipoSolicitante` | `codigo` único, `nombre`, `activo`, `orden`. Las cuatro filas las crea una migración de datos |
+| `AreaTicketera` | `nombre` único por dueño, `activa`, `es_mesa_entradas` (a lo sumo una por dueño). No es `instituciones.Area`: esa es el área del hospital |
+| `IntegranteArea` | `area`, `usuario`, `referente`. Único por (`area`, `usuario`) |
+| `MotivoTicket` | `nombre` único por dueño, `area_destino` (PROTECT), `tipos` (M2M a `TipoSolicitante`), `activo`, `es_otros` (a lo sumo uno por dueño), `orden` |
+| `ContadorTicket` | `ultimo`; uno por dueño. Se bloquea con `select_for_update` en cada alta |
+| `Ticket` | `numero` único por dueño (se muestra `T-00001`), `tipo_solicitante`, `motivo`, `area` actual, `estado`, `prioridad`, `descripcion`, `solicitante_nombre` / `_identificacion` / `_contacto`, `canal`, `creado_por`, `creado`, `actualizado`, `cerrado` |
+| `ComentarioTicket` | `autor`, `texto`, `interno`, `es_pedido_dato`. Sin edición |
+| `AdjuntoTicket` | `comentario` (nulo si es del alta), `ruta` única, `nombre`, `content_type`, `tamano`, `sha256`, `subido_por` |
+| `EventoTicket` | `tipo` (`alta`, `cambio_estado`, `derivacion`, `comentario`, `adjunto`, `prioridad`), `actor`, `estado_anterior` / `estado_nuevo`, `area_anterior` / `area_nueva`, `detalle`, `comentario`, `adjunto`, `interno` |
+
+| Invariante | |
+|---|---|
+| Dueño | `AreaTicketera`, `MotivoTicket`, `ContadorTicket` y `Ticket` cuelgan de **un** `Financiador` **o** una `Institucion`, nunca de ambos ni de ninguno (`CheckConstraint`). Hoy sólo se resuelve el financiador; la institución es la extensión prevista. Las unicidades por dueño existen para cada tipo de dueño |
+| Número | Secuencial y único por organización; lo asigna `ContadorTicket` bloqueado dentro de la transacción del alta |
+| Estado, área y prioridad | Sólo `ticketera/motor.py` los cambia; ningún otro código hace `update` de esos campos |
+| Historial | `EventoTicket` y `ComentarioTicket` se crean y no se modifican ni se borran: `save` sobre un registro existente, `delete` y `QuerySet.update/delete` levantan error, y la API sólo expone lectura |
+| Borrado | Nada de la ticketera se borra: las claves a áreas, motivos, tickets y usuarios son `PROTECT`; el catálogo se desactiva |
+| Adjuntos | El archivo vive en almacenamiento privado; la base guarda ruta, nombre, tipo, tamaño y `sha256` |
 
 ---
 

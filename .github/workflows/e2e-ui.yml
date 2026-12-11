@@ -73,6 +73,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: npx playwright test -c issue136_playwright.config.mjs --reporter=line
 
+      - name: Ticketera (#345)
+        if: ${{ !cancelled() }}
+        run: npx playwright test -c playwright.ticketera.config.js --reporter=line
+
       - name: Subir trazas y capturas
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
@@ -84,5 +88,6 @@ jobs:
             ${{ runner.temp }}/salud-portal
             ${{ runner.temp }}/salud-issue184-ui
             ${{ runner.temp }}/salud-issue136-ui
+            ${{ runner.temp }}/salud-ticketera-ui
           retention-days: 7
           if-no-files-found: ignore

@@ -1,0 +1,317 @@
+"""
+Ticketera: mesa de entradas digital de una organización (#345).
+
+Cada área, motivo, contador y ticket pertenece a UNA organización: un
+financiador o una institución, exactamente uno de los dos. La API de este
+corte resuelve solo el financiador; la institución queda admitida por el
+modelo para que la variante hospitalaria no requiera migrar datos.
+
+Ningún código fuera de `motor.py` cambia `estado`, `area` ni `prioridad` de un
+ticket. El historial (`EventoTicket`) y los comentarios no se editan ni se
+borran: el modelo lo rechaza.
+"""
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+
+class TipoSolicitante(models.Model):
+    """Catálogo global: afiliado, prestador, otro, personal interno."""
+
+    AFILIADO = "afiliado"
+    PRESTADOR = "prestador"
+    OTRO = "otro"
+    PERSONAL_INTERNO = "personal_interno"
+
+    codigo = models.CharField(max_length=30, unique=True)
+    nombre = models.CharField(max_length=80)
+    activo = models.BooleanField(default=True)
+    orden = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["orden", "id"]
+        verbose_name = "tipo de solicitante"
+        verbose_name_plural = "tipos de solicitante"
+
+    def __str__(self):
+        return self.nombre
+
+
+class DeOrganizacion(models.Model):
+    """Dueño del registro: un financiador o una institución, nunca ambos."""
+
+    financiador = models.ForeignKey(
+        "financiadores.Financiador", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+    institucion = models.ForeignKey(
+        "instituciones.Institucion", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+
+    class Meta:
+        abstract = True
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(financiador__isnull=False, institucion__isnull=True)
+                           | Q(financiador__isnull=True, institucion__isnull=False)),
+                name="%(app_label)s_%(class)s_un_solo_dueno",
+            ),
+        ]
+
+    @property
+    def dueno(self):
+        """Filtro ORM que identifica a la organización dueña."""
+        if self.financiador_id:
+            return {"financiador_id": self.financiador_id}
+        return {"institucion_id": self.institucion_id}
+
+
+def _unico_por_dueno(campos, nombre, condicion=None):
+    """Un UniqueConstraint por cada tipo de dueño (NULL no choca en PostgreSQL)."""
+    extra = {"condition": condicion} if condicion is not None else {}
+    return [
+        models.UniqueConstraint(fields=["financiador", *campos], name=f"{nombre}_fin", **extra),
+        models.UniqueConstraint(fields=["institucion", *campos], name=f"{nombre}_inst", **extra),
+    ]
+
+
+class AreaTicketera(DeOrganizacion):
+    """Área que atiende tickets. Se desactiva, nunca se borra."""
+
+    nombre = models.CharField(max_length=120)
+    activa = models.BooleanField(default=True)
+    es_mesa_entradas = models.BooleanField(default=False)
+    creado = models.DateTimeField(auto_now_add=True)
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["nombre", "id"]
+        verbose_name = "área de ticketera"
+        verbose_name_plural = "áreas de ticketera"
+        constraints = [
+            *DeOrganizacion.Meta.constraints,
+            *_unico_por_dueno(["nombre"], "ticketera_area_nombre"),
+            *_unico_por_dueno([], "ticketera_area_mesa", Q(es_mesa_entradas=True)),
+        ]
+
+    def __str__(self):
+        return self.nombre
+
+
+class IntegranteArea(models.Model):
+    """Persona asignada a un área; el referente además marca prioridad."""
+
+    area = models.ForeignKey(AreaTicketera, on_delete=models.CASCADE, related_name="integrantes")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="areas_ticketera")
+    referente = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["area_id", "id"]
+        verbose_name = "integrante de área"
+        verbose_name_plural = "integrantes de área"
+        constraints = [
+            models.UniqueConstraint(fields=["area", "usuario"], name="ticketera_integrante_unico"),
+        ]
+
+    def __str__(self):
+        return f"{self.usuario} en {self.area}"
+
+
+class MotivoTicket(DeOrganizacion):
+    """Motivo de consulta: quién lo ve y a qué área llega."""
+
+    nombre = models.CharField(max_length=160)
+    area_destino = models.ForeignKey(AreaTicketera, on_delete=models.PROTECT, related_name="motivos")
+    tipos = models.ManyToManyField(TipoSolicitante, related_name="motivos")
+    activo = models.BooleanField(default=True)
+    es_otros = models.BooleanField(default=False)
+    orden = models.PositiveSmallIntegerField(default=0)
+    creado = models.DateTimeField(auto_now_add=True)
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["orden", "id"]
+        verbose_name = "motivo de ticket"
+        verbose_name_plural = "motivos de ticket"
+        constraints = [
+            *DeOrganizacion.Meta.constraints,
+            *_unico_por_dueno(["nombre"], "ticketera_motivo_nombre"),
+            *_unico_por_dueno([], "ticketera_motivo_otros", Q(es_otros=True)),
+        ]
+
+    def __str__(self):
+        return self.nombre
+
+
+class ContadorTicket(DeOrganizacion):
+    """Último número emitido por la organización. Se bloquea en cada alta."""
+
+    ultimo = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "contador de tickets"
+        verbose_name_plural = "contadores de tickets"
+        constraints = [
+            *DeOrganizacion.Meta.constraints,
+            *_unico_por_dueno([], "ticketera_contador"),
+        ]
+
+
+class Ticket(DeOrganizacion):
+    class Estado(models.TextChoices):
+        RECIBIDO = "recibido", "Recibido"
+        EN_ANALISIS = "en_analisis", "En análisis"
+        ESPERANDO_DATO = "esperando_dato", "Esperando un dato tuyo"
+        SOLUCIONADO = "solucionado", "Solucionado"
+
+    class Prioridad(models.TextChoices):
+        NORMAL = "normal", "Normal"
+        ALTA = "alta", "Alta"
+
+    class Canal(models.TextChoices):
+        WEB = "web", "Web"
+        PAPEL = "papel", "Papel"
+        MAIL = "mail", "Mail"
+        TELEFONO = "telefono", "Teléfono"
+
+    numero = models.PositiveIntegerField()
+    tipo_solicitante = models.ForeignKey(TipoSolicitante, on_delete=models.PROTECT, related_name="+")
+    motivo = models.ForeignKey(MotivoTicket, on_delete=models.PROTECT, related_name="tickets")
+    area = models.ForeignKey(AreaTicketera, on_delete=models.PROTECT, related_name="tickets")
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.RECIBIDO)
+    prioridad = models.CharField(max_length=10, choices=Prioridad.choices, default=Prioridad.NORMAL)
+    descripcion = models.TextField()
+    solicitante_nombre = models.CharField(max_length=160)
+    solicitante_identificacion = models.CharField(max_length=60, blank=True)
+    solicitante_contacto = models.CharField(max_length=160, blank=True)
+    canal = models.CharField(max_length=10, choices=Canal.choices, default=Canal.WEB)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="tickets_cargados")
+    creado = models.DateTimeField(auto_now_add=True)
+    actualizado = models.DateTimeField(auto_now=True)
+    cerrado = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-creado", "-id"]
+        verbose_name = "ticket"
+        verbose_name_plural = "tickets"
+        constraints = [
+            *DeOrganizacion.Meta.constraints,
+            *_unico_por_dueno(["numero"], "ticketera_ticket_numero"),
+        ]
+        indexes = [
+            models.Index(fields=["financiador", "area", "estado"], name="ticketera_ticket_bandeja"),
+        ]
+
+    def __str__(self):
+        return self.codigo
+
+    @property
+    def codigo(self):
+        return formatear_codigo(self.numero)
+
+
+def formatear_codigo(numero):
+    """`T-00001`: cinco dígitos con ceros, crece si hace falta."""
+    return f"T-{numero:05d}"
+
+
+class _SoloAlta(models.Model):
+    """Registro que se crea y nunca se modifica ni se borra."""
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError(f"{self._meta.verbose_name.capitalize()} no se puede modificar.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError(f"{self._meta.verbose_name.capitalize()} no se puede borrar.")
+
+
+class _SoloAltaQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValueError("Este registro no se puede modificar.")
+
+    def delete(self):
+        raise ValueError("Este registro no se puede borrar.")
+
+
+class ComentarioTicket(_SoloAlta):
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="comentarios")
+    autor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    texto = models.TextField()
+    interno = models.BooleanField(default=False)
+    es_pedido_dato = models.BooleanField(default=False)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    objects = _SoloAltaQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["creado", "id"]
+        verbose_name = "comentario de ticket"
+        verbose_name_plural = "comentarios de ticket"
+
+
+class AdjuntoTicket(models.Model):
+    """Archivo en el almacenamiento privado; se descarga solo por la API."""
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="adjuntos")
+    comentario = models.ForeignKey(
+        ComentarioTicket, null=True, blank=True, on_delete=models.PROTECT, related_name="adjuntos",
+    )
+    ruta = models.CharField(max_length=255, unique=True)
+    nombre = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=80)
+    tamano = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["creado", "id"]
+        verbose_name = "adjunto de ticket"
+        verbose_name_plural = "adjuntos de ticket"
+
+    def __str__(self):
+        return self.nombre
+
+
+class EventoTicket(_SoloAlta):
+    """Historial inmutable del ticket."""
+
+    class Tipo(models.TextChoices):
+        ALTA = "alta", "Alta"
+        CAMBIO_ESTADO = "cambio_estado", "Cambio de estado"
+        DERIVACION = "derivacion", "Derivación"
+        COMENTARIO = "comentario", "Comentario"
+        ADJUNTO = "adjunto", "Adjunto"
+        PRIORIDAD = "prioridad", "Prioridad"
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="eventos")
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+    estado_anterior = models.CharField(max_length=20, blank=True)
+    estado_nuevo = models.CharField(max_length=20, blank=True)
+    area_anterior = models.ForeignKey(
+        AreaTicketera, null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+    area_nueva = models.ForeignKey(
+        AreaTicketera, null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+    detalle = models.TextField(blank=True)
+    comentario = models.ForeignKey(
+        ComentarioTicket, null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+    adjunto = models.ForeignKey(
+        AdjuntoTicket, null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+    interno = models.BooleanField(default=False)
+
+    objects = _SoloAltaQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["creado", "id"]
+        verbose_name = "evento de ticket"
+        verbose_name_plural = "eventos de ticket"

@@ -262,6 +262,7 @@ export default function App() {
       <Route path="/atlas" element={<AuthOnly><Atlas /></AuthOnly>} />
       <Route path="/financiadores/padron/nuevo" element={<AuthOnly><AltaAfiliado /></AuthOnly>} />
       <Route path="/financiadores/padron/:afiliado" element={<AuthOnly><FichaAfiliado /></AuthOnly>} />
+      <Route path="/financiadores/tickets/:ticket" element={<AuthOnly><PortalFinanciadores /></AuthOnly>} />
       <Route path="/financiadores/:seccion?" element={<AuthOnly><PortalFinanciadores /></AuthOnly>} />
 
       <Route path="/inicio" element={P(<InicioHome />)} />

@@ -54,6 +54,12 @@ RUTA_INSTITUCION = {
     "simulacion.cuentareferencia": "institucion",
     "simulacion.sesionsimulacion": "institucion",
     "simulacion.operacionsimulada": "sesion__institucion",
+    # Ticketera (#345): las filas de un financiador tienen `institucion` NULL, así
+    # que solo las ve el superusuario; las de una institución, quien la administra.
+    "ticketera.areaticketera": "institucion",
+    "ticketera.motivoticket": "institucion",
+    "ticketera.ticket": "institucion",
+    "ticketera.eventoticket": "ticket__institucion",
 }
 
 

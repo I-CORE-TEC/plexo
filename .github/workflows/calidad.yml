@@ -55,6 +55,9 @@ jobs:
       - name: Armazón y componentes compartidos (auditoría #325)
         run: node --test src/lib/tituloDocumento.test.mjs src/lib/paginacion.test.mjs src/pages/financiadores/menuFinanciador.test.js src/lib/plazoAutorizacion.test.mjs src/lib/altaAfiliado.test.mjs
 
+      - name: Ticketera (#345)
+        run: node --test src/pages/ticketera/logicaTicketera.test.mjs src/pages/ticketera/configuracion.test.mjs
+
       - name: Auditor de clases
         # Tailwind escanea el código como texto: una clase mal escrita no rompe el
         # build, simplemente no pinta. Sin esto se descubre mirando la pantalla.
