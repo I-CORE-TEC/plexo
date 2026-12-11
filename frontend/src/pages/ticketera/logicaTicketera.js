@@ -83,7 +83,6 @@ export function parametrosBandeja(filtros = {}) {
 export function pestanasVisibles(permisos) {
   const claves = ["mios"];
   if ((permisos?.areas || []).length > 0 || permisos?.ve_todas_las_areas) claves.push("bandeja");
-  claves.push("nuevo");
   if (permisos?.configurar) claves.push("configuracion");
   return claves;
 }

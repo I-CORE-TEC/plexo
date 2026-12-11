@@ -239,7 +239,7 @@ social puede cargar tickets; la **Bandeja** aparece sólo si integrás un área.
 
 ### Cargar un ticket propio
 
-1. Entrá a **Mesa de entradas → Nuevo ticket** y dejá marcado **Para mí**.
+1. Entrá a **Mesa de entradas**, tocá **Nuevo ticket** (arriba a la derecha) y dejá marcado **Para mí**.
 2. Elegí el **motivo**. Si ninguno encaja, elegí **Otros**.
 3. Contá qué necesitás en la **descripción**. Podés adjuntar hasta 5 archivos (PDF,
    JPG, PNG o WEBP, de hasta 10 MB cada uno).
@@ -260,7 +260,7 @@ El sistema **no avisa por mail ni en pantalla**: tenés que entrar a mirar.
 Es para pedidos que llegan por papel, mail o teléfono. Lo hace el personal de la
 **Mesa de entradas** y la administración.
 
-1. Entrá a **Nuevo ticket** y marcá **A nombre de otra persona**.
+1. Entrá a **Mesa de entradas**, tocá **Nuevo ticket** (arriba a la derecha) y marcá **A nombre de otra persona**.
 2. Elegí el **tipo de solicitante** (afiliado, prestador, otro o personal interno) y el
    **canal de ingreso** (papel, mail o teléfono).
 3. Escribí el nombre y apellido de quien consulta. La identificación y el contacto son

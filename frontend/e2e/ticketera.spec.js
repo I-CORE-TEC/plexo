@@ -167,76 +167,104 @@ async function escenario(page, { perfil = "miembro", contextoError = null } = {}
 
 const pestana = (page, nombre) => page.getByRole("tab", { name: nombre, exact: true });
 const ultimoPost = (store, fin) => store.escrituras.filter((e) => e.metodo === "POST" && e.path.endsWith(fin)).at(-1);
+const abrirNuevo = async (page) => {
+  await page.getByRole("button", { name: "Nuevo ticket", exact: true }).click();
+  const dialogo = page.getByRole("dialog", { name: "Nuevo ticket" });
+  await expect(dialogo).toBeVisible();
+  return dialogo;
+};
 const PDF = { name: "constancia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 prueba") };
 
 test("miembro crea un ticket propio: motivos de personal interno y número de seguimiento", async ({ page }) => {
   const store = await escenario(page, { perfil: "miembro" });
-  await page.goto("/financiadores/tickets?financiador=21&vista=nuevo");
+  await page.goto("/financiadores/tickets?financiador=21");
   await expect(page.getByRole("heading", { name: "Mesa de entradas", level: 1 })).toBeVisible();
-  await expect(page.getByText("Personal interno · Vos", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("A nombre de otra persona")).toHaveCount(0);
-  const motivo = page.getByRole("combobox", { name: "Motivo", exact: true });
+  const dialogo = await abrirNuevo(page);
+  await expect(dialogo.getByText("Personal interno · Vos", { exact: true })).toBeVisible();
+  await expect(dialogo.getByLabel("A nombre de otra persona")).toHaveCount(0);
+  const motivo = dialogo.getByRole("combobox", { name: "Motivo", exact: true });
   expect((await opcionesDe(motivo)).filter((o) => o.value).map((o) => o.label)).toEqual(["No puedo entrar a PLEXO", "Otros"]);
-  await expect(page.getByRole("button", { name: "Crear ticket", exact: true })).toBeDisabled();
+  await expect(dialogo.getByRole("button", { name: "Crear ticket", exact: true })).toBeDisabled();
   await elegirOpcion(motivo, "13");
-  await expect(page.getByText("Llega a: Liquidaciones")).toBeVisible();
-  await page.getByLabel("Descripción", { exact: true }).fill("No me deja ingresar.");
-  await page.getByLabel("Adjuntos", { exact: true }).setInputFiles(PDF);
-  await expect(page.getByText("constancia.pdf (15 B)")).toBeVisible();
-  await page.getByRole("button", { name: "Crear ticket", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "T-00007" })).toBeVisible();
-  await expect(page.getByText("Guardá este número para seguir tu ticket.")).toBeVisible();
+  await expect(dialogo.getByText("Llega a: Liquidaciones")).toBeVisible();
+  await dialogo.getByLabel("Descripción", { exact: true }).fill("No me deja ingresar.");
+  await dialogo.getByLabel("Adjuntos", { exact: true }).setInputFiles(PDF);
+  await expect(dialogo.getByText("constancia.pdf (15 B)")).toBeVisible();
+  await dialogo.getByRole("button", { name: "Crear ticket", exact: true }).click();
+  await expect(dialogo.getByRole("status").filter({ hasText: "T-00007" })).toBeVisible();
+  await expect(dialogo.getByText("Guardá este número para seguir tu ticket.")).toBeVisible();
   const alta = ultimoPost(store, "/ticketera/tickets/");
   expect(alta.tipoContenido).toContain("multipart/form-data");
   expect(valores(alta.campos)).toEqual([["financiador", "21"], ["tipo_solicitante", "4"], ["motivo", "13"], ["descripcion", "No me deja ingresar."]]);
   expect(archivosDe(alta.campos)).toEqual([{ campo: "archivos", archivo: "constancia.pdf" }]);
-  await page.getByRole("link", { name: "Ver ticket", exact: true }).click();
+  await dialogo.getByRole("link", { name: "Ver ticket", exact: true }).click();
   await expect(page).toHaveURL(/\/financiadores\/tickets\/7\?financiador=21$/);
   await expect(page.getByRole("heading", { name: "T-00007" })).toBeVisible();
   await page.getByRole("link", { name: /Volver a Mesa de entradas/ }).click();
   await expect(page.getByRole("tab", { name: "Mis tickets", selected: true })).toBeVisible();
 });
 
+test("Nuevo ticket abre un modal: Cancelar descarta el borrador y crear refresca la lista de atrás", async ({ page }) => {
+  const store = await escenario(page, { perfil: "miembro" });
+  await page.goto("/financiadores/tickets?financiador=21");
+  await expect(pestana(page, "Nuevo ticket")).toHaveCount(0);
+  let dialogo = await abrirNuevo(page);
+  await dialogo.getByLabel("Descripción", { exact: true }).fill("Borrador que se descarta.");
+  await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(dialogo).toHaveCount(0);
+  dialogo = await abrirNuevo(page);
+  await expect(dialogo.getByLabel("Descripción", { exact: true })).toHaveValue("");
+  await elegirOpcion(dialogo.getByRole("combobox", { name: "Motivo", exact: true }), "13");
+  await dialogo.getByLabel("Descripción", { exact: true }).fill("No me deja ingresar.");
+  const listasAntes = store.listas.length;
+  await dialogo.getByRole("button", { name: "Crear ticket", exact: true }).click();
+  await expect(dialogo.getByRole("status").filter({ hasText: "T-00007" })).toBeVisible();
+  await expect.poll(() => store.listas.length).toBeGreaterThan(listasAntes);
+  await dialogo.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await expect(dialogo).toHaveCount(0);
+});
+
 test("mesa de entradas carga a nombre de un tercero, valida adjuntos y muestra el error del servidor", async ({ page }) => {
   const store = await escenario(page, { perfil: "mesa" });
-  await page.goto("/financiadores/tickets?financiador=21&vista=nuevo");
-  await page.getByLabel("A nombre de otra persona").check();
-  await elegirOpcion(page.getByRole("combobox", { name: "Tipo de solicitante", exact: true }), "2");
-  const motivo = page.getByRole("combobox", { name: "Motivo", exact: true });
+  await page.goto("/financiadores/tickets?financiador=21");
+  const dialogo = await abrirNuevo(page);
+  await dialogo.getByLabel("A nombre de otra persona").check();
+  await elegirOpcion(dialogo.getByRole("combobox", { name: "Tipo de solicitante", exact: true }), "2");
+  const motivo = dialogo.getByRole("combobox", { name: "Motivo", exact: true });
   expect((await opcionesDe(motivo)).filter((o) => o.value).map((o) => o.label)).toEqual(["Reclamo de pago", "Otros"]);
-  const canal = page.getByRole("combobox", { name: "Canal de ingreso", exact: true });
+  const canal = dialogo.getByRole("combobox", { name: "Canal de ingreso", exact: true });
   expect((await opcionesDe(canal)).filter((o) => o.value).map((o) => o.value)).toEqual(["papel", "mail", "telefono"]);
   await elegirOpcion(motivo, "11");
   await elegirOpcion(canal, "papel");
-  await page.getByLabel("Nombre y apellido del solicitante").fill("Clínica Ficticia");
-  await page.getByLabel("Identificación", { exact: true }).fill("30-11111111-1");
-  await page.getByLabel("Descripción", { exact: true }).fill("Reclamo por la factura de octubre.");
-  const enviar = page.getByRole("button", { name: "Crear ticket", exact: true });
+  await dialogo.getByLabel("Nombre y apellido del solicitante").fill("Clínica Ficticia");
+  await dialogo.getByLabel("Identificación", { exact: true }).fill("30-11111111-1");
+  await dialogo.getByLabel("Descripción", { exact: true }).fill("Reclamo por la factura de octubre.");
+  const enviar = dialogo.getByRole("button", { name: "Crear ticket", exact: true });
   await expect(enviar).toBeEnabled();
-  await page.getByLabel("Adjuntos", { exact: true }).setInputFiles({ name: "enorme.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(11 * MB) });
-  await expect(page.getByRole("alert").filter({ hasText: "«enorme.pdf» supera el límite de 10 MB por archivo." })).toBeVisible();
+  await dialogo.getByLabel("Adjuntos", { exact: true }).setInputFiles({ name: "enorme.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(11 * MB) });
+  await expect(dialogo.getByRole("alert").filter({ hasText: "«enorme.pdf» supera el límite de 10 MB por archivo." })).toBeVisible();
   await expect(enviar).toBeDisabled();
-  await page.getByRole("button", { name: "Quitar enorme.pdf" }).click();
+  await dialogo.getByRole("button", { name: "Quitar enorme.pdf" }).click();
   await expect(enviar).toBeEnabled();
-  await page.getByLabel("Adjuntos", { exact: true }).setInputFiles({ name: "virus.exe", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
-  await expect(page.getByText("«virus.exe» no es un tipo permitido.")).toBeVisible();
-  await page.getByRole("button", { name: "Quitar virus.exe" }).click();
-  await page.getByLabel("Adjuntos", { exact: true }).setInputFiles(PDF);
+  await dialogo.getByLabel("Adjuntos", { exact: true }).setInputFiles({ name: "virus.exe", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+  await expect(dialogo.getByText("«virus.exe» no es un tipo permitido.")).toBeVisible();
+  await dialogo.getByRole("button", { name: "Quitar virus.exe" }).click();
+  await dialogo.getByLabel("Adjuntos", { exact: true }).setInputFiles(PDF);
   store.falloAlta = { detail: "El motivo no admite ese tipo de solicitante." };
   await enviar.click();
-  await expect(page.getByRole("alert").filter({ hasText: "El motivo no admite ese tipo de solicitante." })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "T-00007" })).toHaveCount(0);
+  await expect(dialogo.getByRole("alert").filter({ hasText: "El motivo no admite ese tipo de solicitante." })).toBeVisible();
+  await expect(dialogo.getByRole("status").filter({ hasText: "T-00007" })).toHaveCount(0);
   store.falloAlta = null;
   await enviar.click();
-  await expect(page.getByRole("status").filter({ hasText: "T-00007" })).toBeVisible();
+  await expect(dialogo.getByRole("status").filter({ hasText: "T-00007" })).toBeVisible();
   const campos = ultimoPost(store, "/ticketera/tickets/").campos;
   expect(Object.fromEntries(valores(campos))).toEqual({
     financiador: "21", tipo_solicitante: "2", motivo: "11", descripcion: "Reclamo por la factura de octubre.",
     solicitante_nombre: "Clínica Ficticia", solicitante_identificacion: "30-11111111-1", canal: "papel",
   });
   expect(archivosDe(campos)).toEqual([{ campo: "archivos", archivo: "constancia.pdf" }]);
-  await page.getByRole("button", { name: "Crear otro ticket" }).click();
-  await expect(page.getByLabel("Descripción", { exact: true })).toHaveValue("");
+  await dialogo.getByRole("button", { name: "Crear otro ticket" }).click();
+  await expect(dialogo.getByLabel("Descripción", { exact: true })).toHaveValue("");
 });
 
 test("bandeja: los filtros viajan al servidor, sobreviven al F5 y se limpian", async ({ page }) => {
@@ -268,7 +296,8 @@ test("un miembro sin áreas no ve la Bandeja y una vista no permitida cae en Mis
   await expect(pestana(page, "Bandeja")).toHaveCount(0);
   await expect(pestana(page, "Configuración")).toHaveCount(0);
   await expect(pestana(page, "Mis tickets")).toHaveAttribute("aria-selected", "true");
-  await expect(pestana(page, "Nuevo ticket")).toBeVisible();
+  await expect(pestana(page, "Nuevo ticket")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Nuevo ticket", exact: true })).toBeVisible();
 });
 
 test("agente de área recorre tomar, pedir dato, derivar y solucionar", async ({ page }) => {
@@ -445,9 +474,12 @@ test("@movil la bandeja, el alta y el detalle caben en pantalla móvil sin scrol
   const sinScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   expect(await sinScroll()).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("bandeja-movil.png"), fullPage: true });
-  await pestana(page, "Nuevo ticket").click();
-  await expect(page.getByLabel("Descripción", { exact: true })).toBeVisible();
+  const dialogo = await abrirNuevo(page);
+  await expect(dialogo.getByLabel("Descripción", { exact: true })).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: "Crear ticket", exact: true })).toBeVisible();
   expect(await sinScroll()).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toHaveCount(0);
   await page.goto("/financiadores/tickets/5?financiador=21");
   await expect(page.getByRole("button", { name: "Tomar ticket", exact: true })).toBeVisible();
   expect(await sinScroll()).toBe(true);

@@ -10,6 +10,6 @@ INSTALLED_APPS = [
     *["apps." + app for app in (
         "accounts", "instituciones", "geografia", "flujos", "formularios", "casos",
         "registros", "agenda", "farmacia", "finanzas", "financiadores", "red", "auditoria",
-        "fhir", "demo", "simulacion", "portal",
+        "fhir", "demo", "simulacion", "portal", "ticketera",
     )],
 ]

@@ -181,7 +181,7 @@ Seccion **Mesa de entradas** del portal del financiador, visible para todo miemb
 |---|---|---|
 | `/financiadores/tickets?vista=mios` | Mis tickets: lista y busqueda por numero | Todo miembro |
 | `/financiadores/tickets?vista=bandeja` | Bandeja: filtros por estado, area, prioridad y fechas, y busqueda por numero, solicitante o descripcion | Integrantes de un area y `admin` |
-| `/financiadores/tickets?vista=nuevo` | Nuevo ticket: «Para mi» o «A nombre de otra persona» → motivo (filtrado por tipo) → descripcion → adjuntos; al guardar muestra el numero | Todo miembro (la opcion de terceros, solo mesa de entradas y `admin`) |
+| `/financiadores/tickets` (boton «Nuevo ticket» del encabezado) | Abre un modal: «Para mi» o «A nombre de otra persona» → motivo (filtrado por tipo) → descripcion → adjuntos; al guardar muestra el numero | Todo miembro (la opcion de terceros, solo mesa de entradas y `admin`) |
 | `/financiadores/tickets/:id` | Detalle: estado, area, prioridad, hilo, adjuntos, historial y acciones segun el estado y el permiso | Quien puede ver el ticket |
 | `/financiadores/tickets?vista=configuracion` | Configuracion: areas con integrantes y referente, y motivos con tipos y area destino | `admin` |
 
@@ -244,7 +244,6 @@ El catalogo (areas, integrantes, motivos) no usa variables: se cambia desde la p
 - La carga inicial del catalogo no se vuelve a ejecutar si la organizacion ya tiene areas: un motivo nuevo del catalogo de referencia se agrega a mano.
 - Tipo de adjunto limitado a lo que se valida por contenido (ver variables).
 - Simulacion «Ver como»: un ticket cargado mientras un superusuario simula una cuenta queda a nombre del superusuario, porque `Ticket.creado_por` es un dato de autoria.
-- En pantallas angostas la barra de pestañas se desplaza de costado; con las cuatro pestañas del administrador, «Configuracion» puede quedar parcialmente fuera de vista hasta desplazarla.
 
 ## Puntos a validar
 
