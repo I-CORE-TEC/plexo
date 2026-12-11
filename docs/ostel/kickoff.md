@@ -3,6 +3,13 @@
 !!! abstract "Instancia formal de arranque"
     Esta reunión inaugural nos reúne para **alinear objetivos, definir responsabilidades y acordar cómo trabajar** entre ICORE y OSTEL en la implementación de **PLEXO** desde el primer día. El resultado esperado: salir con acuerdos concretos para iniciar el trabajo sin ambigüedades.
 
+!!! success "Kick off realizado el 24/11/2026"
+    La reunión se hizo el **24/11/2026 a las 9:00**, por videollamada, con ICORE y AGS (consultora de OSTEL). Se presentaron el proyecto, la metodología de trabajo y las prioridades del desarrollo en dos etapas.
+
+    **Acuerdo principal:** **Compras y Suministros pasa a la Etapa 1.** La Etapa 1 se extiende unos días, que se descuentan de la Etapa 2, y el programa sigue siendo de 80 días hábiles. ICORE envía el plan ajustado con los días de cada módulo.
+
+    Ver la [minuta del kick off](minutas/2026-11-24-kickoff.md).
+
 !!! info "Todo acuerdo se confirma por email"
     Lo conversado en esta reunión queda en la minuta del kick off, y **cada acuerdo se considera firme recién cuando OSTEL lo confirma por email**. Ver [Confirmación por email](methodology.md#confirmacion-por-email).
 
@@ -65,7 +72,7 @@
 
 ## :material-numeric-3-circle-outline: Alcance: los 9 módulos
 
-OSTEL pidió **nueve módulos** sobre PLEXO. Hoy hay documentación funcional **parcial** de los módulos 1 a 4, con validaciones pendientes, y **falta la documentación** de los módulos 5 a 9. En el kick off se confirma este mapa, el orden de relevamiento y **con qué módulo arranca la Versión 001**. El detalle de cada uno está en [Iniciativas](iniciativas.md).
+OSTEL pidió **nueve módulos** sobre PLEXO. El documento funcional del módulo 1 está aprobado; los módulos 2 a 4 y 6 tienen documentación con validaciones pendientes, y **falta la documentación** de los módulos 5, 7, 8 y 9. En el kick off se confirmó este mapa y que **Compras y Suministros pasa a la Etapa 1**. El detalle de cada uno está en [Iniciativas](iniciativas.md).
 
 <div class="grid cards" markdown>
 
@@ -75,7 +82,7 @@ OSTEL pidió **nueve módulos** sobre PLEXO. Hoy hay documentación funcional **
 
     Padrón como historial de movimientos, grupo familiar, circuito de Futuros Afiliados y cierre mensual, importación del padrón actual y proceso de bajas.
 
-    :material-circle:{ style="color: #f59e0b" } Documentación parcial — validación pendiente
+    :material-circle:{ style="color: #4f46e5" } Documento funcional aprobado (04/12/2026)
 
 -   :material-ticket-outline:{ .lg .middle } **2 · Mesa de Entradas**
 
@@ -83,7 +90,7 @@ OSTEL pidió **nueve módulos** sobre PLEXO. Hoy hay documentación funcional **
 
     Puerta única de entrada y salida de trámites: estados, bandejas por área, escalamiento y seguimiento.
 
-    :material-circle:{ style="color: #f59e0b" } Documentación parcial — validación pendiente
+    :material-circle:{ style="color: #f59e0b" } Propuesta de la ticketera presentada — aprobación pendiente
 
 -   :material-stethoscope:{ .lg .middle } **3 · Auditoría Médica**
 
@@ -115,7 +122,7 @@ OSTEL pidió **nueve módulos** sobre PLEXO. Hoy hay documentación funcional **
 
     Compras de medicamentos, prótesis y órtesis autorizados por Auditoría, y recupero ante la Superintendencia (SURGE).
 
-    :material-circle:{ style="color: #f59e0b" } Documentado — validación pendiente
+    :material-circle:{ style="color: #f59e0b" } Documentado — validación pendiente · **pasa a la Etapa 1**
 
     [:octicons-arrow-right-16: Ver documento funcional](propuestas/ostel-m6-compras-recupero-v1.html)
 
@@ -146,9 +153,9 @@ OSTEL pidió **nueve módulos** sobre PLEXO. Hoy hay documentación funcional **
 </div>
 
 !!! example "Plan: 80 días hábiles en dos etapas"
-    La **Etapa 1** (módulos 1 a 4) queda en marcha al **día 50** y la **Etapa 2** (módulos 5 a 9) completa la **puesta en marcha integral al día 80**, con hasta cuatro frentes en paralelo. Ver [Plan del programa y estimaciones](plan.md).
+    Según lo acordado en el kick off, la **Etapa 1** incluye los módulos 1 a 4 y Compras y Suministros (6). La **Etapa 2** (módulos 5, 7, 8 y 9) completa la **puesta en marcha integral al día 80**, con hasta cuatro frentes en paralelo. Los días de cada módulo se fijan en el plan ajustado. Ver [Plan del programa y estimaciones](plan.md).
 
-!!! note "El alcance de los módulos 5 a 9 se define con su documentación"
+!!! note "El alcance de los módulos 5, 7, 8 y 9 se define con su documentación"
     Hasta que OSTEL entregue la documentación de cada módulo, su descripción es orientativa: no se puede analizar, proponer ni estimar. Mientras falte información, el requerimiento queda **"En espera de OSTEL"** y los plazos se corren en la misma medida (ver [Pendientes de OSTEL](pendientes.md)).
 
 ??? warning "Fuera del alcance actual (se estima aparte si aparece en el relevamiento)"
@@ -193,12 +200,13 @@ El proyecto sigue la metodología definida en [**Metodología**](methodology.md)
 
 ### :material-bullseye-arrow: Alcance del kick off
 
-- [ ] Presentar al equipo de ICORE y conocer a los referentes de OSTEL.
-- [ ] Validar el diagnóstico y los objetivos del proyecto.
-- [ ] Confirmar el mapa de nueve módulos, el estado de su documentación y lo que queda fuera del alcance actual.
+- [x] Presentar al equipo de ICORE.
+- [ ] Conocer a los referentes de OSTEL (pendiente: P-01 y P-02).
+- [x] Presentar el diagnóstico y los objetivos del proyecto.
+- [x] Confirmar el mapa de nueve módulos y el estado de su documentación.
 - [ ] Acordar el orden de relevamiento de los módulos 5 a 9.
-- [ ] Definir el módulo con el que arranca la Versión 001.
-- [ ] Acordar la metodología: paquete de horas, GitHub y confirmación por email.
+- [x] Definir las prioridades en dos etapas: Compras y Suministros pasa a la Etapa 1 (falta confirmarlo por email).
+- [x] Presentar la metodología de trabajo.
 - [ ] Acordar las casillas de email oficiales de ambas partes.
 - [ ] Acordar los plazos de respuesta de OSTEL y el esquema de escalamiento.
 - [ ] Definir fechas de entrega de la documentación pendiente.
@@ -221,7 +229,7 @@ El proyecto sigue la metodología definida en [**Metodología**](methodology.md)
 | **7** | :material-shield-lock-outline: **Canal seguro para datos personales** | Los archivos con datos de afiliados se intercambian solo por un repositorio seguro acordado, nunca por mensajería (Ley 25.326 de Protección de Datos Personales). |
 | **8** | :material-clock-check-outline: **Paquete de horas inicial** | Cantidad de horas contratadas para empezar, de modo que cada estimación se pueda validar contra el saldo disponible. |
 | **9** | :material-check-decagram-outline: **Validación de la documentación de los módulos 1 a 4** | La documentación parcial de Padrón, Mesa de Entradas, Auditoría Médica y Liquidaciones tiene validaciones pendientes. Sin ellas no se pueden cerrar las propuestas ni estimar. |
-| **10** | :material-folder-alert-outline: **Documentación de los módulos 5 a 9** | Integración / Discapacidad, Compras y Suministros, Estadísticas, Administración, Contabilidad y Finanzas, y Legales no tienen documentación todavía. Se acuerda una fecha de entrega por módulo; hasta recibirla no se puede analizar, proponer ni estimar. |
+| **10** | :material-folder-alert-outline: **Documentación de los módulos 5 a 9** | Integración / Discapacidad, Compras y Suministros, Estadísticas, Administración, Contabilidad y Finanzas, y Legales no tienen documentación todavía. Se acuerda una fecha de entrega por módulo; hasta recibirla no se puede analizar, proponer ni estimar. Compras y Suministros entregó su circuito después del kick off. |
 
 !!! quote ""
     Estas definiciones son **críticas** para evitar bloqueos al inicio y permitir una planificación realista de la primera versión. Su estado se sigue en [Pendientes de OSTEL](pendientes.md).
@@ -234,15 +242,15 @@ El proyecto sigue la metodología definida en [**Metodología**](methodology.md)
 
 -   :material-numeric-1-circle: **Publicar la minuta**
 
-    ICORE publica la minuta del kick off en este sitio y la envía por email a los referentes de OSTEL.
+    :material-check: Minuta publicada en este sitio y enviada por email. Ver [minuta del kick off](minutas/2026-11-24-kickoff.md).
 
 -   :material-numeric-2-circle: **Confirmar por email**
 
-    OSTEL responde el email confirmando acuerdos, referentes, casillas oficiales y los 10 puntos.
+    OSTEL responde el email confirmando acuerdos, referentes, casillas oficiales y los 10 puntos. **Pendiente.**
 
 -   :material-numeric-3-circle: **Planificar la Versión 001**
 
-    Acordar alcance y compromisos de la primera versión sobre el módulo priorizado.
+    ICORE envía el plan ajustado con Compras y Suministros en la Etapa 1, y OSTEL confirma el día 1 (P-25).
 
 -   :material-numeric-4-circle: **Iniciar el ciclo**
 
