@@ -3,10 +3,13 @@
 // Migrados a Tailwind sobre tokens SEMÁNTICOS, así que responden al tema. Todos
 // siguen aceptando `style` además de `className`: las pantallas que faltan migrar
 // les pasan estilos inline y no se pueden romper hasta que les toque el turno.
-import { Fragment, cloneElement, isValidElement, useEffect, useLayoutEffect, useId, useRef, useState, forwardRef } from "react";
+import { Fragment, cloneElement, isValidElement, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, forwardRef } from "react";
+import { createPortal } from "react-dom";
 
 import { cn } from "@/lib/cn";
 import { iniciales } from "@/lib/dominio";
+import { aplanarOpciones, etiquetaDe, filtrarGrupos, opcionesPlanas } from "@/lib/opcionesSelect";
+import { usePosicionPanel } from "./ui/usePosicionPanel";
 import { Icon } from "./icons";
 import { PERFIL } from "@/lib/marca";
 import { registrarOstelDial } from "@/clientes/ostel/ostel-dial";
@@ -40,7 +43,7 @@ export const Button = forwardRef(function Button({ variant = "primary", size = "
         "inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-colors",
         size === "sm" ? "h-9 px-3 text-md" : "h-10 px-4.5 text-md",
         disabled
-          ? "cursor-not-allowed bg-division text-texto-tenue"
+          ? "cursor-not-allowed bg-deshabilitado text-sobre-deshabilitado"
           : BOTON_VARIANTE[variant] || BOTON_VARIANTE.primary,
         className,
       )}
@@ -162,9 +165,11 @@ export function Ayuda({ children, etiqueta = "Ver ayuda", align = "left", classN
         aria-expanded={abierto}
         title={etiqueta}
         onClick={(e) => { e.preventDefault(); setAbierto((v) => !v); }}
-        className="inline-flex size-4 items-center justify-center rounded-full border border-borde text-micro font-bold leading-none text-texto-debil transition-colors hover:border-accent hover:text-accent"
+        className="group -m-1 inline-flex size-6 items-center justify-center rounded-full text-texto-debil transition-colors hover:text-accent"
       >
-        ?
+        {/* Área de toque de 24 px (WCAG 2.5.8) con el círculo visible de 16 px; el
+            margen negativo evita que el botón agrande la línea del título. */}
+        <span aria-hidden="true" className="inline-flex size-4 items-center justify-center rounded-full border border-borde text-micro font-bold leading-none transition-colors group-hover:border-accent">?</span>
       </button>
       {abierto && (
         <>
@@ -329,16 +334,157 @@ export function Textarea({ className, ...props }) {
   return <textarea className={cn(CONTROL, "min-h-21 resize-y px-3 py-2.5 text-md", className)} {...props} />;
 }
 
-export function Select({ className, size = "md", children, ...props }) {
-  return (
-    <select
-      className={cn(CONTROL, size === "sm" ? "h-9 px-2 text-md" : "h-10 px-2.5 text-md", className)}
-      {...props}
-    >
-      {children}
-    </select>
-  );
+// Clases de layout (ancho, márgenes, flex…) van al contenedor; el resto, al campo.
+const CLASE_LAYOUT = /^(?:[a-z0-9-]+:)*-?(?:w-|min-w-|max-w-|flex$|flex-|grow|shrink|basis-|m[trblxyse]?-|self-|col-|row-|order-|justify-self-|place-self-)/;
+
+function repartirClases(className) {
+  const contenedor = [];
+  const campo = [];
+  String(className || "").split(/\s+/).filter(Boolean).forEach((c) => (CLASE_LAYOUT.test(c) ? contenedor : campo).push(c));
+  return [contenedor.join(" "), campo.join(" ")];
 }
+
+/**
+ * Desplegable con buscador: se escribe en el mismo campo para filtrar y al hacer
+ * clic en una opción queda elegida. Conserva la API del select nativo (hijos
+ * <option>/<optgroup>, `value`/`defaultValue`, `onChange(e)` con `e.target.value`)
+ * para que las pantallas no cambien. Contrato DOM en docs/FUNDACION-FRONTEND.md.
+ */
+export const Select = forwardRef(function Select({
+  className, size = "md", children, value, defaultValue, onChange, onBlur, disabled = false, required = false,
+  name, id, style, title, autoFocus, ...resto
+}, refExterno) {
+  const grupos = useMemo(() => aplanarOpciones(children), [children]);
+  const controlado = value !== undefined;
+  const [interno, setInterno] = useState(() => (defaultValue !== undefined
+    ? String(defaultValue)
+    : (opcionesPlanas(grupos).find((o) => !o.disabled)?.value ?? "")));
+  const actual = controlado ? String(value ?? "") : interno;
+  const [abierto, setAbierto] = useState(false);
+  const [consulta, setConsulta] = useState(null); // null: se muestra la etiqueta elegida
+  const [activo, setActivo] = useState(-1);
+  const campo = useRef(null);
+  const panel = useRef(null);
+  const base = useId();
+  const listaId = `${base}-lista`;
+  const etiqueta = etiquetaDe(grupos, actual);
+  const gruposVisibles = useMemo(() => filtrarGrupos(grupos, consulta ?? ""), [grupos, consulta]);
+  const visibles = useMemo(() => opcionesPlanas(gruposVisibles), [gruposVisibles]);
+  const posicion = usePosicionPanel({ abierto, deshabilitado: disabled, campo, panel, expandir: true });
+  const [claseContenedor, claseCampo] = repartirClases(className);
+  const vacioElegido = actual === "" && Boolean(etiqueta);
+
+  const asignarRef = (el) => {
+    campo.current = el;
+    if (typeof refExterno === "function") refExterno(el);
+    else if (refExterno) refExterno.current = el;
+  };
+  const primerHabilitado = (lista) => lista.findIndex((o) => !o.disabled);
+  function cerrar() { setAbierto(false); setActivo(-1); setConsulta(null); }
+  function abrir() {
+    if (disabled || abierto) return;
+    setConsulta(null);
+    const elegida = visibles.findIndex((o) => o.value === actual && !o.disabled);
+    setActivo(elegida >= 0 ? elegida : primerHabilitado(visibles));
+    setAbierto(true);
+  }
+  function elegir(opcion) {
+    if (!opcion || opcion.disabled) return;
+    if (opcion.value !== actual) {
+      if (!controlado) setInterno(opcion.value);
+      const destino = { value: opcion.value, name, id };
+      onChange?.({ type: "change", target: destino, currentTarget: destino, preventDefault() {}, stopPropagation() {} });
+    }
+    cerrar();
+    campo.current?.focus();
+  }
+  function mover(paso) {
+    if (!visibles.length) return;
+    let i = activo;
+    for (let n = 0; n < visibles.length; n += 1) {
+      i = (i + paso + visibles.length) % visibles.length;
+      if (!visibles[i].disabled) { setActivo(i); return; }
+    }
+  }
+
+  useEffect(() => {
+    if (abierto && activo >= 0) document.getElementById(`${listaId}-${activo}`)?.scrollIntoView({ block: "nearest" });
+  }, [abierto, activo, listaId]);
+  useEffect(() => {
+    if (!abierto) return undefined;
+    const salir = (event) => {
+      if (!campo.current?.contains(event.target) && !panel.current?.contains(event.target)) cerrar();
+    };
+    document.addEventListener("pointerdown", salir);
+    return () => document.removeEventListener("pointerdown", salir);
+  }, [abierto]);
+
+  let indice = -1;
+  const opcionFila = (o) => {
+    indice += 1;
+    const i = indice;
+    return <div key={`${o.value}-${i}`} id={`${listaId}-${i}`} role="option" data-value={o.value}
+      aria-selected={o.value === actual} aria-disabled={o.disabled || undefined}
+      onClick={() => elegir(o)} onMouseMove={() => { if (!o.disabled && activo !== i) setActivo(i); }}
+      className={cn("break-words px-3 py-2 text-md",
+        o.disabled ? "cursor-not-allowed text-texto-tenue" : "cursor-pointer hover:bg-superficie-2",
+        i === activo && !o.disabled && "bg-superficie-2",
+        o.value === actual && "font-semibold text-accent")}>
+      {o.label || "\u00a0"}
+    </div>;
+  };
+
+  return <div className={cn("relative block min-w-0 w-full", claseContenedor)} style={style}>
+    <input ref={asignarRef} id={id} type="text" role="combobox" autoComplete="off" spellCheck={false}
+      title={title} autoFocus={autoFocus} disabled={disabled}
+      required={required && actual === ""}
+      aria-expanded={abierto && !disabled} aria-controls={listaId} aria-autocomplete="list"
+      aria-activedescendant={abierto && activo >= 0 ? `${listaId}-${activo}` : undefined}
+      {...resto} data-value={actual}
+      value={consulta ?? (vacioElegido ? "" : etiqueta)} placeholder={vacioElegido ? etiqueta : resto.placeholder}
+      className={cn(CONTROL, size === "sm" ? "h-9 px-3 text-md" : "h-10 px-3 text-md", "cursor-pointer text-ellipsis", claseCampo, "pr-8")}
+      onChange={(e) => {
+        const texto = e.target.value;
+        setConsulta(texto);
+        setAbierto(true);
+        setActivo(primerHabilitado(opcionesPlanas(filtrarGrupos(grupos, texto))));
+      }}
+      onFocus={(e) => e.target.select()}
+      onClick={(e) => { e.currentTarget.select(); if (abierto) cerrar(); else abrir(); }}
+      onBlur={(e) => { cerrar(); onBlur?.(e); }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { if (abierto) { e.preventDefault(); e.stopPropagation(); cerrar(); } return; }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          if (!abierto) abrir(); else mover(e.key === "ArrowDown" ? 1 : -1);
+          return;
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          if (abierto) elegir(visibles[activo]);
+          else abrir();
+          return;
+        }
+        if (e.key === "Tab") cerrar();
+      }} />
+    <Icon name="chevronRight" size={16} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rotate-90 text-texto-debil" />
+    {name && <input type="hidden" name={name} value={actual} />}
+    {abierto && !disabled && createPortal(<div ref={panel} data-select-panel
+      style={{ position: "fixed", zIndex: 100, ...posicion, visibility: posicion ? "visible" : "hidden" }}
+      className="overflow-y-auto rounded-md border border-borde bg-superficie py-1 shadow-dropdown"
+      onMouseDown={(e) => e.preventDefault()}>
+      <div id={listaId} role="listbox" aria-label={resto["aria-label"]} aria-labelledby={resto["aria-labelledby"]}>
+        {gruposVisibles.map((g, n) => g.etiqueta === null
+          ? <Fragment key={`s${n}`}>{g.opciones.map(opcionFila)}</Fragment>
+          : <div key={`g${n}`} role="group" aria-label={g.etiqueta}>
+            <div aria-hidden="true" className="px-3 pb-1 pt-2 text-xs font-semibold text-texto-suave">{g.etiqueta}</div>
+            {g.opciones.map(opcionFila)}
+          </div>)}
+      </div>
+      {!visibles.length && <p role="status" className="px-3 py-2 text-md text-texto-debil">Sin resultados</p>}
+    </div>, document.body)}
+  </div>;
+});
 
 export function Checkbox({ checked, onChange, label, className, ...props }) {
   return (
@@ -428,8 +574,9 @@ export function Tabs({ tabs, valor, onChange, className, variant = "pills" }) {
             )}
           >
             {t.label}
+            {t.cuenta != null && " "}
             {t.cuenta != null && (
-              <span className={cn("ml-1.5 text-xs tabular-nums", activa ? "text-accent" : "text-texto-tenue")}>
+              <span className={cn("ml-0.5 text-xs tabular-nums", activa ? "text-accent" : "text-texto-tenue")}>
                 {t.cuenta}
               </span>
             )}

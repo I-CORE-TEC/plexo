@@ -4,9 +4,9 @@ import logging
 from datetime import date, datetime, time
 from decimal import Decimal
 
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Q, UniqueConstraint
 from django.utils import timezone
 
 from apps.accounts.models import Membresia
@@ -341,6 +341,26 @@ def _reutilizar_o_conflicto(existente, *carga):
     return existente
 
 
+def _es_validacion_clave_reintento(error):
+    errores = getattr(error, "error_dict", {})
+    if len(errores) != 1 or len(errores.get(NON_FIELD_ERRORS, [])) != 1:
+        return False
+    constraints = [
+        constraint for constraint in Gasto._meta.constraints
+        if constraint.name == "gasto_clave_reintento_unica"
+    ]
+    if len(constraints) != 1:
+        return False
+    constraint = constraints[0]
+    if not isinstance(constraint, UniqueConstraint) or constraint.fields != ("institucion", "clave_reintento"):
+        return False
+    validation_error = errores[NON_FIELD_ERRORS][0]
+    return (
+        validation_error.code == constraint.violation_error_code
+        and validation_error.message == constraint.get_violation_error_message()
+    )
+
+
 def _advertencias_comprobante(gasto):
     if not gasto.referencia_documento:
         return []
@@ -415,9 +435,11 @@ def registrar_gasto(concepto, institucion, area, importe, periodo_economico, reg
         try:
             with transaction.atomic():
                 gasto = Gasto.objects.create(**datos)
-        except IntegrityError:
+        except (IntegrityError, ValidationError) as error:
+            if isinstance(error, ValidationError) and not _es_validacion_clave_reintento(error):
+                raise
             # Carrera por la misma clave con otro concepto (el lock del concepto no la serializa):
-            # gana la primera fila y esta llamada aplica la misma regla que un reintento.
+            # full_clean o la base detectan el ganador y esta llamada aplica la regla de reintento.
             ganador = (
                 Gasto.objects.filter(institucion=institucion, clave_reintento=clave_reintento).first()
                 if clave_reintento is not None else None

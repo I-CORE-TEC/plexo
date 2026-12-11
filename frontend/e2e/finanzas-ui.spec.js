@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
+import { elegirOpcion } from "./helpers/combobox";
 test.beforeEach(async ({ page }) => { page.on("pageerror", (error) => { console.error("Error de página:", error.message); }); });
 
 async function escenarioAjusteCosto(page, { aprobar = true, sensible = false, alcanceSensible = true, areaAprobacion = 3 } = {}) {
@@ -176,8 +177,8 @@ test("PDF descarga gráficos y todas las filas filtradas en su orden, con perío
     return datos;
   } });
   await page.goto("/finanzas?tab=reportes&mes=2026-09&area=3&reporte_grupos_gastos_f_area_concepto=Incluido&reporte_grupos_gastos_ord=-actual&reporte_grupos_gastos_pag=2");
-  await page.getByLabel("Comparar período", { exact: true }).selectOption("anio_anterior");
-  await page.getByLabel("Trayectoria", { exact: true }).selectOption("12");
+  await elegirOpcion(page.getByLabel("Comparar período", { exact: true }), "anio_anterior");
+  await elegirOpcion(page.getByLabel("Trayectoria", { exact: true }), "12");
   await page.getByRole("textbox", { name: "Buscar en desglose", exact: true }).fill("Litoral");
   await expect(page.locator("[data-reporte-grafico] .recharts-wrapper > svg.recharts-surface")).toHaveCount(3);
   await expect(page.getByRole("button", { name: "Descargar PDF", exact: true })).toBeEnabled();
@@ -279,8 +280,8 @@ test("reporte ejecutivo compara períodos y abre gastos anteriores sin imponer c
   await page.screenshot({ path: testInfo.outputPath("reportes-ejecutivos-escritorio.png"), animations: "disabled" });
   await page.locator(".finance-report-charts").scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("reportes-ejecutivos-graficos.png"), animations: "disabled" });
-  await page.getByLabel("Comparar período").selectOption("anio_anterior");
-  await page.getByRole("combobox", { name: "Trayectoria", exact: true }).selectOption("12");
+  await elegirOpcion(page.getByLabel("Comparar período"), "anio_anterior");
+  await elegirOpcion(page.getByRole("combobox", { name: "Trayectoria", exact: true }), "12");
   await expect.poll(() => peticiones.some((u) => u.pathname === "/api/reportes-finanzas/comparativa/" && u.searchParams.get("comparar") === "anio_anterior" && u.searchParams.get("meses") === "12")).toBe(true);
   await page.getByRole("button", { name: "Ver gastos aprobados de 2025-09", exact: true }).click();
   await expect.poll(() => peticiones.some((u) => u.pathname === "/api/gastos/" && u.searchParams.get("periodo_economico") === "2025-09-01" && u.searchParams.get("estado_operativo") === "aprobado" && !u.searchParams.has("control_mensual"))).toBe(true);
@@ -483,7 +484,7 @@ test("evolución distingue faltantes, referencia e incompletos y abre sólo gast
   await page.getByText("Ver importes mensuales", { exact: true }).click();
   await expect(page.getByRole("list", { name: "Importes mensuales" }).getByText(/Sin configuración mensual vigente/)).toBeVisible();
   await expect(page.getByText("Aprobado registrado: ARS 0,00 · carga pendiente", { exact: true })).toBeVisible();
-  await page.getByRole("combobox", { name: "Período de evolución" }).selectOption("6");
+  await elegirOpcion(page.getByRole("combobox", { name: "Período de evolución" }), "6");
   await expect.poll(() => peticiones.some((u) => u.pathname === "/api/reportes-finanzas/evolucion/" && u.searchParams.get("meses") === "6")).toBe(true);
   await grafico.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("evolucion.png"), animations: "disabled" });
@@ -650,11 +651,11 @@ test("barras ordenan por la suma exacta de la comparación y dos niveles ordenan
   await page.goto("/finanzas?mes=2026-09");
   const nombres = page.getByRole("region", { name: "Gráfico de barras por área y concepto" }).locator(".recharts-yAxis-tick-labels text");
   await expect(nombres).toHaveText([/Menor aprobado/, /Mayor aprobado/, /Intermedio/]);
-  await page.getByRole("combobox", { name: "Ordenar", exact: true }).selectOption("menor");
+  await elegirOpcion(page.getByRole("combobox", { name: "Ordenar", exact: true }), "menor");
   await expect(nombres).toHaveText([/Intermedio/, /Mayor aprobado/, /Menor aprobado/]);
-  await page.getByRole("combobox", { name: "Comparar", exact: true }).selectOption("distribucion");
+  await elegirOpcion(page.getByRole("combobox", { name: "Comparar", exact: true }), "distribucion");
   await expect(nombres).toHaveText([/Menor aprobado/, /Intermedio/, /Mayor aprobado/]);
-  await page.getByRole("combobox", { name: "Ordenar", exact: true }).selectOption("mayor");
+  await elegirOpcion(page.getByRole("combobox", { name: "Ordenar", exact: true }), "mayor");
   await expect(nombres).toHaveText([/Mayor aprobado/, /Intermedio/, /Menor aprobado/]);
   await page.getByRole("button", { name: "Dos niveles", exact: true }).click();
   const categorias = page.getByRole("list", { name: "Importes del gráfico de dos niveles" }).getByRole("listitem");
@@ -753,9 +754,9 @@ test("orden por centavos distingue montos grandes, empates y negativos sin modif
   await page.goto("/finanzas?mes=2026-09");
   const etiquetas = page.getByRole("region", { name: "Gráfico de barras por área y concepto" }).locator(".recharts-yAxis-tick-labels text");
   await expect(etiquetas).toHaveText([/·\s*A$/, /·\s*B$/, /·\s*C$/, /·\s*D$/]);
-  await page.getByRole("combobox", { name: "Ordenar", exact: true }).selectOption("menor");
+  await elegirOpcion(page.getByRole("combobox", { name: "Ordenar", exact: true }), "menor");
   await expect(etiquetas).toHaveText([/·\s*D$/, /·\s*B$/, /·\s*C$/, /·\s*A$/]);
-  await page.getByRole("combobox", { name: "Ordenar", exact: true }).selectOption("nombre");
+  await elegirOpcion(page.getByRole("combobox", { name: "Ordenar", exact: true }), "nombre");
   await expect(etiquetas).toHaveText([/·\s*A$/, /·\s*B$/, /·\s*C$/, /·\s*D$/]);
   await page.getByRole("button", { name: "Dos niveles", exact: true }).click();
   await expect(page.getByRole("status")).toContainText(["Repartos actualizados", "Hay importes negativos"]);
@@ -801,10 +802,10 @@ test("evolución conserva selección múltiple al cambiar rango y señala ausent
   await expect(conceptos.getByRole("listitem")).toHaveCount(2);
   await page.getByRole("button", { name: "Quitar concepto Electricidad", exact: true }).click();
   await expect(conceptos.getByRole("listitem")).toHaveCount(1);
-  await page.getByRole("combobox", { name: "Período de evolución" }).selectOption("6");
+  await elegirOpcion(page.getByRole("combobox", { name: "Período de evolución" }), "6");
   await expect(page.getByText("Hay 1 conceptos seleccionados sin configuración mensual visible", { exact: false })).toBeVisible();
   await expect(page.getByRole("region", { name: "Gráfico de evolución de gastos mensuales" })).toHaveCount(0);
-  await page.getByRole("combobox", { name: "Período de evolución" }).selectOption("12");
+  await elegirOpcion(page.getByRole("combobox", { name: "Período de evolución" }), "12");
   await expect(conceptos.getByRole("listitem")).toHaveCount(1);
   await expect(conceptos.getByRole("button", { name: "Destacar Mantenimiento" })).toBeVisible();
   expect(peticiones.filter((u) => u.pathname.endsWith("/evolucion/")).every((u) => !u.searchParams.has("concepto"))).toBe(true);
@@ -925,7 +926,7 @@ test("evolución filtra estados por concepto y conserva referencias completas, p
   await page.getByRole("button", { name: "Evolución mensual", exact: true }).click();
   const grafico = page.getByRole("region", { name: "Gráfico de evolución de gastos mensuales" });
   const filtro = page.getByRole("combobox", { name: "Estado de los meses" });
-  await expect(filtro).toHaveValue("ambos");
+  await expect(filtro).toHaveAttribute("data-value", "ambos");
   await expect(grafico.getByRole("button")).toHaveCount(7);
   await page.getByRole("button", { name: "Comparar con referencias", exact: true }).click();
   const colorLuz = await grafico.getByRole("button", { name: "Ver gastos aprobados de 2026-07 · Electricidad", exact: true }).getAttribute("stroke");
@@ -936,7 +937,7 @@ test("evolución filtra estados por concepto y conserva referencias completas, p
   await expect(refLuz).toHaveCount(3);
   await expect(refLimpieza).toHaveCount(1);
   await expect(grafico.locator(".recharts-line")).toHaveCount(8);
-  await filtro.selectOption("completo");
+  await elegirOpcion(filtro, "completo");
   await expect(grafico.getByRole("button")).toHaveCount(3);
   await expect(grafico.getByRole("button", { name: "Ver gastos aprobados de 2026-08 · Electricidad", exact: true })).toHaveCount(0);
   await expect(grafico.getByRole("button", { name: "Ver gastos aprobados de 2026-08 · Limpieza", exact: true })).toHaveCount(1);
@@ -954,7 +955,7 @@ test("evolución filtra estados por concepto y conserva referencias completas, p
   await expect(listaMeses.getByRole("button")).toHaveCount(3);
   await expect(listaMeses).not.toContainText("111,01");
   await expect(listaMeses).toContainText("Referencia: ARS 140,00");
-  await filtro.selectOption("provisional");
+  await elegirOpcion(filtro, "provisional");
   await expect(grafico.getByRole("button")).toHaveCount(4);
   await expect(listaMeses.getByRole("button")).toHaveCount(4);
   await expect(listaMeses).not.toContainText("212,02");
@@ -979,7 +980,7 @@ test("evolución filtra estados por concepto y conserva referencias completas, p
   await expect(grafico.locator(".recharts-line")).toHaveCount(3);
   expect(peticiones.filter((u) => u.pathname.endsWith("/evolucion/"))).toHaveLength(1);
   db.evolucion.series[1].meses[0].estado = "completo";
-  await page.getByRole("combobox", { name: "Período de evolución" }).selectOption("6");
+  await elegirOpcion(page.getByRole("combobox", { name: "Período de evolución" }), "6");
   await expect(page.getByText("No hay importes aprobados para graficar con este filtro. Se mantienen las referencias de todo el período.", { exact: true })).toBeVisible();
   await expect(grafico.getByRole("button")).toHaveCount(0);
   await expect(refLimpieza).toHaveCount(1);
@@ -991,7 +992,7 @@ test("sin distribuir abre sólo fuentes con saldo y conserva filtros territorial
   Object.assign(db.reporte.agrupaciones[0], { aprobados: "150.00", distribuido: "100.00", sin_distribuir: "50.00" });
   await page.goto("/finanzas?mes=2026-09&area=3");
   await page.getByRole("button", { name: "Dos niveles", exact: true }).click();
-  await page.getByRole("combobox", { name: "Comparar", exact: true }).selectOption("distribucion");
+  await elegirOpcion(page.getByRole("combobox", { name: "Comparar", exact: true }), "distribucion");
   await page.getByRole("button", { name: "Sin distribuir: ARS 50,00", exact: true }).click();
   await expect(page).toHaveURL(/repartos_f_sin_distribuir=true/);
   await expect(page).toHaveURL(/area=3/);
@@ -1010,7 +1011,7 @@ test("evolución retira importes al perder acceso", async ({ page }) => {
   await page.getByText("Ver importes mensuales", { exact: true }).click();
   await expect(page.getByText("ARS 123,45", { exact: true })).toBeVisible();
   await page.route("**/api/reportes-finanzas/evolucion/**", (route) => route.fulfill({ status: 403, json: { detail: "Sin acceso" } }));
-  await page.getByRole("combobox", { name: "Período de evolución" }).selectOption("6");
+  await elegirOpcion(page.getByRole("combobox", { name: "Período de evolución" }), "6");
   await expect(page.getByRole("alert").getByText("No tenés permiso para ver esto", { exact: true })).toBeVisible();
   await expect(page.getByText("ARS 123,45", { exact: true })).toHaveCount(0);
 });
@@ -1207,7 +1208,7 @@ test("dos niveles comparan distribución y abren su reparto, sin doble suma", as
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/finanzas?mes=2026-09&area=3");
   await page.getByRole("button", { name: "Dos niveles", exact: true }).click();
-  await page.getByRole("combobox", { name: "Comparar", exact: true }).selectOption("distribucion");
+  await elegirOpcion(page.getByRole("combobox", { name: "Comparar", exact: true }), "distribucion");
   await expect(page.locator(".recharts-pie")).toHaveCount(2);
   await page.screenshot({ path: testInfo.outputPath("dona.png"), fullPage: true });
   const porcion = page.locator(".recharts-pie").nth(1).locator(".recharts-pie-sector").first();
@@ -1241,7 +1242,7 @@ test("negativos y montos grandes conservan decimales; la dona no inventa porcent
 test("distribución pendiente no se grafica como cero y listado sigue disponible", async ({ page }) => {
   await escenario(page, { pendientes: true });
   await page.goto("/finanzas?mes=2026-09");
-  await page.getByRole("combobox", { name: "Comparar", exact: true }).selectOption("distribucion");
+  await elegirOpcion(page.getByRole("combobox", { name: "Comparar", exact: true }), "distribucion");
   await expect(page.getByText("todavía no hay una distribución completa", { exact: false })).toBeVisible();
   await expect(barrasDeGastos(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Listado", exact: true }).click();
@@ -1348,7 +1349,7 @@ test("el resumen reúne gastos, dinero y costos con sus tres gráficos y sin sum
   await expect.poll(() => peticiones.filter((u) => u.pathname === "/api/reportes-costos/" && u.searchParams.get("periodo_economico") === "2026-09-01").length).toBeGreaterThan(0);
   await expect.poll(() => peticiones.some((u) => u.pathname === "/api/reportes-dinero/" && u.searchParams.get("fecha_desde") === "2026-09-01" && u.searchParams.get("fecha_hasta") === "2026-09-30")).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("resumen-panorama.png"), animations: "disabled", fullPage: true });
-  await costos.getByRole("combobox", { name: "Agrupar costos" }).selectOption("prestacion");
+  await elegirOpcion(costos.getByRole("combobox", { name: "Agrupar costos" }), "prestacion");
   await expect(costos.getByRole("region", { name: "Gráfico de costo conocido por prestación" })).toBeVisible();
   await expect(costos.getByText("Sin prestación configurada", { exact: false })).toBeVisible();
   expect(escrituras).toHaveLength(0);
@@ -1471,7 +1472,7 @@ test("configuración completa prestación componente y valor desde pantallas", a
   await page.goto("/finanzas?mes=2026-09&tab=costos");
   await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
   await page.getByRole("button", { name: "Configurar otra atención" }).click();
-  await page.getByLabel("Atención del flujo publicado").selectOption("44");
+  await elegirOpcion(page.getByLabel("Atención del flujo publicado"), "44");
   await page.getByRole("button", { name: "Guardar este paso" }).click();
   await page.getByRole("button", { name: "Agregar componente", exact: true }).click();
   await page.getByLabel("Nombre", { exact: true }).fill("Materiales");
@@ -1493,7 +1494,7 @@ test("una prestación inactiva se muestra como historial y no ofrece nueva confi
   db.valores.push({ id: 11, componente: 9, importe: "1500.01", vigente_desde: "2026-09-01T10:00:00Z", vigente_hasta: null });
   await page.goto("/finanzas?mes=2026-09&tab=costos");
   await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
-  await page.getByLabel("Atención configurada").selectOption("5");
+  await elegirOpcion(page.getByLabel("Atención configurada"), "5");
   await expect(page.getByText("Inactiva: sólo historial", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Agregar componente", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: /^Materiales/ }).click();
@@ -1560,9 +1561,9 @@ test("configurador sin lectura registra una regla sin consultar importes", async
   await page.getByRole("button", { name: "Configurar repartos", exact: true }).click();
   await page.getByRole("button", { name: "Agregar regla", exact: true }).click();
   const modal = page.getByRole("dialog");
-  await modal.getByRole("combobox", { name: "Área", exact: true }).selectOption("3");
+  await elegirOpcion(modal.getByRole("combobox", { name: "Área", exact: true }), "3");
   const verificacion = page.waitForRequest((req) => req.url().includes("/verificacion/"));
-  await modal.getByRole("combobox", { name: "Concepto de gasto", exact: true }).selectOption("1");
+  await elegirOpcion(modal.getByRole("combobox", { name: "Concepto de gasto", exact: true }), "1");
   expect(new URL((await verificacion).url()).searchParams.get("incluir_importes")).toBe("false");
   await expect(modal).toContainText("Podés configurar el reparto sin consultar importes");
   await expect(modal.getByText("Importe aprobado visible", { exact: true })).toHaveCount(0);
@@ -1585,7 +1586,7 @@ test("reporte ejecutivo mantiene columnas independientes y no genera scroll invi
   expect(Math.abs(await posicion() - antes)).toBeLessThan(2);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
   const controles = page.locator(".finance-report-table-heading .finance-report-tools");
-  const select = await controles.locator("select").boundingBox();
+  const select = await controles.getByRole("combobox").boundingBox();
   const input = await controles.locator("input").boundingBox();
   expect(Math.abs(select.y - input.y)).toBeLessThan(2);
   const estado = await page.getByText("Repartos actualizados", { exact: true }).boundingBox();
@@ -1678,7 +1679,7 @@ async function abrirFormularioValor(page, db) {
   db.prestaciones.push(consultaMedica); db.componentes.push(materiales);
   await page.goto("/finanzas?mes=2026-09&tab=costos");
   await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
-  await page.getByLabel("Atención configurada").selectOption("4");
+  await elegirOpcion(page.getByLabel("Atención configurada"), "4");
   await page.getByRole("button", { name: /^Materiales/ }).click();
   await page.getByRole("button", { name: "Agregar intervalo de valor" }).click();
 }
@@ -1733,7 +1734,7 @@ test("la configuración muestra el motivo documentado de un valor cero", async (
   db.prestaciones.push(consultaMedica); db.componentes.push(materiales);
   await page.goto("/finanzas?mes=2026-09&tab=costos");
   await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
-  await page.getByLabel("Atención configurada").selectOption("4");
+  await elegirOpcion(page.getByLabel("Atención configurada"), "4");
   await page.getByRole("button", { name: /^Materiales/ }).click();
   await expect(page.getByText("Motivo del valor cero: Insumo donado", { exact: true })).toBeVisible();
 });

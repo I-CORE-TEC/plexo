@@ -33,9 +33,12 @@ COLUMNAS = tuple(
     "FACTURA,TABVAL,NUMERO,NROREF,A_CALLE,A_NRO,A_PISO,A_DPTO,A_TEL1,CELU1,"
     "EMAIL1,CODPOS,DESLOCA,CODPROV,CODZON,CODLOCA,CODEST,CODNAC,ESTADO,CUILTIT".split(",")
 )
-# Desde la entrega del 26/10/2026 CUILTIT (columna 40) es obligatorio: un archivo
-# de 39 columnas tiene encabezado incorrecto. El lector no interpreta CUILTIT;
-# las familias se arman en #181 a partir de CUILTIT y CODPAR.
+# Desde #319 CUILTIT es opcional: OSTEL puede exportar 39 columnas (BASE, hasta
+# ESTADO). CUILTIT y MOROSO sólo pueden venir a continuación de BASE, en
+# cualquier orden y sin repetirse. El lector no interpreta ninguno: las
+# familias se arman aparte (familia_ostel) y MOROSO es un dato informado.
+BASE = COLUMNAS[:39]
+OPCIONALES = ("CUILTIT", "MOROSO")
 HOJAS = ("Hoja1", "afimotook")
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -80,6 +83,9 @@ class Fila:
 class Resultado:
     filas: dict[str, tuple[Fila, ...]] = field(repr=False)
     anomalias: tuple[Anomalia, ...]
+    # Hoja -> encabezados reconocidos en el orden del archivo (sólo nombres del
+    # formato, nunca valores). Sin encabezado válido, el formato completo.
+    columnas: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def resumen(self):
@@ -200,7 +206,10 @@ def _presente(celda):
 
 
 def _leer_hoja(raiz, nombre, cadenas, formatos, anomalias):
+    """Devuelve (filas, encabezados reconocidos). Anchura por defecto: COLUMNAS."""
     filas, vistas = [], {}
+    columnas = COLUMNAS
+    con_encabezado = 0  # última columna con encabezado presente, reconocido o no
     anterior = 0
     encabezado = False
     for nodo in raiz.findall(f"{NS}sheetData/{NS}row"):
@@ -239,18 +248,37 @@ def _leer_hoja(raiz, nombre, cadenas, formatos, anomalias):
             elif celda.tipo == "d" and celda.valor not in (None, ""):
                 if not _fecha_xml_valida(celda.valor):
                     anomalias.append(Anomalia("fecha_xml_invalida", nombre, numero, columna))
-            if columna > len(COLUMNAS) and _presente(celda):
+            if numero != 1 and columna > max(len(columnas), con_encabezado) and _presente(celda):
                 anomalias.append(Anomalia("columna_adicional", nombre, numero, columna))
         if numero == 1:
             encabezado = True
-            for columna, esperado in enumerate(COLUMNAS, 1):
+            def texto_valido(celda):
+                return celda.tipo in ("s", "inlineStr", "str") and celda.formula is None
+
+            for columna, esperado in enumerate(BASE, 1):
                 celda = celdas.get(columna, Celda(None))
-                if celda.valor != esperado or celda.tipo not in ("s", "inlineStr", "str") or celda.formula is not None:
+                if celda.valor != esperado or not texto_valido(celda):
                     anomalias.append(Anomalia("encabezado_incorrecto", nombre, 1, columna))
+            # Opcionales: tramo contiguo desde la columna 40. Lo presente que no
+            # se reconoce, se repite o viene tras un hueco es encabezado incorrecto.
+            opcionales, hueco = [], False
+            for columna in range(len(BASE) + 1, max(celdas, default=0) + 1):
+                celda = celdas.get(columna, Celda(None))
+                if not _presente(celda):
+                    hueco = hueco or columna > len(BASE)
+                    continue
+                if (hueco or celda.valor not in OPCIONALES or celda.valor in opcionales
+                        or not texto_valido(celda)):
+                    anomalias.append(Anomalia("encabezado_incorrecto", nombre, 1, columna))
+                    hueco = True  # nada posterior se reconoce
+                    continue
+                opcionales.append(celda.valor)
+            columnas = BASE + tuple(opcionales)
+            con_encabezado = max((c for c, v in celdas.items() if _presente(v)), default=0)
             continue
         if not any(_presente(c) for c in celdas.values()):
             continue
-        ancho = max(len(COLUMNAS), max(celdas))
+        ancho = max(len(columnas), max(celdas))
         valores = tuple(celdas.get(c, Celda(None)) for c in range(1, ancho + 1))
         filas.append(Fila(numero, valores))
         # Las fórmulas compartidas/matriciales dependen de otras coordenadas;
@@ -266,7 +294,7 @@ def _leer_hoja(raiz, nombre, cadenas, formatos, anomalias):
             vistas[clave] = numero
     if not encabezado:
         anomalias.append(Anomalia("encabezado_ausente", nombre, 1))
-    return tuple(filas)
+    return tuple(filas), columnas
 
 
 def prevalidar_ostel(contenido: bytes) -> Resultado:
@@ -287,7 +315,7 @@ def prevalidar_ostel(contenido: bytes) -> Resultado:
         compartidas = _parte_opcional(arboles, relaciones, "sharedStrings")
         cadenas = [] if compartidas is None else [_texto(n) for n in compartidas.findall(f"{NS}si")]
         formatos = _formatos(_parte_opcional(arboles, relaciones, "styles"))
-        filas, anomalias = {}, []
+        filas, anomalias, columnas = {}, [], {}
         for hoja in arboles["xl/workbook.xml"].findall(f"{NS}sheets/{NS}sheet"):
             nombre = hoja.attrib["name"]
             if nombre not in HOJAS:
@@ -299,10 +327,10 @@ def prevalidar_ostel(contenido: bytes) -> Resultado:
             if relacion.get("Type") != f"{REL[1:-1]}/worksheet":
                 raise ArchivoOstelInvalido("La hoja no es una hoja de celdas.")
             ruta = _ruta_relacion(relacion)
-            filas[nombre] = _leer_hoja(arboles[ruta], nombre, cadenas, formatos, anomalias)
+            filas[nombre], columnas[nombre] = _leer_hoja(arboles[ruta], nombre, cadenas, formatos, anomalias)
         if not filas:
             anomalias.append(Anomalia("sin_hojas_reconocidas"))
-        return Resultado(filas, tuple(anomalias))
+        return Resultado(filas, tuple(anomalias), columnas)
     except ArchivoOstelInvalido:
         raise
     except (BadZipFile, DefusedXmlException, ParseError, ZlibError, OSError,

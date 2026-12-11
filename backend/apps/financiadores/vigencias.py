@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import Case, CharField, Q, Value, When
 from django.utils import timezone
 
+from . import fin_cobertura
 from .models import Afiliado, Convenio, Financiador, HistorialAfiliacion, Plan
 from .permisos import superusuario, requerir_financiador, requerir_hospital
 from .services import auditar
@@ -28,13 +29,26 @@ def convenio_aplicable(financiador_id, institucion_id, corte, bloquear=False):
     return qs.order_by("-aceptado_en", "-pk").first()
 
 
+def _finalizada(afiliado, fecha):
+    """Finalized and past its end of coverage; the one place the python twins decide it."""
+    return afiliado.finalizado_en is not None and (afiliado.fin_prestacional is None or fecha > afiliado.fin_prestacional)
+
+
+def _q_finalizada(fecha, prefijo=""):
+    """ORM twin of `_finalizada`."""
+    return Q(**{f"{prefijo}finalizado_en__isnull": False}) & (Q(**{f"{prefijo}fin_prestacional__isnull": True}) | Q(**{f"{prefijo}fin_prestacional__lt": fecha}))
+
+
 def tiene_cobertura(afiliado, fecha=None):
     """Single coverage decision for an affiliate on `fecha` (#216).
 
     Returns `(bool, motivo)`. `motivo` is a stable code; the first failing
     condition wins, in this order:
-    "sin_cobertura" (administrative record only), "finalizada", "futura"
+    "sin_cobertura" (administrative record only), "finalizada" (finalized and
+    `fecha` after `fin_prestacional`, or no `fin_prestacional` at all), "futura"
     (`desde` after `fecha`), "financiador_inactivo"; otherwise "vigente".
+    A finalized affiliate stays covered through its computed `fin_prestacional`
+    (#321); a financiador without end-of-coverage rules has none (S9).
     The affiliate's own state goes first and the payer last, so the
     financiador is only loaded when the affiliate itself would be covered.
     Historical evaluation (`cobertura_historica`, cobros) does not use this.
@@ -42,7 +56,7 @@ def tiene_cobertura(afiliado, fecha=None):
     fecha = fecha or timezone.localdate()
     if not afiliado.cobertura_habilitada:
         return False, "sin_cobertura"
-    if afiliado.finalizado_en is not None:
+    if _finalizada(afiliado, fecha):
         return False, "finalizada"
     if afiliado.desde > fecha:
         return False, "futura"
@@ -52,10 +66,12 @@ def tiene_cobertura(afiliado, fecha=None):
 
 
 def q_cobertura(fecha=None, prefijo=""):
-    """ORM equivalent of `tiene_cobertura`; `prefijo` is e.g. "afiliado__"."""
+    """ORM equivalent of `tiene_cobertura`; `prefijo` is e.g. "afiliado__".
+
+    A finalized affiliate is covered iff `fin_prestacional` is set and `fecha <= fin_prestacional`.
+    """
     fecha = fecha or timezone.localdate()
-    return Q(**{f"{prefijo}cobertura_habilitada": True, f"{prefijo}finalizado_en__isnull": True,
-                f"{prefijo}desde__lte": fecha, f"{prefijo}financiador__activo": True})
+    return Q(**{f"{prefijo}cobertura_habilitada": True, f"{prefijo}desde__lte": fecha, f"{prefijo}financiador__activo": True}) & ~_q_finalizada(fecha, prefijo)
 
 
 def derecho_padron(afiliado, fecha=None):
@@ -67,7 +83,7 @@ def derecho_padron(afiliado, fecha=None):
     financiador loaded (select_related) to avoid one query per row.
     """
     fecha = fecha or timezone.localdate()
-    if afiliado.finalizado_en is not None:
+    if _finalizada(afiliado, fecha):
         return "finalizadas"
     if not afiliado.cobertura_habilitada:
         return "administrativas"
@@ -82,7 +98,7 @@ def expr_derecho_padron(fecha=None):
     """ORM equivalent of `derecho_padron`, for annotating and filtering the padrón."""
     fecha = fecha or timezone.localdate()
     return Case(
-        When(finalizado_en__isnull=False, then=Value("finalizadas")),
+        When(_q_finalizada(fecha), then=Value("finalizadas")),
         When(cobertura_habilitada=False, then=Value("administrativas")),
         When(desde__gt=fecha, then=Value("futuras")),
         When(financiador__activo=False, then=Value("financiador_inactivo")),
@@ -187,10 +203,36 @@ def _fecha_pasada(valor, texto):
     return valor
 
 
+def _dia(instante):
+    return timezone.localtime(instante).date()
+
+
+def _fin_heredado(afiliado, baja):
+    """Fin del titular cuando la baja del familiar cae dentro de la extensión del titular (S5/S16)."""
+    t = afiliado.titular
+    if t and t.finalizado_en and t.fin_prestacional and _dia(t.finalizado_en) <= baja <= t.fin_prestacional:
+        return t
+    return None
+
+
+def _propagar_a_familiares(titular):
+    """Los familiares ya dados de baja dentro de la extensión del titular heredan su fin (S5/S16)."""
+    desde = _dia(titular.finalizado_en)
+    for f in Afiliado.objects.select_for_update().filter(titular=titular, finalizado_en__isnull=False).exclude(fin_prestacional_origen=""):
+        if desde <= _dia(f.finalizado_en) <= titular.fin_prestacional:
+            f.fin_prestacional, f.fin_prestacional_regla_id, f.fin_prestacional_origen = titular.fin_prestacional, titular.fin_prestacional_regla_id, "titular"
+            f.save(update_fields=["fin_prestacional", "fin_prestacional_regla", "fin_prestacional_origen"])
+
+
 @transaction.atomic
-def finalizar_afiliacion(*, usuario, afiliado, motivo, fecha=None, origen="manual", lote=None):
+def finalizar_afiliacion(*, usuario, afiliado, motivo, fecha=None, origen="manual", lote=None, motivo_codigo="", motivo_notificado=""):
     """Sin `fecha` cierra ahora. Con `fecha` (fin administrativo informado por el
-    financiador, p. ej. FECBAJ) la cobertura termina al cierre local de ese día."""
+    financiador, p. ej. FECBAJ) la cobertura termina al cierre local de ese día.
+
+    Si el financiador tiene reglas de fin de cobertura (#321) calcula y guarda el
+    fin prestacional con la regla aplicada a partir del código de motivo (tabla 02);
+    el motivo 20 exige `motivo_notificado`. Sin reglas conserva el comportamiento
+    anterior: finalizada = sin cobertura. Un familiar hereda la extensión del titular."""
     afiliado = Afiliado.objects.select_for_update().get(pk=afiliado.pk)
     requerir_financiador(usuario, afiliado.financiador_id, escritura=True)
     motivo = _motivo(motivo)
@@ -200,9 +242,24 @@ def finalizar_afiliacion(*, usuario, afiliado, motivo, fecha=None, origen="manua
             return afiliado
         raise ValidationError("La afiliación ya está finalizada. Su cierre anterior se conserva.")
     cierre = timezone.now() if fecha is None else timezone.make_aware(datetime.combine(fecha, time(23, 59, 59)))
+    baja = fecha or timezone.localdate()
+    afiliado.motivo_baja_codigo, afiliado.motivo_notificado = fin_cobertura.normalizar_codigo(motivo_codigo), fin_cobertura.normalizar_codigo(motivo_notificado)
+    campos = ["finalizado_en", "finalizado_por", "motivo_finalizacion", "revision", "motivo_baja_codigo", "motivo_notificado"]
+    con_reglas = fin_cobertura.tiene_reglas(afiliado.financiador_id)
+    if con_reglas:
+        regimen = afiliado.regimen or (afiliado.titular.regimen if afiliado.titular_id else "")
+        fin, regla, origen_fin = fin_cobertura.calcular_fin(financiador_id=afiliado.financiador_id, fecha=baja, motivo=afiliado.motivo_baja_codigo,
+                                                           regimen=regimen, motivo_notificado=afiliado.motivo_notificado)
+        titular = _fin_heredado(afiliado, baja)
+        if titular:
+            fin, regla, origen_fin = titular.fin_prestacional, titular.fin_prestacional_regla, "titular"
+        afiliado.fin_prestacional, afiliado.fin_prestacional_regla, afiliado.fin_prestacional_origen = fin, regla, origen_fin
+        campos += ["fin_prestacional", "fin_prestacional_regla", "fin_prestacional_origen"]
     afiliado.finalizado_en, afiliado.finalizado_por, afiliado.motivo_finalizacion = cierre, usuario, motivo
     afiliado.revision += 1
-    afiliado.save(update_fields=["finalizado_en", "finalizado_por", "motivo_finalizacion", "revision"])
+    afiliado.save(update_fields=campos)
+    if con_reglas:
+        _propagar_a_familiares(afiliado)
     _historial(afiliado, usuario, "finalizacion", motivo, fecha, origen, lote)
     auditar(usuario, "finalizar_afiliacion", afiliado.pk, financiador=afiliado.financiador, motivo=motivo)
     return afiliado
@@ -223,8 +280,11 @@ def reactivar_afiliacion(*, usuario, afiliado, plan, motivo, desde=None, origen=
             raise ValidationError("Elegí un plan activo del financiador.")
     afiliado.plan, afiliado.desde = plan, desde or timezone.localdate()
     afiliado.finalizado_en, afiliado.finalizado_por, afiliado.motivo_finalizacion = None, None, ""
+    afiliado.fin_prestacional, afiliado.fin_prestacional_regla, afiliado.fin_prestacional_origen = None, None, ""
+    afiliado.motivo_baja_codigo = afiliado.motivo_notificado = ""
     afiliado.revision += 1
-    afiliado.save(update_fields=["plan", "desde", "finalizado_en", "finalizado_por", "motivo_finalizacion", "revision"])
+    afiliado.save(update_fields=["plan", "desde", "finalizado_en", "finalizado_por", "motivo_finalizacion", "revision",
+                                 "fin_prestacional", "fin_prestacional_regla", "fin_prestacional_origen", "motivo_baja_codigo", "motivo_notificado"])
     _historial(afiliado, usuario, "reactivacion", motivo, afiliado.desde, origen, lote)
     auditar(usuario, "reactivar_afiliacion", afiliado.pk, financiador=afiliado.financiador, motivo=motivo)
     return afiliado

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion } from "./helpers/combobox";
 
 const lista = (results) => ({ count: results.length, next: null, previous: null, results });
 const afiliacion = { id: 40, caso: 41, flujo_titulo: "Consulta programada", estado: "verificada", financiador_nombre: "Mutual del Río", plan_nombre: "Plan Familiar", numero: "00025", declaracion: "", motivo: "Credencial verificada al ingresar", usuario_nombre: "Personal de admisión", creado: "2026-09-16T12:00:00Z" };
@@ -104,11 +105,11 @@ for (const estado of ["pendiente", "aprobada"]) {
 test("no elige automáticamente la única afiliación disponible", async ({ page }) => {
   const { escrituras } = await circuito(page, { sinAfiliacion: true });
   await page.goto("/casos/41");
-  await expect(page.getByRole("combobox", { name: "Tipo de afiliación", exact: true })).toHaveValue("");
-  await page.getByRole("combobox", { name: "Tipo de afiliación", exact: true }).selectOption("verificada");
-  await expect(page.getByRole("combobox", { name: "Afiliación del paciente", exact: true })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Tipo de afiliación", exact: true })).toHaveAttribute("data-value", "");
+  await elegirOpcion(page.getByRole("combobox", { name: "Tipo de afiliación", exact: true }), "verificada");
+  await expect(page.getByRole("combobox", { name: "Afiliación del paciente", exact: true })).toHaveAttribute("data-value", "");
   await expect(page.getByRole("button", { name: "Registrar afiliación", exact: true })).toBeDisabled();
-  await page.getByRole("combobox", { name: "Afiliación del paciente", exact: true }).selectOption("25");
+  await elegirOpcion(page.getByRole("combobox", { name: "Afiliación del paciente", exact: true }), "25");
   await page.getByLabel("Motivo de la selección", { exact: true }).fill("Credencial presentada en admisión");
   await page.getByRole("button", { name: "Registrar afiliación", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Afiliación registrada");

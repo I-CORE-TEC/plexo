@@ -46,6 +46,10 @@ from apps.finanzas.views import (
 )
 from apps.auditoria.views import AccesoClinicoViewSet
 from apps.red.views import RedViewSet, TrasladoViewSet
+from apps.ticketera.views import (
+    TicketeraAdjuntoViewSet, TicketeraAreaViewSet, TicketeraContextoViewSet, TicketeraMotivoViewSet,
+    TicketeraTicketViewSet, TicketeraUsuarioViewSet,
+)
 from apps.farmacia.views import (
     DepositoViewSet, ExistenciaViewSet, InsumoViewSet, LoteViewSet,
     MovimientoViewSet, PedidoViewSet,
@@ -166,3 +170,11 @@ router.register("repartos-gasto", RepartoGastoViewSet, basename="reparto-gasto")
 from apps.simulacion.views import SimulacionViewSet  # noqa: E402
 
 router.register("simulaciones", SimulacionViewSet, basename="simulacion")
+
+# Ticketera (#345): mesa de entradas digital del financiador.
+router.register("ticketera/contexto", TicketeraContextoViewSet, basename="ticketera-contexto")
+router.register("ticketera/tickets", TicketeraTicketViewSet, basename="ticketera-ticket")
+router.register("ticketera/adjuntos", TicketeraAdjuntoViewSet, basename="ticketera-adjunto")
+router.register("ticketera/areas", TicketeraAreaViewSet, basename="ticketera-area")
+router.register("ticketera/motivos", TicketeraMotivoViewSet, basename="ticketera-motivo")
+router.register("ticketera/usuarios", TicketeraUsuarioViewSet, basename="ticketera-usuario")

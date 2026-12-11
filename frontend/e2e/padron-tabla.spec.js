@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion, valorDe } from "./helpers/combobox";
 
 const ruta = "/e2e/fixtures/padron-tabla.html";
 // El panel abre con todos los grupos plegados: se despliega el que se usa.
@@ -100,12 +101,12 @@ test("filtrar no depende de las columnas visibles; buscar un dato y Escape", asy
 test("Estado global único respeta aliases finalizadas/futuras y los limpia al cambiar", async ({ page }) => {
   for (const derecho of ["finalizadas", "futuras"]) {
     await page.goto(`${ruta}?flt_derecho=${derecho}`);
-    await expect(page.getByRole("combobox", { name: "Estado global" })).toHaveValue(derecho);
+    await expect.poll(() => valorDe(page.getByRole("combobox", { name: "Estado global" }))).toBe(derecho);
     const query = new URLSearchParams(await page.getByLabel("Consulta aplicada").textContent());
     expect(query.get("estado")).toBeNull();
     expect(query.get("flt_derecho")).toBe(derecho);
     await expect(page.getByRole("combobox", { name: "Filtrar Estado", exact: true })).toHaveCount(0);
-    await page.getByRole("combobox", { name: "Estado global" }).selectOption("vigentes");
+    await elegirOpcion(page.getByRole("combobox", { name: "Estado global" }), "vigentes");
     await expect.poll(() => new URL(page.url()).searchParams.has("flt_derecho")).toBe(false);
     await expect(page.getByLabel("Consulta aplicada")).toContainText("estado=vigentes");
   }
@@ -141,7 +142,7 @@ test("borrador conserva orden y otro select cambiados mientras espera", async ({
   await page.getByLabel("Filtrar Afiliado", { exact: true }).fill("Alfa");
   await page.getByRole("button", { name: "Ordenar por Afiliado", exact: true }).click();
   await page.getByRole("button", { name: "Régimen y trabajo", exact: true }).click();
-  await page.getByRole("combobox", { name: "Régimen", exact: true }).selectOption("monotributo");
+  await elegirOpcion(page.getByRole("combobox", { name: "Régimen", exact: true }), "monotributo");
   await expect(page.getByLabel("Filtrar Afiliado", { exact: true })).toHaveValue("Alfa");
   await page.clock.runFor(300);
   await expect(page.getByLabel("Consulta aplicada")).toContainText("flt_nombre=Alfa");

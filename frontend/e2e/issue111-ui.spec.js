@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion } from "./helpers/combobox";
 
 const lista = (results = []) => ({ count: results.length, next: null, previous: null, results });
 const instituciones = [{ id: 1, nombre: "Hospital Central", activa: true, estado: "activa" }, { id: 2, nombre: "Hospital Norte", activa: true }];
@@ -166,9 +167,9 @@ test("miniatura de app supera contraste 4,5:1", async ({ page }) => {
 test("aprobar explica fechas obligatorias y bloquea rangos invertidos", async ({ page }) => {
   await preparar(page, { financiador: true });
   await page.goto("/financiadores/autorizaciones?financiador=21");
-  await page.getByRole("button", { name: "Revisar", exact: true }).click();
+  await page.getByRole("button", { name: "Resolver", exact: true }).click();
   await page.getByRole("button", { name: "Resolver solicitud", exact: true }).click();
-  await page.getByRole("combobox", { name: "Decisión", exact: true }).selectOption("aprobar");
+  await elegirOpcion(page.getByRole("combobox", { name: "Decisión", exact: true }), "aprobar");
   await page.getByLabel("Motivo de la decisión", { exact: true }).fill("Revisión administrativa conforme");
   await page.getByLabel("Evidencia de la decisión", { exact: false }).fill("Acta interna ficticia");
   const registrar = page.getByRole("button", { name: "Registrar decisión", exact: true });

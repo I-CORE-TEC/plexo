@@ -5,7 +5,7 @@ import { useAccion, useDetalle, useLista } from "@/api/queries";
 import { useAuth } from "@/auth/AuthContext";
 import { useInstitucion } from "@/auth/InstitutionContext";
 import { Icon } from "@/components/icons";
-import { Badge, Button, Card, Field, Input, Modal, Mono, Textarea } from "@/components/ui";
+import { Badge, Button, Card, Field, Input, Modal, Mono, Select, Textarea } from "@/components/ui";
 import { EstadoError, EstadoVacio, SkeletonTabla } from "@/components/ui/estados";
 
 import { useToast } from "@/components/ui/toast";
@@ -499,16 +499,16 @@ export function Accesos({ ciudadanoId }) {
         <div className="flex flex-wrap items-end gap-2">
           {personas.length > 1 && (
             <Field label="Profesional">
-              <select
+              <Select
                 value={quien}
                 onChange={(e) => { setQuien(e.target.value); setPagina(1); }}
-                className="h-9 rounded-md border border-campo-borde bg-superficie px-2.5 text-md text-texto-medio"
+                className="h-9 bg-superficie px-2.5 text-md text-texto-medio"
               >
                 <option value="">Todos</option>
                 {personas.map((p) => (
                   <option key={p.usuario} value={p.usuario}>{p.nombre}</option>
                 ))}
-              </select>
+              </Select>
             </Field>
           )}
           <Field label="Desde">

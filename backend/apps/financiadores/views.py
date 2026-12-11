@@ -29,9 +29,9 @@ from apps.simulacion.perfiles import DOMINIO, es_cuenta_referencia
 from apps.casos.models import Caso
 from . import models as m
 from . import serializers as s
-from .permisos import plataforma, puede_designar_admin_inicial, requerir_consultar_historia_clinica, requerir_financiador
+from .permisos import plataforma, rol_financiador, puede_designar_admin_inicial, requerir_consultar_historia_clinica, requerir_financiador
 from .services import auditar, registrar_afiliado, registrar_consumo_externo, corregir_consumo, corregir_identidad
-from . import vigencias
+from . import fin_cobertura, vigencias
 from .acceso import actividad_visible
 from .actividad import (FiltrosActividad, LIMITE_EXPORTACION, con_importes,
                         consultar_actividad, exportar_actividad, fila_actividad,
@@ -308,8 +308,57 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
     @action(detail=True, methods=["post"], url_path="finalizar-afiliacion")
     def finalizar_afiliacion(self, request, pk=None):
         org = self.organizacion(escritura=True)
-        d = datos(request, {"afiliado": serializers.PrimaryKeyRelatedField(queryset=m.Afiliado.objects.filter(financiador=org)), "motivo": serializers.CharField(max_length=255)})
+        d = datos(request, {"afiliado": serializers.PrimaryKeyRelatedField(queryset=m.Afiliado.objects.filter(financiador=org)), "motivo": serializers.CharField(max_length=255),
+                            "fecha": serializers.DateField(required=False), "motivo_baja_codigo": serializers.CharField(max_length=40, required=False, allow_blank=True),
+                            "motivo_notificado": serializers.CharField(max_length=40, required=False, allow_blank=True)})
+        if "motivo_baja_codigo" in d:
+            d["motivo_codigo"] = d.pop("motivo_baja_codigo")
         return Response(s.AfiliadoSerializer(vigencias.finalizar_afiliacion(usuario=request.user, **d)).data)
+
+    def _reglas_fin(self, org):
+        descripciones = dict(m.CodigoFinanciador.objects.filter(financiador=org, tabla=fin_cobertura.TABLA_MOTIVOS, activo=True).values_list("codigo", "descripcion"))
+        reglas = m.ReglaFinCobertura.objects.filter(financiador=org).select_related("creado_por", "cerrado_por")
+        return s.ReglaFinCoberturaSerializer(reglas, many=True, context={"descripciones": descripciones}).data, descripciones
+
+    @extend_schema(methods=["GET"], responses=OpenApiTypes.OBJECT)
+    @extend_schema(methods=["POST"], request=OpenApiTypes.OBJECT, responses=s.ReglaFinCoberturaSerializer)
+    @action(detail=True, methods=["get", "post"], url_path="reglas-fin-cobertura")
+    def reglas_fin_cobertura(self, request, pk=None):
+        org = self.organizacion(admin=request.method == "POST")
+        if request.method == "POST":
+            d = datos(request, {"regla": serializers.PrimaryKeyRelatedField(queryset=m.ReglaFinCobertura.objects.filter(financiador=org), required=False, allow_null=True),
+                                "motivo": serializers.CharField(max_length=40, required=False, allow_blank=True, default=""),
+                                "regimen": serializers.ChoiceField(choices=m.Afiliado._meta.get_field("regimen").choices, required=False, allow_blank=True, default=""),
+                                "calculo": serializers.ChoiceField(choices=m.ReglaFinCobertura.CALCULOS),
+                                "meses": serializers.IntegerField(min_value=0, max_value=120, required=False, default=0),
+                                "vigente_desde": serializers.DateField(required=False), "motivo_cambio": serializers.CharField(max_length=255)})
+            nueva = fin_cobertura.guardar_regla(usuario=request.user, financiador=org, **d)
+            return Response(s.ReglaFinCoberturaSerializer(nueva, context={"descripciones": self._reglas_fin(org)[1]}).data, status=201)
+        reglas, descripciones = self._reglas_fin(org)
+        return Response({
+            "reglas": reglas,
+            "motivos": [{"codigo": c, "descripcion": t} for c, t in sorted(descripciones.items())],
+            "regimenes": [{"valor": v, "etiqueta": e} for v, e in m.Afiliado._meta.get_field("regimen").choices],
+            "calculos": [{"valor": v, "etiqueta": e} for v, e in m.ReglaFinCobertura.CALCULOS],
+            "puede_editar": rol_financiador(request.user, org.pk) == "admin",
+        })
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=s.ReglaFinCoberturaSerializer)
+    @action(detail=True, methods=["post"], url_path="cerrar-regla-fin-cobertura")
+    def cerrar_regla_fin_cobertura(self, request, pk=None):
+        org = self.organizacion(admin=True)
+        d = datos(request, {"regla": serializers.PrimaryKeyRelatedField(queryset=m.ReglaFinCobertura.objects.filter(financiador=org)),
+                            "vigente_hasta": serializers.DateField(required=False), "motivo_cambio": serializers.CharField(max_length=255)})
+        regla = fin_cobertura.cerrar_regla(usuario=request.user, **d)
+        return Response(s.ReglaFinCoberturaSerializer(regla, context={"descripciones": self._reglas_fin(org)[1]}).data)
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], url_path="precargar-reglas-fin-cobertura")
+    def precargar_reglas_fin_cobertura(self, request, pk=None):
+        org = self.organizacion(admin=True)
+        d = datos(request, {"vigente_desde": serializers.DateField(required=False)})
+        creadas = fin_cobertura.precargar_reglas_ostel(financiador=org, usuario=request.user, **d)
+        return Response({"creadas": len(creadas), "reglas": self._reglas_fin(org)[0]})
 
     @action(detail=True, methods=["post"], url_path="reactivar-afiliacion")
     def reactivar_afiliacion(self, request, pk=None):
@@ -818,7 +867,7 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
         """Revisión técnica efímera, sin crear lote ni devolver datos nominales."""
         from collections import Counter
         from dataclasses import asdict
-        from .ostel_prevalidacion import ArchivoOstelInvalido, COLUMNAS, MAX_BYTES, prevalidar_ostel
+        from .ostel_prevalidacion import ArchivoOstelInvalido, COLUMNAS, MAX_BYTES, OPCIONALES, prevalidar_ostel
 
         org = self.organizacion(escritura=True)
         archivo = datos(request, {"archivo": serializers.FileField()})["archivo"]
@@ -835,8 +884,9 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
         limite_detalle = 500
         response = Response({
             "resumen": resultado.resumen,
-            # 40 columnas; CUILTIT (posición 40) es obligatorio.
+            # Formato completo (40 columnas); CUILTIT y MOROSO son opcionales.
             "columnas": COLUMNAS,
+            "columnas_opcionales": OPCIONALES,
             "anomalias_por_codigo": dict(Counter(a.codigo for a in resultado.anomalias)),
             "anomalias": [asdict(a) for a in resultado.anomalias[:limite_detalle]],
             "detalle_truncado": len(resultado.anomalias) > limite_detalle,

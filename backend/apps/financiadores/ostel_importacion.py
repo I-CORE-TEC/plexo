@@ -2,12 +2,13 @@
 
 Desde #219 (contrato 4) cada fila se clasifica en alta, modificación, baja,
 reingreso o conflicto, y el lote se aplica por grupos con un único motivo.
-Baja sólo con FECBAJ explícita (nunca FECVTO); la ausencia en el lote nunca
-es baja. Se conservan códigos sin homologar. No se deducen familias.
-CUILTIT (entrega del 26/10/2026) se conserva como evidencia; vincular grupos
-familiares queda para #181.
+Baja sólo con FECBAJ explícita o fuente de bajas (nunca FECVTO ni ESTADO: «B»
+es eliminación lógica en ERIC); la ausencia en el lote nunca es baja. Se
+conservan códigos sin homologar. No se deducen familias.
+CUILTIT y MOROSO son columnas opcionales (#319) y se conservan como evidencia;
+vincular grupos familiares queda para #181 y #320.
 """
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime
 from hashlib import sha256
 from io import BytesIO
@@ -27,8 +28,8 @@ from . import padron, vigencias
 from .services import auditar, registrar_afiliado
 from .importacion_cobertura import revisar_cobertura, validar_opcion
 
-# Formato de archivo OSTEL (40 columnas). Salud, familias, anotaciones y el
-# ruteo de confirmación identifican los lotes OSTEL por `version == 3`; por
+# Formato de archivo OSTEL (39 columnas base más CUILTIT y MOROSO opcionales).
+# Salud, familias, anotaciones y el ruteo de confirmación identifican los lotes OSTEL por `version == 3`; por
 # eso el contrato de grupos no cambia este número.
 VERSION = 3
 # Contrato de clasificación por grupos (#219), guardado en `resumen["contrato"]`.
@@ -38,12 +39,13 @@ GRUPOS = ("alta", "modificacion", "baja", "reingreso")
 CAMPOS = ("numero_interno", "numero", "documento", "cuil", "nombre")
 # Columna OSTEL de cada campo de identidad: el archivo con comentarios marca ahí el error.
 COLUMNA = dict(zip(CAMPOS, ("NUMERO", "NROAFI", "NRODOC", "CUIL", "APENOM")))
-# `original` conserva las 40 columnas del archivo, sin homologar: es la
-# evidencia completa de cada fila. Las familias NO se arman aquí: se vinculan
-# aparte (familia_ostel) con CUILTIT y NROREF. TIPODOC se homologa con
+# `original` conserva las columnas del archivo, sin homologar: es la evidencia
+# completa de cada fila. Una columna opcional ausente queda en None. MOROSO es
+# el dato informado por OSTEL, nunca una deuda calculada aquí. Las familias NO
+# se arman aquí: se vinculan aparte (familia_ostel) con CUILTIT y NROREF. TIPODOC se homologa con
 # equivalencias_ostel (decisión interna, versionada); CODPAR sólo se clasifica
 # al vincular la familia. CODLOCA no se homologa.
-ORIGINAL = COLUMNAS
+ORIGINAL = COLUMNAS + ("MOROSO",)
 
 # Ficha que OSTEL actualiza al aplicar (nuevos y existentes). Un valor vacío
 # del archivo no borra el dato existente; un valor inválido no se escribe y
@@ -51,9 +53,10 @@ ORIGINAL = COLUMNAS
 FICHA = (("calle", "A_CALLE"), ("altura", "A_NRO"), ("piso", "A_PISO"),
          ("departamento", "A_DPTO"), ("codigo_postal", "CODPOS"), ("localidad", "DESLOCA"),
          ("telefono", "A_TEL1"), ("celular", "CELU1"), ("email", "EMAIL1"))
-# SUPUESTO pendiente de confirmación de OSTEL: CODPROV usa la letra de provincia
-# de ISO 3166-2:AR (la del DNI). Nombres oficiales de Georef, como texto libre
-# en `provincia`. Una letra desconocida no se traduce. CODLOCA no se homologa.
+# Nombre oficial de Georef de cada CODPROV, como texto libre en `provincia`.
+# Sólo nombra: la validez del código la da el catálogo PROVIN de OSTEL, que
+# confirma que CODPROV es la letra de ISO 3166-2:AR (la del DNI). `I` (NO
+# IDENTIFICADA) no tiene provincia.
 PROVINCIAS = {
     "A": "Salta", "B": "Buenos Aires", "C": "Ciudad Autónoma de Buenos Aires",
     "D": "San Luis", "E": "Entre Ríos", "F": "La Rioja", "G": "Santiago del Estero",
@@ -92,7 +95,19 @@ def _json(valor):
     return valor.isoformat() if isinstance(valor, (date, datetime)) else valor
 
 
-def _ficha(raw):
+def _tipo_documento(tipo, catalogo):
+    """(valor del modelo, advertencia) para un TIPODOC no vacío; valor None si no hay equivalencia."""
+    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
+    homologado = equivalencias_ostel.tipo_documento(tipo, catalogo)
+    if homologado:
+        return homologado, ""
+    if not (catalogo or {}).get(equivalencias_ostel.TABLA_TIPOS):
+        return None, ("TIPODOC sin equivalencia: el financiador no tiene cargado el diccionario "
+                      "de tipos de documento; no se actualiza el tipo de documento.")
+    return None, "TIPODOC sin equivalencia; no se actualiza el tipo de documento."
+
+
+def _ficha(raw, catalogo=None):
     """Devuelve (ficha, advertencias, campos advertidos); nunca rechaza la fila por la ficha.
 
     `campos` va alineado con las advertencias: al corregir un campo en la
@@ -127,14 +142,13 @@ def _ficha(raw):
         ficha["sexo"] = sexo
     elif sexo not in (None, ""):
         avisar("sexo", "SEXO sin equivalencia; no se actualiza el sexo.")
-    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
     tipo = raw.get("TIPODOC")
     if not _admitido(tipo) or _texto(tipo):
-        homologado = equivalencias_ostel.tipo_documento(tipo)
+        homologado, aviso = _tipo_documento(tipo, catalogo)
         if homologado:
             ficha["tipo_documento"] = homologado
         else:
-            avisar("tipo_documento", "TIPODOC sin equivalencia; no se actualiza el tipo de documento.")
+            avisar("tipo_documento", aviso)
     nacimiento = raw.get("FEC_NAC")
     if isinstance(nacimiento, datetime):
         nacimiento = nacimiento.date()
@@ -142,12 +156,69 @@ def _ficha(raw):
         ficha["fecha_nacimiento"] = nacimiento.isoformat()
     elif nacimiento not in (None, ""):
         avisar("fecha_nacimiento", "FEC_NAC no es una fecha válida; no se actualiza la fecha de nacimiento.")
-    provincia = raw.get("CODPROV")
-    if isinstance(provincia, str) and provincia.strip() in PROVINCIAS:
-        ficha["provincia"] = PROVINCIAS[provincia.strip()]
-    elif provincia not in (None, ""):
-        avisar("provincia", "CODPROV sin equivalencia de provincia; no se actualiza la provincia.")
+    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
+    if equivalencias_ostel.hay_geografia(catalogo):
+        _geografia(raw, ficha, avisar, catalogo)
+    else:
+        # Financiador sin catálogo geográfico: letra de ISO y texto DESLOCA, sin advertir CODLOCA.
+        provincia = raw.get("CODPROV")
+        if isinstance(provincia, str) and provincia.strip() in PROVINCIAS:
+            ficha["provincia"] = PROVINCIAS[provincia.strip()]
+        elif provincia not in (None, ""):
+            avisar("provincia", "CODPROV sin equivalencia de provincia; no se actualiza la provincia.")
     return ficha, avisos, campos
+
+
+def _geografia(raw, ficha, avisar, catalogo):
+    """Provincia y localidad desde el catálogo de OSTEL (S4); lo que no está, advierte sin traducir."""
+    from . import equivalencias_ostel
+    codprov, codloca, codpos = (_dato(raw, c) for c in ("CODPROV", "CODLOCA", "CODPOS"))
+    if codprov:
+        letra = codprov.upper()
+        if equivalencias_ostel.provincia(letra, catalogo) is None:
+            avisar("provincia", f"CODPROV {codprov} no está en el catálogo de provincias de OSTEL; "
+                                "no se actualiza la provincia.")
+        elif letra not in PROVINCIAS:
+            avisar("provincia", f"CODPROV {codprov} (no identificada) no corresponde a una provincia; "
+                                "no se actualiza la provincia.")
+        else:
+            ficha["provincia"] = PROVINCIAS[letra]
+    fila, aviso = equivalencias_ostel.localidad(codprov, codloca, codpos, catalogo)
+    if fila is not None:
+        largo = Afiliado._meta.get_field("localidad").max_length
+        ficha["localidad"] = fila["DESCRIPCION"][:largo]
+        if not codpos and str(fila.get("CODPOS") or "").strip():
+            ficha["codigo_postal"] = str(fila["CODPOS"]).strip()
+    elif aviso:
+        if codloca:  # CODLOCA informado y no resuelto: no se toma tampoco el texto; el ambiguo conserva DESLOCA
+            ficha.pop("localidad", None)
+        avisar("localidad", aviso)
+
+
+def _dato(raw, columna):
+    try:
+        return _texto(raw.get(columna))
+    except ValidationError:
+        return ""
+
+
+def _rehomologar_tipo(ficha, original, catalogo):
+    """Recalcula `tipo_documento` desde el TIPODOC original con el catálogo vigente.
+
+    Una fila previsualizada con una equivalencia anterior no debe escribirla;
+    el tipo no es editable en la revisión, así que el original manda.
+    """
+    if "TIPODOC" not in original:
+        return
+    ficha.pop("tipo_documento", None)
+    try:
+        if not _texto(original["TIPODOC"]):
+            return
+    except ValidationError:
+        return
+    homologado, _ = _tipo_documento(original["TIPODOC"], catalogo)
+    if homologado:
+        ficha["tipo_documento"] = homologado
 
 
 def _ficha_corregida(valores):
@@ -217,7 +288,7 @@ def _error(texto, *campos):
 
 def _columnas(exc):
     columnas = {c for e in getattr(exc, "error_list", ()) for c in (e.params or {}).get("columnas", ())}
-    return sorted(columnas, key=COLUMNAS.index)
+    return sorted(columnas, key=lambda c: ORIGINAL.index(c) if c in ORIGINAL else len(ORIGINAL))
 
 
 def _marcar(fila, exc):
@@ -250,6 +321,46 @@ def _fecha(valor, columna):
     raise _conflicto(f"{columna} no es una fecha válida.", columna)
 
 
+def _valor(original, columna):
+    try:
+        return _texto(original.get(columna))
+    except ValidationError:
+        return ""
+
+
+def _norm_niv(niv):
+    return str(int(niv)) if niv.isascii() and niv.isdigit() else niv.upper()
+
+
+def _carnet_niv(fila):
+    """Clave de duplicados (#320): CARNET + NIV, sólo cuando vienen los dos."""
+    carnet, niv = _valor(fila["original"], "CARNET"), _valor(fila["original"], "NIV")
+    return (carnet, _norm_niv(niv)) if carnet and niv else None
+
+
+def _identidad_ostel(fila):
+    """CODEMP, CARNET y NIV de la fila que se guardan en el padrón; vacío no borra."""
+    valores = {k: _valor(fila["original"], c) for k, c in (("codemp", "CODEMP"), ("carnet", "CARNET"), ("niv", "NIV"))}
+    return {k: v for k, v in valores.items() if v}
+
+
+def _es_baja(fila):
+    original = fila["original"]
+    return fila["fuente"] == "bajas" or original.get("FECBAJ") not in (None, "")
+
+
+def _par_baja(fila, repetidos):
+    """Precedencia (#320): la otra fila del mismo documento en el lote cuando una es
+    baja y la otra no. Cualquier otra repetición sigue siendo un error de lote."""
+    d = fila["datos"]
+    otras = [f for f in repetidos["filas"].get(d["documento"], ()) if f is not fila]
+    if len(otras) != 1 or otras[0].get("bloqueo_fuente") or _es_baja(otras[0]) == _es_baja(fila):
+        return None
+    if any(otras[0]["datos"].get(k) != d[k] for k in ("numero_interno", "documento", "cuil")):
+        return None
+    return otras[0]
+
+
 def _diferencias(obj, d, ficha):
     """Antes y después de cada campo que la fila cambiaría; vacío = sin cambios."""
     cambios = [{"campo": k, "anterior": getattr(obj, k), "nuevo": d[k]} for k in CAMPOS if getattr(obj, k) != d[k]]
@@ -261,16 +372,44 @@ def _diferencias(obj, d, ficha):
     return cambios
 
 
-def _clasificar(fila, obj, hoy):
+def _estado_b(original):
+    estado = original.get("ESTADO")
+    return isinstance(estado, str) and estado.strip().upper() == "B"
+
+
+def _clasificar(fila, obj, hoy, par=None):
     """Agrupa una fila cuya identidad ya se validó, o levanta su conflicto.
 
-    Baja sólo con evidencia explícita (FECBAJ, ESTADO=B o fuente de bajas) y
-    nunca por FECVTO. Reingreso: un finalizado que vuelve sin evidencia de baja.
+    Baja sólo con evidencia explícita (FECBAJ o fuente de bajas), nunca por
+    FECVTO ni por ESTADO: «B» es una eliminación lógica de ERIC, no una baja;
+    sin FECBAJ queda como conflicto a revisar, exista o no la persona.
+    Reingreso: un finalizado que vuelve sin evidencia de baja.
     """
     original = fila["original"]
-    baja = fila["fuente"] == "bajas" or original.get("ESTADO") == "B" or original.get("FECBAJ") not in (None, "")
+    baja = fila["fuente"] == "bajas" or original.get("FECBAJ") not in (None, "")
     fila.update(grupo=None, diferencias=[], fecha_baja=None, fecha_ingreso=None, plan_anterior=None,
-                ya_registrada=False)
+                ya_registrada=False, supersedida_por=None)
+    if _estado_b(original) and original.get("FECBAJ") in (None, ""):
+        raise _conflicto("ESTADO = B es una eliminación lógica en ERIC, no una baja. Sin FECBAJ requiere revisión.",
+                         "ESTADO")
+    fecha_par = None
+    if par is not None:
+        # Una baja manda sobre la fila de padrón de la misma persona en el lote, salvo que
+        # se contradigan (FECING posterior a FECBAJ): entonces ambas van a revisión humana.
+        con_baja, sin_baja = (fila, par) if baja else (par, fila)
+        fecha_par = _fecha(con_baja["original"].get("FECBAJ"), "FECBAJ")
+        try:
+            ingreso_par = _fecha(sin_baja["original"].get("FECING"), "FECING")
+        except ValidationError:
+            ingreso_par = None
+        if fecha_par and ingreso_par and ingreso_par > fecha_par:
+            raise _conflicto("FECING posterior a la FECBAJ de la baja del mismo lote: el reingreso y la baja "
+                             "se contradicen. Revisá las fechas en el archivo.", "FECING", "FECBAJ")
+        if not baja:
+            if fecha_par is None:
+                raise _conflicto("La baja del mismo lote no tiene FECBAJ. Revisá la fila de baja.", "FECBAJ")
+            baja = True
+            fila["supersedida_por"] = par["fila"]
     reingreso = not baja and obj is not None and obj.finalizado_en is not None
     try:
         ingreso = _fecha(original.get("FECING"), "FECING")
@@ -279,10 +418,8 @@ def _clasificar(fila, obj, hoy):
             raise _conflicto("Reingreso sin FECING válida.", "FECING") from None
         ingreso = None  # FECING sólo decide reingresos y bajas anteriores al ingreso.
     if baja:
-        fecha_baja = _fecha(original.get("FECBAJ"), "FECBAJ")
+        fecha_baja = fecha_par if fila["supersedida_por"] else _fecha(original.get("FECBAJ"), "FECBAJ")
         if fecha_baja is None:
-            if original.get("ESTADO") == "B":
-                raise _conflicto("ESTADO indica baja pero falta FECBAJ.", "ESTADO")
             raise _conflicto("La fila de bajas no tiene FECBAJ.", "FECBAJ")
         if fecha_baja > hoy:
             raise _conflicto("FECBAJ es una fecha futura. La baja se carga cuando ocurra.", "FECBAJ")
@@ -337,9 +474,14 @@ def _validar(fila, lote, repetidos, referencias=None):
         raise _error(" ".join(exc.messages), "cuil") from None
     if len(d["documento"]) > 8 or d["cuil"][2:10] != d["documento"].zfill(8):
         raise _error("Documento y CUIL no concuerdan; requiere revisión humana.", "documento", "cuil")
+    par = _par_baja(fila, repetidos)
     for campo in ("numero_interno", "documento", "cuil"):
-        if repetidos[campo][d[campo]] > 1:
+        if repetidos[campo][d[campo]] > (2 if par is not None else 1):
             raise _error(f"{campo} repetido en el lote. Revisá todas las filas relacionadas.", campo)
+    clave = _carnet_niv(fila)
+    if clave and len(repetidos["carnet_niv"].get(clave, ())) > 1:
+        raise _conflicto("CARNET + NIV repetido en el lote: lo informan filas de personas distintas. "
+                         "Revisá todas las filas relacionadas.", "CARNET", "NIV")
     qs = Afiliado.objects.filter(financiador=lote.financiador)
     obj = referencias["documento"].get(d["documento"]) if referencias is not None else qs.filter(documento=d["documento"]).first()
     for campo in ("numero_interno", "cuil"):
@@ -348,6 +490,15 @@ def _validar(fila, lote, repetidos, referencias=None):
             raise _error(f"{campo} pertenece a otra identidad del padrón; no se fusionan personas.", campo)
         if obj and getattr(obj, campo) and getattr(obj, campo) != d[campo]:
             raise _error(f"{campo} contradice el padrón; revisá la identidad antes de aplicar.", campo)
+    if clave:
+        if referencias is not None:
+            ajenos = [o for o in referencias["carnet_niv"].get(clave, ()) if obj is None or o.pk != obj.pk]
+        else:
+            ajenos = [o for o in qs.exclude(carnet="").exclude(niv="") if (o.carnet.strip(), _norm_niv(o.niv.strip())) == clave
+                      and (obj is None or o.pk != obj.pk)]
+        if ajenos:
+            raise _conflicto("CARNET + NIV pertenece a otra persona del padrón; no se fusionan personas.",
+                             "CARNET", "NIV")
     agrupado = lote.resumen.get("contrato") == CONTRATO
     if obj:
         if obj.finalizado_en and not agrupado:
@@ -362,7 +513,7 @@ def _validar(fila, lote, repetidos, referencias=None):
     elif fila.get("revision_padron", 0):
         raise ValidationError("La identidad cambió desde la revisión; volvé a revisar la fila.")
     if agrupado:
-        _clasificar(fila, obj, timezone.localdate())
+        _clasificar(fila, obj, timezone.localdate(), par)
         # Decisión 27/11: la opción del lote sólo rige altas. Quien ya existe
         # conserva su cobertura sin pedir confirmación; no es un conflicto.
         fila.pop("conflicto_cobertura", None)
@@ -372,17 +523,29 @@ def _validar(fila, lote, repetidos, referencias=None):
 
 
 def _repetidos(lote):
-    return {k: Counter(f["datos"].get(k) for f in lote.filas if f["estado"] != "omitida")
-            for k in ("numero_interno", "documento", "cuil")}
+    vivas = [f for f in lote.filas if f["estado"] != "omitida"]
+    repetidos = {k: Counter(f["datos"].get(k) for f in vivas) for k in ("numero_interno", "documento", "cuil")}
+    # #320: filas por documento (precedencia de bajas) y personas por CARNET + NIV (duplicados).
+    repetidos["filas"] = defaultdict(list)
+    repetidos["carnet_niv"] = defaultdict(set)
+    for f in vivas:
+        repetidos["filas"][f["datos"].get("documento")].append(f)
+        clave = _carnet_niv(f)
+        if clave:
+            repetidos["carnet_niv"][clave].add(f["datos"].get("documento"))
+    return repetidos
 
 
 def _revisar(lote):
     repetidos = _repetidos(lote)
     referencias = {k: {} for k in ("documento", "numero_interno", "cuil")}
+    referencias["carnet_niv"] = defaultdict(list)
     for obj in Afiliado.objects.filter(financiador=lote.financiador).select_related("plan"):
-        for campo in referencias:
+        for campo in ("documento", "numero_interno", "cuil"):
             if getattr(obj, campo):
                 referencias[campo][getattr(obj, campo)] = obj
+        if obj.carnet.strip() and obj.niv.strip():
+            referencias["carnet_niv"][(obj.carnet.strip(), _norm_niv(obj.niv.strip()))].append(obj)
     for fila in lote.filas:
         if fila["estado"] in ("aplicada", "omitida"):
             continue
@@ -424,18 +587,20 @@ def previsualizar(*, financiador, usuario, archivo, clave, fuente="base", cobert
     libro = load_workbook(BytesIO(contenido), read_only=True, data_only=False, keep_links=False)
     filas = []
     existentes = {o.documento: o for o in Afiliado.objects.filter(financiador=financiador)}
+    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
+    catalogo = equivalencias_ostel.catalogo(financiador, geografia=True)  # una vez por lote
     try:
         for hoja in libro:
             posiciones = {f.numero for f in lectura.filas[hoja.title]}
             # Las dimensiones declaradas del XLSX no son confiables. El lector
-            # ya verificó las coordenadas reales y el ancho exacto de 40 columnas.
-            it = hoja.iter_rows(min_row=1, max_row=max(posiciones, default=1), max_col=len(COLUMNAS), values_only=True)
+            # ya verificó las coordenadas reales y el ancho de cada hoja (39 a 41 columnas).
+            it = hoja.iter_rows(min_row=1, max_row=max(posiciones, default=1), max_col=len(lectura.columnas[hoja.title]), values_only=True)
             nombres = next(it)
             for numero, valores in enumerate(it, 2):
                 if numero not in posiciones:
                     continue
                 raw = dict(zip(nombres, valores))
-                # Evidencia cruda de las 40 columnas, sin asignar titular,
+                # Evidencia cruda de las columnas del archivo, sin asignar titular,
                 # parentesco ni derechos. Ver ORIGINAL.
                 original = {k: _json(raw.get(k)) for k in ORIGINAL}
                 try:
@@ -445,10 +610,10 @@ def previsualizar(*, financiador, usuario, archivo, clave, fuente="base", cobert
                     d = dict.fromkeys(CAMPOS, "")
                     error = "Tipos de identificadores no admitidos. Corregí el archivo y volvé a cargarlo."
                     bloqueo = [COLUMNA[k] for k in CAMPOS if not _admitido(raw[COLUMNA[k]])]
-                ficha, advertencias, advertidos = _ficha(raw)
+                ficha, advertencias, advertidos = _ficha(raw, catalogo)
                 # Contrato 4: la evidencia de baja ya no bloquea la fila;
                 # _clasificar la agrupa como baja o conflicto.
-                baja = fuente == "bajas" or raw.get("ESTADO") == "B" or raw.get("FECBAJ") is not None
+                baja = fuente == "bajas" or raw.get("FECBAJ") is not None
                 if error or baja:
                     # Una fila bloqueada o de baja nunca aplica su ficha:
                     # advertir sobre ella sólo agregaría ruido.
@@ -576,6 +741,8 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
     Financiador.objects.select_for_update(no_key=True).get(pk=lote.financiador_id)
     repetidos = _repetidos(lote)
     elegidas = [f for f in lote.filas if f["estado"] == "valida" and (not contrato or f.get("grupo") in grupos)]
+    from . import equivalencias_ostel  # import tardío: equivalencias_ostel usa _texto de este módulo
+    catalogo = equivalencias_ostel.catalogo(lote.financiador)
     for fila in elegidas[:100]:
         try:
             with transaction.atomic():
@@ -587,9 +754,13 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
                 obj = _validar(fila, lote, repetidos)
                 if contrato and fila["grupo"] != previsto:
                     raise _error("El padrón cambió desde la revisión. Revisá la fila nuevamente.", "documento")
+                if fila.get("grupo") == "baja" and fila.get("ya_registrada"):
+                    fila.update(estado="aplicada", errores=[], columnas_error=[], afiliado=obj.pk)
+                    continue
                 if fila.get("grupo") == "baja":
                     vigencias.finalizar_afiliacion(usuario=usuario, afiliado=obj, motivo=motivo,
-                        fecha=date.fromisoformat(fila["fecha_baja"]), origen="importacion", lote=lote)
+                        fecha=date.fromisoformat(fila["fecha_baja"]), origen="importacion", lote=lote,
+                        motivo_codigo=fila["original"].get("MOTIVO"))
                     fila.update(estado="aplicada", errores=[], columnas_error=[], afiliado=obj.pk)
                     continue
                 if fila.get("grupo") == "reingreso":
@@ -607,6 +778,7 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
                 # OSTEL pisa la ficha administrativa; editar_ficha registra el
                 # delta anterior/nuevo en el historial y sube la revisión.
                 ficha = dict(fila.get("ficha") or {})
+                _rehomologar_tipo(ficha, fila["original"], catalogo)
                 if "fecha_nacimiento" in ficha:
                     ficha["fecha_nacimiento"] = date.fromisoformat(ficha["fecha_nacimiento"])
                 entrada.update(ficha)
@@ -621,6 +793,16 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
                     padron.registrar_historial(obj, usuario,
                         {"numero_interno": {"anterior": anterior, "nuevo": obj.numero_interno}},
                         motivo or "Identificación interna OSTEL", "importacion", lote)
+                # CODEMP, CARNET y NIV de la fila (#320): un valor vacío no borra el dato.
+                identidad = {k: v for k, v in _identidad_ostel(fila).items() if getattr(obj, k) != v}
+                if identidad:
+                    delta = {k: {"anterior": getattr(obj, k), "nuevo": v} for k, v in identidad.items()}
+                    for k, v in identidad.items():
+                        setattr(obj, k, v)
+                    obj.revision += 1
+                    obj.full_clean()
+                    obj.save(update_fields=[*identidad, "revision"])
+                    padron.registrar_historial(obj, usuario, delta, motivo or "Identidad OSTEL", "importacion", lote)
                 padron.editar_ficha(afiliado=obj, usuario=usuario,
                     entrada={**entrada, "revision": obj.revision, "motivo": motivo or "Carga administrativa OSTEL"},
                     origen="importacion", lote=lote)

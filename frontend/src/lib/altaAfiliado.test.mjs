@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cuerpoAlta, cuitValido, formatoCuit, obligatoriosCompletos, pasoConDatos, tieneDatos, validarPaso, datosIniciales } from "./altaAfiliado.js";
+import { CAMPOS_ALTA, estadoPasoAlta, cuerpoAlta, cuitValido, formatoCuit, obligatoriosCompletos, pasoConDatos, tieneDatos, validarPaso, datosIniciales } from "./altaAfiliado.js";
 
 const HOY = "2026-10-13";
 const paso1 = { tipo_documento: "DNI", documento: "30123456", cuil: "20-30123456-3", apellidos: "González Pérez", nombres: "María José", numero: "00025" };
@@ -24,6 +24,13 @@ test("paso 1 exige identidad y número de afiliado, y cruza CUIL con DNI", () =>
   assert.match(validarPaso(0, { ...paso1, fecha_nacimiento: "2026-10-14" }, HOY).fecha_nacimiento, /futura/);
   // Pasaporte: sin la regla numérica del DNI ni el cruce con CUIL.
   assert.deepEqual(validarPaso(0, { ...paso1, tipo_documento: "PAS", documento: "AB123", cuil: "" }, HOY), {});
+});
+
+test("paso 1: DU (OSTEL) valida como DNI; ET y CM no tienen regla numérica", () => {
+  assert.deepEqual(validarPaso(0, { ...paso1, tipo_documento: "DU" }, HOY), {});
+  assert.match(validarPaso(0, { ...paso1, tipo_documento: "DU", documento: "123" }, HOY).documento, /7 u 8/);
+  assert.match(validarPaso(0, { ...paso1, tipo_documento: "DU", cuil: "20-12345678-6" }, HOY).cuil, /no coincide/);
+  for (const tipo of ["ET", "CM"]) assert.deepEqual(validarPaso(0, { ...paso1, tipo_documento: tipo, documento: "AB123", cuil: "" }, HOY), {});
 });
 
 test("paso 2: familiar vuelve obligatorios titular y parentesco", () => {
@@ -71,4 +78,26 @@ test("el alta habilita cobertura por defecto y admite registro administrativo si
   assert.equal(cuerpoAlta(administrativo).cobertura_habilitada, false);
   assert.equal("plan" in cuerpoAlta(administrativo), false);
   assert.ok(validarPaso(1, { ...administrativo, cobertura_habilitada: true }, HOY).plan);
+});
+
+test("pasos opcionales sin datos figuran «omitido», no «pendiente»", () => {
+  const base = { ...paso1, ...paso2 };
+  const ctx = (extra) => ({ paso: 4, conErrores: new Set(), visitados: new Set([0, 1, 2, 3]), datos: base, ...extra });
+  assert.equal(estadoPasoAlta(2, ctx()), "omitido");
+  assert.equal(estadoPasoAlta(3, ctx()), "omitido");
+  assert.equal(estadoPasoAlta(2, ctx({ datos: { ...base, telefono: "1155550000" } })), "completo");
+  // Un paso opcional que todavía no se alcanzó sigue «pendiente».
+  assert.equal(estadoPasoAlta(3, ctx({ paso: 1, visitados: new Set([0, 1]) })), "pendiente");
+  // Obligatorios: sin visitar, pendiente; visitados y válidos, completo; el actual, en curso.
+  assert.equal(estadoPasoAlta(0, ctx({ paso: 2 })), "completo");
+  assert.equal(estadoPasoAlta(1, ctx({ paso: 0, visitados: new Set([0]) })), "pendiente");
+  assert.equal(estadoPasoAlta(2, ctx({ paso: 2 })), "actual");
+  assert.equal(estadoPasoAlta(4, ctx({ paso: 1 })), "pendiente");
+  assert.equal(estadoPasoAlta(0, ctx({ conErrores: new Set([0]) })), "revisar");
+});
+
+test("el CUIL de ejemplo no lleva guiones y cabe en el campo", () => {
+  const cuil = CAMPOS_ALTA.find((c) => c.name === "cuil");
+  assert.doesNotMatch(cuil.placeholder, /-/);
+  assert.ok(cuil.maxLength >= formatoCuit(cuil.placeholder).length);
 });

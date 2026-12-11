@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { entrar, sinDesborde } from "./apoyo";
+import { elegirOpcion } from "./helpers/combobox";
 
 async function usarCopiaEditable(page) {
   if (await page.getByRole("button", { name: "Editar datos", exact: true }).isDisabled()) {
@@ -245,7 +246,7 @@ test.describe("Formulario: metadatos, uso y campo numérico", () => {
     await page.getByRole("button", { name: "+ Agregar campo", exact: true }).click();
     const dialogo = page.getByRole("dialog");
     await dialogo.getByLabel("Etiqueta *").fill("Temperatura de prueba");
-    await dialogo.getByLabel("Tipo").selectOption("numero");
+    await elegirOpcion(dialogo.getByLabel("Tipo"), "numero");
 
     await expect(dialogo.getByLabel("Unidad")).toBeVisible();
     await dialogo.getByLabel("Unidad").fill("°C");

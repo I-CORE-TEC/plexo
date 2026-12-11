@@ -152,6 +152,33 @@ class Convenio(models.Model):
         constraints = [models.UniqueConstraint(fields=["financiador", "institucion"], condition=Q(estado__in=["propuesto", "activo"]), name="fin_convenio_abierto_unico")]
 
 
+class ReglaFinCobertura(models.Model):
+    """Regla versionada de fin de cobertura tras una baja (#321). Nunca se edita el cálculo en el lugar:
+    cambiarla cierra la versión vigente (`vigente_hasta`, exclusivo) y crea otra."""
+    CALCULOS = [("mismo_dia", "El mismo día"), ("fin_de_mes", "Fin de mes"), ("fin_de_mes_mas_n", "Fin de mes + N meses"), ("segun_motivo_notificado", "Según el motivo notificado")]
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT, related_name="reglas_fin_cobertura")
+    motivo = models.CharField(max_length=40, blank=True, default="", db_default="")
+    regimen = models.CharField(max_length=12, blank=True, choices=[(x, x) for x in ("dependencia", "monotributo", "pasivo", "desempleo", "adherente")], default="", db_default="")
+    calculo = models.CharField(max_length=24, choices=CALCULOS)
+    meses = models.PositiveSmallIntegerField(default=0, db_default=0)
+    vigente_desde = models.DateField()
+    vigente_hasta = models.DateField(null=True, blank=True)
+    motivo_cambio = models.CharField(max_length=255, blank=True, default="", db_default="")
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="reglas_fin_cobertura_creadas")
+    creado = models.DateTimeField(auto_now_add=True)
+    cerrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="reglas_fin_cobertura_cerradas")
+    cerrado_en = models.DateTimeField(null=True, blank=True)
+    reemplaza = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="reemplazada_por")
+
+    class Meta:
+        ordering = ["-vigente_desde", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "motivo", "regimen"], condition=Q(vigente_hasta__isnull=True), name="fin_regla_fin_abierta_unica"),
+            models.CheckConstraint(condition=(Q(calculo="fin_de_mes_mas_n", meses__gte=1, meses__lte=120) | (~Q(calculo="fin_de_mes_mas_n") & Q(meses=0))), name="fin_regla_fin_meses"),
+            models.CheckConstraint(condition=Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gt=models.F("vigente_desde")), name="fin_regla_fin_intervalo"),
+        ]
+
+
 class Afiliado(models.Model):
     """Identidad estable del pagador; cambiar el número/plan no reinicia su cupo."""
     financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
@@ -169,7 +196,7 @@ class Afiliado(models.Model):
     finalizado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="afiliaciones_finalizadas")
     motivo_finalizacion = models.CharField(max_length=255, blank=True)
     revision = models.PositiveIntegerField(default=1, db_default=1)
-    tipo_documento = models.CharField(max_length=5, blank=True, choices=[(x, x) for x in ("DNI", "LE", "LC", "CI", "PAS", "OTRO")], default='', db_default='')
+    tipo_documento = models.CharField(max_length=5, blank=True, choices=[(x, x) for x in ("DNI", "LE", "LC", "CI", "PAS", "OTRO", "DU", "ET", "CM")], default='', db_default='')
     cuil = models.CharField(max_length=11, blank=True, default='', db_default='')
     nombres = models.CharField(max_length=160, blank=True, default='', db_default='')
     apellidos = models.CharField(max_length=160, blank=True, default='', db_default='')
@@ -205,10 +232,23 @@ class Afiliado(models.Model):
     solicitud_baja = models.DateField(null=True, blank=True)
     baja_efectiva = models.DateField(null=True, blank=True)
     fin_prestacional_informado = models.DateField(null=True, blank=True)
+    # Calculado al registrar la baja (#321); no es editable desde la ficha.
+    fin_prestacional = models.DateField(null=True, blank=True)
+    fin_prestacional_regla = models.ForeignKey(ReglaFinCobertura, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    fin_prestacional_origen = models.CharField(max_length=8, blank=True, choices=[("regla", "Regla"), ("defecto", "Por defecto"), ("titular", "Titular")], default="", db_default="")
+    motivo_baja_codigo = models.CharField(max_length=40, blank=True, default="", db_default="")
+    motivo_notificado = models.CharField(max_length=40, blank=True, default="", db_default="")
     motivo_baja = models.CharField(max_length=255, blank=True, default='', db_default='')
     causa_baja = models.CharField(max_length=16, blank=True, choices=[(x, x) for x in ("cese_laboral", "traspaso", "fallecimiento", "edad", "renuncia", "mora", "judicial", "otra")], default='', db_default='')
     titular = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="familiares")
     parentesco = models.CharField(max_length=12, blank=True, choices=[(x, x) for x in ("conyuge", "hijo", "hija", "conviviente", "otro")], default='', db_default='')
+    # Identidad OSTEL (#320): sin restricción de unicidad a propósito; ninguna
+    # combinación asegura unicidad histórica, así que se conserva el historial.
+    codemp = models.CharField(max_length=40, blank=True, default='', db_default='')
+    carnet = models.CharField(max_length=40, blank=True, default='', db_default='')
+    niv = models.CharField(max_length=10, blank=True, default='', db_default='')
+    # Cambio de titular (#320): vencimiento puntual de 3 meses; no termina la afiliación.
+    vence_cambio_titular = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ["nombre", "id"]

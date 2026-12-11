@@ -345,7 +345,7 @@ Decisiones del usuario:
 - El lote conserva las 40 columnas.
 - Al aplicar, OSTEL actualiza la ficha (sexo, fecha de nacimiento y domicilio),
   con historial.
-- CODPROV se traduce como ISO 3166-2:AR. Es un supuesto pendiente de confirmación.
+- CODPROV se traducía como ISO 3166-2:AR (supuesto; confirmado y reemplazado por el catálogo PROVIN en #318, ver DI-6).
 - El diccionario se carga en `CodigoFinanciador` con `cargar_diccionario_ostel`.
 
 Las familias no se arman todavía: #181 las construirá a partir de CUILTIT y CODPAR.
@@ -2285,41 +2285,123 @@ original de cada fila sigue guardado en el lote).
 | # | Decisión interna en nombre de OSTEL | Por qué | Cómo revisarla |
 |---|---|---|---|
 | DI-1 | El número visible es NROAFI, guardado en `Afiliado.numero` y compartido por el grupo familiar. El identificador individual estable es NUMERO, en `Afiliado.numero_interno`. Sin sufijos sintéticos y sin renumerar afiliados existentes. | Es lo que el importador ya guarda y la búsqueda ya cubre ambos. | Cambiar el mapeo en `ostel_importacion.py`; requiere migración de datos, por eso hoy no se hace. |
-| DI-2 | TIPODOC: `1`=DNI, `2`=LE, `3`=LC, `4`=CI, `5`=PAS, más los valores literales del modelo. Todo lo demás conserva el dato anterior y avisa. | Es el catálogo clásico de documentos argentinos y coincide con las opciones del modelo. | Editar `TIPOS_DOCUMENTO` en `equivalencias_ostel.py` y subir `VERSION_EQUIVALENCIAS`. |
-| DI-3 | CODPAR se traduce a la clase genérica `parentesco` según el diccionario de OSTEL del 20/10 y el catálogo 00-05 de #142. Hijo/hija sólo se resuelve con SEXO. Código o sexo desconocido: queda sin clasificar. | La clase genérica no revela discapacidad; CODPAR sigue sólo en el bloque protegido de salud. | Editar las tablas de `equivalencias_ostel.py` y subir la versión. |
-| DI-4 | CUILTIT identifica al titular y NROREF lo corrobora. Si discrepan o NROREF es ambiguo, revisión humana. NROREF vacío o ausente del lote: gobierna CUILTIT con una nota visible. | Es la regla más conservadora: no elige, corrige ni fusiona nada sin evidencia. | `familia_ostel._resolver`; las pruebas de `test_familia_ostel.py` fijan cada caso. |
+| DI-2 | TIPODOC (#318, 09/12/2026): ya no es una decisión interna. La equivalencia sale del catálogo de OSTEL cargado como datos del financiador (tabla `tipos_documento`): el modelo recibe el CODSSS de la fila (`ET`, `CI`, `LE`, `LC`, `DU`, `CM`; `PA` pasa a `PAS`). Los valores literales del modelo siguen aceptándose. Sin equivalencia: conserva el dato anterior y avisa. Si el financiador no tiene el diccionario cargado, los códigos numéricos avisan que falta el diccionario (no hay respaldo silencioso). | Es el catálogo oficial de OSTEL; reemplaza el supuesto de #142 que cruzaba el 1 y el 4. | Recargar el diccionario con `cargar_diccionario_ostel`; no hace falta tocar código. |
+| DI-3 | CODPAR (#318): ya no es una decisión interna. Se traduce a la clase genérica `parentesco` con las claves oficiales de la fila de la tabla `parentescos` del diccionario de OSTEL, nunca por el prefijo del código. Hijo/hija sólo se resuelve con SEXO. Código fuera del catálogo o sexo desconocido: queda sin clasificar. | La clase genérica no revela discapacidad; CODPAR sigue sólo en el bloque protegido de salud. | Recargar el diccionario con `cargar_diccionario_ostel`; sólo cambia el código si OSTEL cambia el significado de CODSSS o CODAFIP. |
+| DI-4 | **Reemplazada por la definición de OSTEL del 04/12/2026 (#320).** Titular = NROAFI + CODEMP + CODPAR «AAA»; el grupo se arma por NROAFI + CODEMP; CUILTIT y NROREF corroboran sólo cuando vienen y, si señalan a otra persona, revisión humana. Antes: CUILTIT identificaba y NROREF corroboraba. | Es definición del cliente, ya no decisión interna. Sigue sin elegir, corregir ni fusionar nada sin evidencia. | `familia_ostel._resolver`; las pruebas de `test_familia_ostel.py` fijan cada caso. |
 | DI-5 | Un legajo está completo cuando una persona del financiador marca `estado_tramite=completo` tras verificar los documentos como referencias. El padrón no guarda archivos binarios. La credencial es un registro externo (tipo y fecha); no se emite una propia en esta fase. | Mantiene el padrón administrativo y evita almacenar documentos sensibles. | Si OSTEL exige emisión propia o binarios, se abre una brecha separada con formato, canal y validación. |
-| DI-6 | Geografía: se mantiene la letra ISO de CODPROV y el catálogo Georef; PROVIN/LOCALIDA no son requisito. Planes: se conserva el COD_PLAN original en la evidencia de la fila, sin recodificar. | Ya hay un supuesto documentado y funcionando; recodificar perdería procedencia. | Si OSTEL entrega los DBF, mapear provincia y localidad por clave y subir versión. |
+| DI-6 | Geografía (#318, 09/12/2026): ya no es un supuesto. Provincia y localidad salen de los catálogos PROVIN y LOCALIDA de OSTEL, cargados como datos del financiador (tablas `provincias` y `localidades`); el nombre de la provincia sigue siendo el oficial de Georef. Planes: se conserva el COD_PLAN original en la evidencia de la fila, sin recodificar. | Es el catálogo oficial de OSTEL; confirma que CODPROV es la letra de ISO 3166-2:AR. La localidad es CODPROV + CODLOCA (o CODPROV + CODPOS), nunca el código postal solo. | Recargar el zip ERIC con `cargar_diccionario_ostel`; no hace falta tocar código. |
 
-### Equivalencias vigentes (versión `2026-12-02-interna`)
+### Equivalencias vigentes (versión `2026-12-09-catalogo-ostel`)
+
+Las equivalencias se leen del diccionario de OSTEL cargado para el financiador
+(`CodigoFinanciador`, tablas `tipos_documento` y `parentescos`); la versión sólo
+identifica las reglas que leen ese catálogo. Para actualizarlas se recarga el
+diccionario con `cargar_diccionario_ostel`, sin cambios de código. Las filas
+del diccionario guardan todas las columnas del archivo; `equivalencias_ostel.py`
+usa CODSSS y, si falta, CODAFIP.
 
 TIPODOC (acepta número de Excel como `1.0`; se ignoran mayúsculas y espacios):
 
-| Origen | Modelo |
+| Origen (CODIGO de TABLAS 03) | Modelo (CODSSS) |
 |---|---|
-| `1` | DNI |
+| `0` | ET (en trámite) |
+| `1` | CI |
 | `2` | LE |
 | `3` | LC |
-| `4` | CI |
-| `5` | PAS |
-| `DNI`, `LE`, `LC`, `CI`, `PAS`, `OTRO` | el mismo valor |
+| `4` | DU |
+| `5` | PAS (CODSSS `PA`) |
+| `6` | CM (cert. migratorio) |
+| `DNI`, `LE`, `LC`, `CI`, `PAS`, `OTRO`, `DU`, `ET`, `CM` | el mismo valor |
 | cualquier otro | sin equivalencia: advertencia "TIPODOC sin equivalencia; no se actualiza el tipo de documento." y se conserva el tipo anterior |
+| código numérico con el diccionario sin cargar | advertencia "TIPODOC sin equivalencia: el financiador no tiene cargado el diccionario de tipos de documento; no se actualiza el tipo de documento." |
+
+Al aplicar un lote, el tipo se recalcula desde el TIPODOC original con el
+catálogo vigente: una fila previsualizada con una equivalencia anterior no
+escribe el valor viejo.
+
+Provincia y localidad (#318): salen de las tablas `provincias` (PROVIN) y
+`localidades` (LOCALIDA) del financiador. Las filas guardan todas las columnas
+del archivo, incluido CODSSS; el CODSSS no tiene campo propio en el afiliado y
+se deriva siempre de la fila `original` (CODPROV, CODLOCA) contra el catálogo
+(supuesto A2, evita una segunda migración).
+
+| Caso | Resultado |
+|---|---|
+| CODPROV en el catálogo y con nombre Georef (letras ISO) | `provincia` = nombre oficial de Georef |
+| CODPROV que no está en el catálogo | advertencia "CODPROV X no está en el catálogo de provincias de OSTEL; no se actualiza la provincia." |
+| CODPROV `I` (NO IDENTIFICADA) | advertencia; no se actualiza la provincia |
+| CODPROV + CODLOCA en el catálogo (CODLOCA se completa a 6 dígitos) | `localidad` = nombre del catálogo; si el archivo no trae CODPOS, `codigo_postal` = el del catálogo |
+| CODLOCA informado que no está en el catálogo (o sin CODPROV) | advertencia "CODPROV+CODLOCA B-999999 no está en el catálogo de localidades de OSTEL; no se traduce la localidad."; no se toma ni DESLOCA |
+| Sin CODLOCA: CODPROV + CODPOS da una sola localidad | esa localidad |
+| Sin CODLOCA: CODPROV + CODPOS da varias | advertencia; se conserva el texto DESLOCA |
+| Sin CODLOCA: CODPROV + CODPOS sin coincidencia | se conserva el texto DESLOCA, sin advertencia |
+| CODPOS sin CODPROV | nunca resuelve una localidad |
+
+Las advertencias usan los campos `provincia` y `localidad`: al corregirlos en
+la revisión dejan de aplicar. Un financiador sin catálogo de provincias cargado
+conserva el comportamiento anterior (letra ISO para la provincia, texto DESLOCA
+para la localidad, sin advertir CODLOCA): la geografía ya funcionaba así y
+cargar el catálogo es lo que activa la validación.
+
+Carga del zip de OSTEL (`ERIC_pariente.csv`, `ERIC_tablas.csv`,
+`ERIC_provin.csv`, `ERIC_localida.csv`, `ERIC_tab_nove.csv`; separador `;`,
+UTF-8, ACTIVO `T`/`F`). El comando decide por el contenido si recibe el zip ERIC
+o el xlsx del diccionario:
+
+```bash
+python manage.py cargar_diccionario_ostel <Informacion_complementaria.zip> --financiador <id>
+```
+
+TAB_NOVE (38 novedades SSSalud) se carga como tabla `novedades_sss` (codigo =
+CODMOV; ACCION, TIPAC e INFORMA en `atributos`) y no cambia ningún
+comportamiento: se usa en #146.
+
+#### Re-homologación de lotes ya aplicados (#318)
+
+Los lotes aplicados antes del 09/12/2026 escribieron TIPODOC con la tabla
+interna DI-2 (`1`=DNI, `4`=CI; `0` y `6` sin traducir). Para corregirlos:
+
+```bash
+# 1. Diccionario cargado para el financiador (si no lo está).
+python manage.py cargar_diccionario_ostel <diccionario.xlsx> --financiador <id>
+# 2. Simulación: informa qué corregiría, sin escribir.
+python manage.py rehomologar_tipodoc_ostel --financiador <id> --usuario <email>
+# 3. Aplicar.
+python manage.py rehomologar_tipodoc_ostel --financiador <id> --usuario <email> --aplicar
+```
+
+Cómo decide (`rehomologacion_ostel.py`), por afiliado, con su última fila
+aplicada que escribió ficha (alta, modificación o reingreso; las bajas no):
+
+| Situación | Acción |
+|---|---|
+| El valor actual es el que escribió DI-2 (o vacío si DI-2 no tradujo) | `corregir`: se escribe el valor del catálogo con `editar_ficha` (historial con motivo y lote, revisión nueva) |
+| El valor actual ya es el del catálogo | `sin_cambios` |
+| El valor actual es otro (alguien lo cambió después) | `conflicto`: no se toca; se lista para revisión humana |
+| El TIPODOC original no está en el catálogo | `sin_equivalencia` |
+| La ficha no valida al guardar (por ejemplo CUIL que no coincide con el DU) | `error`: no se escribe; se lista con el motivo |
+
+La salida sólo muestra IDs internos, lote, fila y códigos, nunca datos
+personales. Repetir el comando no cambia nada. El parentesco no necesita
+re-homologación: la clase del catálogo PARIENTE coincide con la regla por
+prefijo anterior en los 136 códigos, y los parentescos ya confirmados no se
+recalculan.
 
 TIPODOC se aplica como el resto de la ficha (queda en el historial como
 `tipo_documento`) y no se puede corregir desde la revisión de la fila.
 
-CODPAR a `Afiliado.parentesco` (se usan los dos primeros caracteres del código,
-con numeración opcional como `H01` o `XD1`; texto libre como `PAR-FICTICIO` no
-coincide):
+CODPAR a `Afiliado.parentesco` (se busca el CODPAR en la tabla `parentescos`; no
+se interpreta el prefijo ni texto libre como `PAR-FICTICIO`). Se usa el CODSSS
+de la fila y, si está vacío, su CODAFIP:
 
-| CODPAR | Clase genérica |
+| CODSSS (o CODAFIP si falta) | Clase genérica |
 |---|---|
-| `AAA`, `00` | titular (no se clasifica) |
-| `CO`, `XC`, `01` | conyuge |
-| `CC`, `XQ` | conviviente |
-| `H0x`, `H1x` (H01-H15), `HJ`, `ME`, `IN`, `MD`, `XH`, `XJ`, `XI`, `XM`, `XD`, `02`, `03`, `04` | hija si SEXO=F, hijo si SEXO=M; con otro valor queda sin clasificar |
-| `MG`, `PA`, `PP`, `HE`, `TI`, `SO`, `AB`, `NI`, `MF`, `OT`, `XG`, `XE`, `XP`, `XN`, `XO`, `05` | otro |
-| cualquier otro | sin clasificar |
+| `00` (la fila TITULAR, `AAA`) | titular (no se clasifica) |
+| `01` (CODAFIP `1`) | conyuge |
+| `02` | conviviente |
+| `03`, `04`, `05`, `09` (CODAFIP `2`) | hija si SEXO=F, hijo si SEXO=M; con otro valor queda sin clasificar |
+| `07`, `08` (CODAFIP `3`, `5`, `6`, `7`, `9`) | otro |
+| CODPAR fuera del catálogo, o clave sin equivalencia | sin clasificar |
 
 Nunca se deduce el sexo del código. Un parentesco ya cargado no se reemplaza.
 
@@ -2340,16 +2422,18 @@ compara, como texto literal y con ceros, contra NUMERO de las filas del mismo lo
 La propuesta devuelve además `parentesco` (clase propuesta o el valor ya
 cargado) y `observaciones`; nunca CODPAR, CUIL ni NROREF. Al confirmar, si el
 parentesco está vacío y la clase propuesta no, se guarda junto con el titular y
-el motivo del historial agrega "Parentesco por equivalencia interna CODPAR
-v2026-12-02-interna.". La confirmación sólo acepta `titular`, `revision` y
+el motivo del historial agrega "Parentesco por catálogo PARIENTE de OSTEL
+v2026-12-09-catalogo-ostel.". La confirmación sólo acepta `titular`, `revision` y
 `revision_titular`: parentesco y observaciones se recalculan en el servidor.
 El diálogo "Vincular familia OSTEL" muestra el parentesco propuesto (o "queda
 sin clasificar") y las observaciones.
 
-Verificación local: pruebas unitarias de ambas tablas
+Verificación local: pruebas unitarias de ambas equivalencias
 (`test_equivalencias_ostel.py`), de la vinculación (`test_familia_ostel.py`,
 clase `FamiliaOstelNrorefTests`) y de importación (`test_ostel_importacion.py`).
-Sin cambios de migraciones, permisos ni dependencias.
+Migración `0023` (sólo opciones de `tipo_documento`: DU, ET, CM); sin cambios de
+permisos ni dependencias. La carga de MOTIVO (TABLAS 02) conserva descripción y
+LOGICO tal cual (`test_catalogo_ostel_motivos.py`).
 
 ### Matriz campo/requisito (#142)
 
@@ -2358,14 +2442,14 @@ Estado: disponible, parcial o pendiente. Los ejemplos son ficticios.
 | Área | Estado | Evidencia | Ejemplo ficticio |
 |---|---|---|---|
 | Identidad: número visible e interno | Disponible | `Afiliado.numero` (NROAFI) y `numero_interno` (NUMERO); búsqueda en `padron_consulta.py` | Visible `FIC-0001`, interno `000002` |
-| Identidad: tipo y documento | Disponible | `tipo_documento` en `padron.CAMPOS_GENERALES`; TIPODOC por `equivalencias_ostel.py` | `2` pasa a LE, documento `99000002` |
+| Identidad: tipo y documento | Disponible | `tipo_documento` en `padron.CAMPOS_GENERALES`; TIPODOC por el catálogo de OSTEL (`equivalencias_ostel.py`) | `2` pasa a LE, documento `99000002` |
 | Identidad: CUIL | Disponible | `padron.validar_cuit`; coherencia con DNI en `validar_generales` | CUIL de 11 dígitos con verificador válido |
 | Identidad: nombres y apellidos | Parcial | OSTEL envía APENOM en una columna: se guarda `nombre`; `nombres` y `apellidos` se completan a mano | APENOM `PEREZ ANA` |
 | Identidad: sexo | Parcial | SEXO F/M se aplica; otro valor avisa y no actualiza | `X` queda sin dato |
 | Identidad: nacimiento | Disponible | FEC_NAC válida y no futura (`ostel_importacion._ficha`) | 1990-01-01 |
 | Identidad: nacionalidad y estado civil | Parcial | Campos del modelo con carga manual; CODNAC y CODEST de OSTEL no tienen catálogo | Nacionalidad "Argentina" cargada a mano |
-| Domicilio y contacto | Disponible | `FICHA` en `ostel_importacion.py` (calle, altura, piso, depto, CP, localidad, teléfonos, email); provincia por letra ISO supuesta (DI-6) | Calle Ficticia 123 |
-| Grupo familiar: catálogo 00-05 y CODPAR | Disponible (interno) | `equivalencias_ostel.parentesco`; vínculo en `familia_ostel.py`; CODPAR sólo en `SaludPadron.codpar_ostel` | `H01` con SEXO F: hija |
+| Domicilio y contacto | Disponible | `FICHA` en `ostel_importacion.py` (calle, altura, piso, depto, CP, localidad, teléfonos, email); provincia y localidad desde el catálogo de OSTEL (DI-6) | Calle Ficticia 123 |
+| Grupo familiar: CODPAR | Disponible (catálogo de OSTEL) | catálogo PARIENTE de OSTEL vía `equivalencias_ostel.parentesco`; vínculo en `familia_ostel.py`; CODPAR sólo en `SaludPadron.codpar_ostel` | `H01` con SEXO F: hija |
 | Grupo familiar: casos ambiguos | Parcial | Se frenan para revisión humana (NROREF/CUILTIT); la resolución es manual | NROREF y CUILTIT a titulares distintos |
 | Régimen laboral y empleador | Parcial | `regimen`, `empleador`, `cuit_empleador`, `actividad_laboral` en `padron.py`; el archivo OSTEL no los trae, se cargan a mano | Régimen `monotributo` |
 | Alta, delegación, plan, trámite, credencial | Parcial | `alta_administrativa`, `delegacion`, `estado_tramite`, `credencial_tipo/fecha`; plan original en la evidencia de la fila (DI-6); credencial externa sin emisión propia (DI-5) | Trámite `en_revision`, credencial externa `fisica` |
@@ -2383,3 +2467,98 @@ sin separar, sexo `X` o vacío, CODNAC/CODEST/CODLOCA sin catálogo, régimen y
 empleador ausentes del archivo, claves PROVIN/LOCALIDA no recibidas, y planes
 con igual CC e importe (se conserva el COD_PLAN original). Ninguno se completa
 por inferencia: quedan pendientes de la fuente o de carga manual.
+
+## Primer archivo real de OSTEL: 39 columnas, MOROSO y ESTADO = B (#319)
+
+### Qué cambió
+
+- **CUILTIT es opcional.** La prevalidación acepta el archivo de 39 columnas
+  (TIPO hasta ESTADO) y el de 40. Después de la columna 39 sólo se admiten
+  `CUILTIT` y `MOROSO`, en cualquier orden, sin repetirse y sin huecos. Un
+  encabezado distinto, repetido o tras un hueco es `encabezado_incorrecto` en
+  esa columna; un dato bajo una columna sin encabezado es `columna_adicional`.
+- **MOROSO** se conserva en `original` de cada fila tal como vino. Es el dato
+  informado por OSTEL, no una deuda calculada aquí. Se ve, junto con ESTADO,
+  en las columnas del archivo al revisar la fila (`COLUMNAS_OSTEL`). Una
+  columna opcional ausente queda en `None`.
+- **ESTADO = B no es baja.** Según OSTEL, en ERIC «B» es una eliminación
+  lógica. Una fila con ESTADO = B (sin distinguir mayúsculas ni espacios) y sin
+  FECBAJ queda como **conflicto** a revisar, exista o no la persona: nunca se
+  agrupa como alta, modificación, reingreso ni baja. Con FECBAJ sigue el camino
+  normal de baja. La baja sale sólo de FECBAJ o de la fuente de bajas.
+
+### Cómo funciona
+
+`prevalidar_ostel` devuelve además `Resultado.columnas` (hoja a encabezados
+reconocidos, sólo nombres del formato). `previsualizar` lee tantas columnas
+como declara esa hoja. La respuesta de `prevalidar-ostel` agrega
+`columnas_opcionales` y mantiene `columnas` sin cambios. El archivo anotado
+indica «CUILTIT o MOROSO» como encabezado esperado de la columna 40 en adelante.
+
+### Verificación
+
+Pruebas en `test_ostel_prevalidacion.py` (39, 40, MOROSO, ambos órdenes,
+repetido, hueco, columna adicional), `test_ostel_importacion.py` (vista previa
+de 39 columnas, MOROSO en `original`, ESTADO = B con y sin FECBAJ para una
+persona existente y una nueva, sin finalizar al afiliado) y `test_anotaciones.py`.
+
+### Límites
+
+- Sin CUILTIT la familia sigue yendo a revisión humana hasta #320 (agrupación
+  por NROAFI + CODEMP); acá no se modificó `familia_ostel.py`.
+- MOROSO no se copia a la ficha del afiliado ni se usa para calcular deuda:
+  sólo es evidencia del lote.
+
+### Capturas (#319)
+
+Datos ficticios, archivo de 39 columnas sin CUILTIT y con MOROSO:
+
+- [Formato OSTEL (escritorio)](capturas-319/01-formato-ostel-desktop.png) y [móvil](capturas-319/01-formato-ostel-mobile.png).
+- [Vista previa: conflicto por ESTADO = B sin FECBAJ](capturas-319/02-vista-previa-conflicto-estado-b-desktop.png).
+- [Revisión de fila con ESTADO y MOROSO (escritorio)](capturas-319/03-revision-fila-estado-moroso-desktop.png) y [móvil](capturas-319/03-revision-fila-estado-moroso-mobile.png).
+
+## Identidad, familia y precedencia según OSTEL (#320) — 09/12/2026
+
+### Qué cambió
+
+OSTEL respondió el 04/12/2026 y su definición **reemplaza la decisión interna DI-4**:
+
+- **Titular** = NROAFI + CODEMP + CODPAR «AAA». **Integrante** = NROAFI + CODEMP + CODPAR, o CARNET + NIV.
+- **Grupo familiar** (`familia_ostel`): se arma por NROAFI + CODEMP. Un CUILTIT vacío ya no impide armarlo. CUILTIT y NROREF corroboran sólo cuando vienen; no son intercambiables y ninguno se usa en lugar del otro. Si alguno señala a otra persona, o el grupo tiene cero o varios titulares «AAA», va a revisión humana y no se modifica nada. NIV (titular = 00) no define parentesco: sólo se rechaza una contradicción (AAA con NIV distinto de 00, o NIV 00 sin AAA).
+- **Duplicados**: CARNET + NIV repetido en el lote (entre personas distintas) o ya presente en otra persona del padrón es **conflicto** en todas las filas involucradas. Nunca se fusionan personas.
+- **Precedencia**: una baja con FECBAJ manda sobre la fila de padrón de la misma persona en el mismo lote (ambas quedan en el grupo baja y no se aplica la ficha de la otra), salvo que se contradigan (FECING posterior a FECBAJ): entonces ambas filas van a conflicto. Un reingreso exige FECING estrictamente posterior a la última baja. No hay corrección automática.
+- **Cambio de titular**: al cambiar el titular de un afiliado que ya tenía otro, todo el grupo nuevo recibe `vence_cambio_titular` = fecha del cambio + 3 meses (se ajusta al fin de mes), registrado en el historial. No finaliza la afiliación y no rige para otras ediciones.
+
+### Cómo funciona
+
+`Afiliado` guarda `codemp`, `carnet` y `niv` (migración 0025, sin restricción de unicidad: se conserva el historial) y `vence_cambio_titular`. Al aplicar altas, modificaciones y reingresos se guardan CODEMP, CARNET y NIV de la fila (un valor vacío no borra) con su entrada en el historial. `ostel_importacion._repetidos` indexa las filas por documento y las personas por CARNET + NIV; `_par_baja` detecta el par baja + fila de padrón y `_clasificar` aplica la precedencia. `padron.editar_ficha` abre el vencimiento del cambio de titular.
+
+### Cómo se verificó
+
+`test_familia_ostel.py` (grupo sin CUILTIT, otro CODEMP, cero o dos AAA, NIV, contradicciones), `test_identidad_ostel.py` (CARNET + NIV, persistencia, precedencia y reingreso) y `test_cambio_titular.py`. Las pruebas de `test_familia_ostel.py` cuya expectativa era «Falta CUILTIT» se actualizaron a la regla nueva.
+
+### Límites
+
+- La «auditoría» que menciona OSTEL no tiene fuente de importación hoy: la precedencia se resuelve entre filas de padrón y de bajas del mismo lote y el padrón guardado.
+- Una modificación que sólo cambia CODEMP, CARNET o NIV no los muestra en «antes y después» (sí queda en el historial al aplicar).
+- Sin CARNET + NIV en el archivo no hay control de duplicados por ese par; los de documento, CUIL y NUMERO siguen vigentes.
+
+## Base local de auditoría ERIC (#322) — 09/12/2026
+
+`backend/apps/financiadores/ostel_auditoria_eric.py` define una interfaz interna
+para eventos ya normalizados: código exacto y los literales TABVAL, FACTURA,
+NROBENE, NROPENS, CODEST, CODZON y LOGICO como texto o nulo. Conserva el orden
+y las repeticiones recibidos; no interpreta un archivo, agrupa eventos, asigna
+fechas o afiliados, ni modifica el padrón o la cobertura. Los literales se
+mantienen fuera de `repr` y de los mensajes de error.
+
+La clasificación no convierte B (eliminación lógica) en baja; V permanece como
+baja o vencimiento sin afirmar fecha ni finalización prestacional; F sólo se
+clasifica como auditoría futura. Los códigos M/N y C/D mantienen sus mitades
+anterior/posterior como clasificaciones distintas, sin emparejamiento. No hay
+diccionario de homologación disponible,
+por lo que esos siete valores permanecen sin homologar. La lectura del export,
+el historial por afiliado y su uso operativo esperan los contratos de OSTEL.
+
+Atlas F1: sin impacto — esta base local no modifica pantallas, decisiones o rutas de cobertura.
+Atlas F4: sin impacto — esta base local no modifica pantallas, decisiones o rutas de autorizaciones.

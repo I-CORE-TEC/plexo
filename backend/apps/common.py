@@ -459,26 +459,51 @@ def _firma_coherente(content_type, muestra):
     return False
 
 
-def _validar_archivo_clinico(archivo, original):
-    max_bytes = _archivo_max_bytes()
+class ErrorArchivo(Exception):
+    """Archivo rechazado; `codigo` dice por qué para que cada llamador arme su mensaje."""
+
+    def __init__(self, codigo):
+        super().__init__(codigo)
+        self.codigo = codigo
+
+
+def validar_archivo(archivo, original, *, tipos, max_bytes):
+    """Valida tamaño, tipo declarado, extensión y firma de bytes de un archivo subido.
+
+    `tipos` mapea content type → extensiones admitidas. Devuelve
+    `(content_type, extension, tamano)` o levanta `ErrorArchivo` con el código
+    `vacio`, `tamano`, `tipo`, `extension` o `firma`.
+    """
     tamano = int(getattr(archivo, "size", 0) or 0)
     if tamano <= 0:
-        return Response({"detail": "El archivo esta vacio."}, status=status.HTTP_400_BAD_REQUEST)
+        raise ErrorArchivo("vacio")
     if tamano > max_bytes:
-        mb = max_bytes // (1024 * 1024)
-        return Response({"detail": f"El archivo supera el maximo permitido de {mb} MB."}, status=status.HTTP_400_BAD_REQUEST)
-
+        raise ErrorArchivo("tamano")
     content_type = _tipo_archivo(archivo)
-    extensiones = ARCHIVO_CLINICO_TIPOS.get(content_type)
+    extensiones = tipos.get(content_type)
     if not extensiones:
-        return Response({"detail": "Tipo de archivo no permitido para adjuntos clinicos."}, status=status.HTTP_400_BAD_REQUEST)
-
+        raise ErrorArchivo("tipo")
     ext = PurePosixPath(original).suffix.lower()
     if ext and ext not in extensiones:
-        return Response({"detail": "La extension no coincide con el tipo de archivo declarado."}, status=status.HTTP_400_BAD_REQUEST)
+        raise ErrorArchivo("extension")
     if not _firma_coherente(content_type, _muestra_archivo(archivo)):
-        return Response({"detail": "El contenido del archivo no coincide con el tipo declarado."}, status=status.HTTP_400_BAD_REQUEST)
+        raise ErrorArchivo("firma")
     return content_type, ext or sorted(extensiones)[0], tamano
+
+
+def _validar_archivo_clinico(archivo, original):
+    max_bytes = _archivo_max_bytes()
+    try:
+        return validar_archivo(archivo, original, tipos=ARCHIVO_CLINICO_TIPOS, max_bytes=max_bytes)
+    except ErrorArchivo as error:
+        mensajes = {
+            "vacio": "El archivo esta vacio.",
+            "tamano": f"El archivo supera el maximo permitido de {max_bytes // (1024 * 1024)} MB.",
+            "tipo": "Tipo de archivo no permitido para adjuntos clinicos.",
+            "extension": "La extension no coincide con el tipo de archivo declarado.",
+            "firma": "El contenido del archivo no coincide con el tipo declarado.",
+        }
+        return Response({"detail": mensajes[error.codigo]}, status=status.HTTP_400_BAD_REQUEST)
 
 
 def _sha256_archivo(archivo):

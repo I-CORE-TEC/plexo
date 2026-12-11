@@ -77,6 +77,12 @@
   --color-sobre-accent: #FFFFFF;
   --color-danger-fuerte: #9F0712;
   --color-sobre-danger: #FFFFFF;
+  /* Deshabilitado atenuado, no relleno (auditoría #325, H11). Es intencional
+     que el texto quede por debajo de 4,5:1: WCAG exime a los controles
+     inactivos, y la diferencia con un botón activo es justamente que se lea
+     apagado. */
+  --color-deshabilitado: #F0ECF9;
+  --color-sobre-deshabilitado: #9E95BD;
   --color-texto: #1D1930;
   --color-texto-fuerte: #1D1930;
   --color-texto-medio: #463F63;
@@ -259,6 +265,8 @@
   --color-secundario: #2F2A47;
   --color-secundario-hover: #463F63;
   --color-secundario-borde: #463F63;
+  --color-deshabilitado: #2F2A47;
+  --color-sobre-deshabilitado: #8B82AD;
   --color-texto: #FFFFFF;
   --color-texto-fuerte: #FFFFFF;
   --color-texto-medio: #C9C0E0;

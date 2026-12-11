@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { elegirOpcion } from "./helpers/combobox";
 
 const lista = (results) => ({ count: results.length, next: null, previous: null, results });
 const hospitales = [{ id: 2, nombre: "Hospital de prueba" }, { id: 3, nombre: "Hospital del Sur" }];
@@ -87,10 +88,10 @@ test("filtra por fecha de prestación y conserva filtros, página y navegación"
   await expect(page.getByText("30 registros · Página 2 de 3", { exact: true })).toBeVisible();
   await page.getByLabel("Desde", { exact: true }).fill("2026-08-01");
   await page.getByLabel("Hasta", { exact: true }).fill("2026-08-31");
-  await page.getByRole("combobox", { name: "Área de origen", exact: true }).selectOption("4");
-  await page.getByRole("combobox", { name: "Financiador de la cobertura", exact: true }).selectOption("21");
-  await page.getByRole("combobox", { name: "Responsable del cobro", exact: true }).selectOption("paciente");
-  await page.getByRole("combobox", { name: "Estado", exact: true }).selectOption("por_aprobar");
+  await elegirOpcion(page.getByRole("combobox", { name: "Área de origen", exact: true }), "4");
+  await elegirOpcion(page.getByRole("combobox", { name: "Financiador de la cobertura", exact: true }), "21");
+  await elegirOpcion(page.getByRole("combobox", { name: "Responsable del cobro", exact: true }), "paciente");
+  await elegirOpcion(page.getByRole("combobox", { name: "Estado", exact: true }), "por_aprobar");
   await page.getByLabel("Buscar caso, responsable o prestación").fill("  Consulta  ");
   await aplicarConEnter(page);
   await expect.poll(() => consultas.at(-1)).toEqual({ desde: "2026-08-01", hasta: "2026-08-31", area: "4", financiador: "21", responsable: "paciente", estado: "por_aprobar", search: "Consulta", vista: "cuentas", institucion: "2", page: "1", page_size: "10" });
@@ -98,7 +99,7 @@ test("filtra por fecha de prestación y conserva filtros, página y navegación"
   await expect(page.getByRole("tooltip")).toContainText("aunque se hayan registrado en otra fecha");
   await page.keyboard.press("Escape");
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Responsable del cobro", exact: true })).toHaveValue("paciente");
+  await expect(page.getByRole("combobox", { name: "Responsable del cobro", exact: true })).toHaveAttribute("data-value", "paciente");
   await expect(page.getByLabel("Desde", { exact: true })).toHaveValue("2026-08-01");
   await page.goBack();
   await expect(page.getByText("30 registros · Página 2 de 3", { exact: true })).toBeVisible();
@@ -137,7 +138,7 @@ test("pendientes y captura no presentan deuda ni convierten importes desconocido
   await expect(page.getByRole("row").filter({ hasText: "Falta definir el arancel" })).toContainText("Por determinar");
   await expect(page.getByRole("row").filter({ hasText: "Falta definir el arancel" })).not.toContainText("ARS");
   await expect(page.getByRole("region", { name: "Resumen del seguimiento" })).toContainText("todavía no constituyen una deuda asignada");
-  await page.getByRole("combobox", { name: "Vista", exact: true }).selectOption("captura");
+  await elegirOpcion(page.getByRole("combobox", { name: "Vista", exact: true }), "captura");
   await expect(page.getByText("Atención sin cargos registrados", { exact: true })).toBeVisible();
   expect(consultas.at(-1)).toEqual({ vista: "captura", institucion: "2", page: "1", page_size: "10" });
   await expect(page.getByRole("combobox", { name: "Financiador de la cobertura", exact: true })).toHaveCount(0);
@@ -176,12 +177,12 @@ test("permiso denegado no consulta seguimiento ni muestra cuentas", async ({ pag
 test("sin área asignada persiste sin enviar un identificador de área incompatible", async ({ page }) => {
   const { consultas } = await escenario(page);
   await page.goto(`${entrada}&area=4&desde=&hasta=`);
-  await page.getByRole("combobox", { name: "Área de origen", exact: true }).selectOption("sin_area");
+  await elegirOpcion(page.getByRole("combobox", { name: "Área de origen", exact: true }), "sin_area");
   await aplicarConEnter(page);
   await expect.poll(() => consultas.filter((c) => c.path === "/seguimiento-cobros/").at(-1)?.params).toEqual({ area_sin_asignar: "true", vista: "cuentas", institucion: "2", page: "1", page_size: "10" });
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Área de origen", exact: true })).toHaveValue("sin_area");
-  await page.getByRole("combobox", { name: "Área de origen", exact: true }).selectOption("4");
+  await expect(page.getByRole("combobox", { name: "Área de origen", exact: true })).toHaveAttribute("data-value", "sin_area");
+  await elegirOpcion(page.getByRole("combobox", { name: "Área de origen", exact: true }), "4");
   await aplicarConEnter(page);
   await expect.poll(() => consultas.filter((c) => c.path === "/seguimiento-cobros/").at(-1)?.params).toEqual({ area: "4", vista: "cuentas", institucion: "2", page: "1", page_size: "10" });
 });

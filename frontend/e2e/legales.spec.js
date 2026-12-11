@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { entrar, esperarPantalla, sinDesborde } from "./apoyo";
+import { elegirOpcion, opcionesDe } from "./helpers/combobox";
 
 /**
  * Las tres piezas legales, vistas desde la pantalla.
@@ -124,11 +125,11 @@ test.describe("Consentimiento e integridad en la historia", () => {
 
     await page.getByRole("button", { name: /Registrar (consentimiento|revocación)/ }).click();
     const modo = page.getByLabel("Cómo se tomó");
-    const opciones = await modo.locator("option").evaluateAll((os) => os.map((o) => o.value));
+    const opciones = (await opcionesDe(modo)).map((o) => o.value);
     expect(opciones.length).toBeGreaterThan(1);
 
     for (const opcion of opciones) {
-      await modo.selectOption(opcion);
+      await elegirOpcion(modo, opcion);
       // `exact`: sin eso también machea «Registrar consentimiento», el botón
       // del panel que quedó detrás del modal.
       const guardar = page.getByRole("button", { name: "Registrar", exact: true });
@@ -282,7 +283,7 @@ test.describe("Egreso de internación", () => {
 
     const motivo = page.getByLabel("Motivo del egreso");
     await expect(motivo).toBeVisible();
-    const opciones = await motivo.locator("option").allTextContents();
+    const opciones = (await opcionesDe(motivo)).map((o) => o.label);
     expect(opciones).toContain("Fallecimiento");
     expect(opciones).toContain("Derivación a otra institución");
   });

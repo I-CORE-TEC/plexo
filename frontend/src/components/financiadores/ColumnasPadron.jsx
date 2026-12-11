@@ -23,7 +23,7 @@ export default function ColumnasPadron({ elegidas, parametros, onParametrosChang
         const todas = opcionales.every((c) => elegidas.includes(c.key));
         return <div key={g.titulo} role="group" aria-label={g.titulo} className="py-2">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-texto-debil">{g.titulo}</span>
+            <span className="text-xs font-semibold text-texto-debil">{g.titulo}</span>
             {opcionales.length > 1 && <button type="button" className="text-xs font-medium text-accent hover:underline"
               aria-label={`${todas ? "Ocultar" : "Mostrar"} todas las columnas de ${g.titulo}`}
               onClick={() => cambiar(todas ? elegidas.filter((k) => !opcionales.some((c) => c.key === k)) : [...elegidas, ...opcionales.map((c) => c.key)])}>{todas ? "Ocultar todas" : "Mostrar todas"}</button>}

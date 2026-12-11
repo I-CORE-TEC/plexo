@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { entrar, sinDesborde } from "./apoyo";
+import { elegirOpcion } from "./helpers/combobox";
 
 /**
  * Supervisión: la vista del jefe de área.
@@ -36,11 +37,11 @@ test.describe("Supervisión", () => {
   test("se puede cambiar la prioridad sin abrir el caso", async ({ page }) => {
     const fila = page.locator("tbody tr").first();
     await expect(fila).toBeVisible();
-    const selector = fila.locator("select").first();
-    await selector.selectOption("urgente");
+    const selector = fila.getByRole("combobox").first();
+    await elegirOpcion(selector, "urgente");
     // No navegó: el clic en el control no debe propagarse a la fila.
     await expect(page).toHaveURL(/\/supervision/);
-    await expect.poll(() => selector.inputValue()).toBe("urgente");
+    await expect(selector).toHaveAttribute("data-value", "urgente");
   });
 
   test("cancelar pide confirmación y el diálogo dice qué hace", async ({ page }) => {
@@ -77,7 +78,7 @@ test.describe("Supervisión", () => {
      */
     const rango = { urgente: 0, alta: 1, normal: 2 };
     const rangos = () =>
-      page.$$eval("tbody tr select", (ss) => ss.map((s) => s.value))
+      page.$$eval("tbody tr [role=combobox]", (ss) => ss.map((s) => s.getAttribute("data-value")))
         .then((vs) => vs.map((v) => ({ urgente: 0, alta: 1, normal: 2 })[v]));
 
     await expect.poll(async () => {
@@ -85,7 +86,7 @@ test.describe("Supervisión", () => {
       return r.length > 0 && r.every((v, i) => i === 0 || r[i - 1] <= v);
     }, { message: "la lista nunca quedó ordenada por gravedad" }).toBe(true);
 
-    const valores = await page.$$eval("tbody tr select", (ss) => ss.map((s) => s.value));
+    const valores = await page.$$eval("tbody tr [role=combobox]", (ss) => ss.map((s) => s.getAttribute("data-value")));
     // Y ningún normal antes de un alta.
     expect(valores.indexOf("normal") === -1 || valores.lastIndexOf("alta") < valores.indexOf("normal")).toBe(true);
   });

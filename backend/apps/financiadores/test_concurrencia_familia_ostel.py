@@ -85,7 +85,9 @@ class ConcurrenciaFamiliaOstelTests(FamiliaOstelFixture, TransactionTestCase):
         with ThreadPoolExecutor(max_workers=1) as pool:
             with transaction.atomic():
                 lote = m.Importacion.objects.select_for_update().get(pk=self.lote.pk)
-                lote.filas[0]["original"]["CUILTIT"] = ""
+                # #320: un CUILTIT vacío ya es válido; mover la fila a otro CODEMP
+                # deja su grupo NROAFI + CODEMP sin titular AAA.
+                lote.filas[0]["original"]["CODEMP"] = "OTRA-EMPRESA"
                 lote.save(update_fields=["filas"])
                 futuro = pool.submit(self.enviar, propuesta, pid)
                 self.esperar_bloqueo(pid.get(timeout=10))

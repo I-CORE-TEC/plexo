@@ -1,0 +1,96 @@
+// Lógica pura de la Mesa de entradas (sin JSX ni imports de la app: corre con `node --test`).
+// El servidor decide qué puede hacer cada persona; acá sólo se arman textos, filtros y validaciones.
+
+const MB = 1024 * 1024;
+const TONOS_ESTADO = { recibido: "info", en_analisis: "amber", esperando_dato: "amber", solucionado: "green" };
+const mismoId = (a, b) => a != null && b != null && String(a) === String(b);
+
+export const motivosPara = (motivos, tipoId) => tipoId == null || tipoId === ""
+  ? []
+  : (motivos || []).filter((m) => (m.tipos || []).some((t) => mismoId(t, tipoId)));
+
+function numero(valor) {
+  return Number.isInteger(valor) ? String(valor) : valor.toFixed(1).replace(".", ",");
+}
+
+export function tamanoLegible(bytes) {
+  if (bytes == null || Number.isNaN(Number(bytes))) return "—";
+  const b = Number(bytes);
+  if (b < 1024) return `${b} B`;
+  if (b < MB) return `${numero(Math.round(b / 1024 * 10) / 10)} KB`;
+  return `${numero(Math.round(b / MB * 10) / 10)} MB`;
+}
+
+const extensionDe = (nombre) => {
+  const i = String(nombre || "").lastIndexOf(".");
+  return i < 0 ? "" : String(nombre).slice(i + 1).toLowerCase();
+};
+
+export function validarAdjuntos(archivos, config) {
+  const mensajes = [];
+  if (!config) return mensajes;
+  const lista = archivos || [];
+  if (config.max_por_envio && lista.length > config.max_por_envio) {
+    mensajes.push(`Podés adjuntar hasta ${config.max_por_envio} archivos por envío.`);
+  }
+  const permitidas = (config.extensiones || []).map((e) => String(e).toLowerCase().replace(/^\./, ""));
+  for (const archivo of lista) {
+    if (config.max_bytes && archivo.size > config.max_bytes) {
+      mensajes.push(`«${archivo.name}» supera el límite de ${tamanoLegible(config.max_bytes)} por archivo.`);
+    }
+    if (permitidas.length && !permitidas.includes(extensionDe(archivo.name))) {
+      mensajes.push(`«${archivo.name}» no es un tipo permitido. Podés adjuntar ${permitidas.map((e) => e.toUpperCase()).join(", ")}.`);
+    }
+  }
+  return mensajes;
+}
+
+export const tonoEstado = (estado) => TONOS_ESTADO[estado] || "neutral";
+
+export function etiqueta(lista, valor) {
+  if (valor == null || valor === "") return "—";
+  return (lista || []).find((item) => item.valor === valor)?.etiqueta || valor;
+}
+
+export function descripcionEvento(evento, contexto) {
+  const estado = (valor) => etiqueta(contexto?.estados, valor);
+  switch (evento.tipo) {
+    case "alta": return "Ticket creado";
+    case "cambio_estado": return `Estado: ${estado(evento.estado_anterior)} → ${estado(evento.estado_nuevo)}`;
+    case "derivacion": {
+      const desde = evento.area_anterior?.nombre;
+      const base = `${desde ? `Derivado de ${desde} a` : "Derivado a"} ${evento.area_nueva?.nombre || "otra área"}`;
+      return evento.detalle ? `${base}. ${evento.detalle}` : base;
+    }
+    case "comentario": return evento.interno ? "Comentario interno agregado" : "Comentario agregado";
+    case "adjunto": return evento.detalle ? `Adjunto agregado: ${evento.detalle}` : "Adjunto agregado";
+    case "prioridad": return evento.detalle ? `Prioridad: ${evento.detalle}` : "Prioridad modificada";
+    default: return evento.tipo;
+  }
+}
+
+const CLAVES_BANDEJA = ["estado", "area", "prioridad", "desde", "hasta", "search", "page", "page_size"];
+
+export function parametrosBandeja(filtros = {}) {
+  const params = {};
+  for (const clave of CLAVES_BANDEJA) {
+    const valor = typeof filtros[clave] === "string" ? filtros[clave].trim() : filtros[clave];
+    if (valor !== undefined && valor !== null && valor !== "") params[clave] = valor;
+  }
+  return params;
+}
+
+export function pestanasVisibles(permisos) {
+  const claves = ["mios"];
+  if ((permisos?.areas || []).length > 0 || permisos?.ve_todas_las_areas) claves.push("bandeja");
+  claves.push("nuevo");
+  if (permisos?.configurar) claves.push("configuracion");
+  return claves;
+}
+
+export const areasFiltro = (contexto) => contexto?.permisos?.ve_todas_las_areas
+  ? contexto.areas || []
+  : contexto?.permisos?.areas || [];
+
+export const areasDerivables = (contexto, areaActualId) =>
+  (contexto?.areas || []).filter((area) => !mismoId(area.id, areaActualId));
