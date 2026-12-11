@@ -59,6 +59,13 @@ def _entero(valor):
         return None
 
 
+def _dato(request, clave):
+    """`request.data[clave]`; un cuerpo que no es un objeto JSON es un 400."""
+    if not hasattr(request.data, "get"):
+        raise ErrorPedido("El cuerpo del pedido debe ser un objeto JSON.")
+    return request.data.get(clave)
+
+
 def _organizacion(request, valor):
     """El financiador pedido y el `Alcance` del usuario en él (400 / 403)."""
     financiador_id = _entero(valor)
@@ -249,7 +256,7 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
     @extend_schema(tags=TAG, summary="Alta de un ticket", request=CUERPO_ARCHIVOS(TicketeraTicketCrearSerializer),
                    responses={201: TicketeraTicketDetalleSerializer})
     def create(self, request):
-        financiador, alcance = _organizacion(request, request.data.get("financiador"))
+        financiador, alcance = _organizacion(request, _dato(request, "financiador"))
         datos = _validar(TicketeraTicketCrearSerializer, request)
         motivo = MotivoTicket.objects.filter(pk=datos["motivo"], financiador=financiador).first()
         if motivo is None:
@@ -387,7 +394,7 @@ class TicketeraAreaViewSet(_VistaTicketera, viewsets.GenericViewSet):
     @extend_schema(tags=TAG, summary="Crea un área", request=TicketeraAreaEscrituraSerializer,
                    responses={201: TicketeraAreaConfigSerializer})
     def create(self, request):
-        financiador = _organizacion_admin(request, request.data.get("financiador"))
+        financiador = _organizacion_admin(request, _dato(request, "financiador"))
         datos = _validar(TicketeraAreaEscrituraSerializer, request)
         catalogo.asegurar_catalogo(financiador)
         with transaction.atomic():
@@ -450,7 +457,7 @@ class TicketeraMotivoViewSet(_VistaTicketera, viewsets.GenericViewSet):
     @extend_schema(tags=TAG, summary="Crea un motivo", request=TicketeraMotivoEscrituraSerializer,
                    responses={201: TicketeraMotivoConfigSerializer})
     def create(self, request):
-        financiador = _organizacion_admin(request, request.data.get("financiador"))
+        financiador = _organizacion_admin(request, _dato(request, "financiador"))
         datos = _validar(TicketeraMotivoEscrituraSerializer, request)
         catalogo.asegurar_catalogo(financiador)
         motivo = catalogo.crear_motivo(

@@ -239,29 +239,35 @@ def marcar_prioridad(ticket, usuario, prioridad):
 def comentar(ticket, usuario, texto, interno=False, adjuntos=()):
     """Comentario de quien cargó el ticket o del lado área.
 
-    Quien cargó el ticket siempre comenta como solicitante: nunca es interno, y
-    si el ticket esperaba un dato vuelve a En análisis.
+    Lo interno lo decide operar el área: quien cargó el ticket sin operarla no
+    deja internos. Si quien cargó el ticket deja un comentario no interno con
+    el ticket esperando un dato, vuelve a En análisis; un interno no cambia el estado.
     """
     ticket = _bloquear(ticket)
     texto = _texto_obligatorio(texto, "El comentario no puede estar vacío.")
     alcance = permisos.requerir_alcance(usuario, ticket.financiador_id)
-    if permisos.es_quien_cargo(alcance, ticket):
-        if interno:
-            raise ErrorTicket("Quien cargó el ticket no deja comentarios internos.")
-    elif not alcance.opera_area(ticket.area_id):
+    opera = alcance.opera_area(ticket.area_id)
+    propio = permisos.es_quien_cargo(alcance, ticket)
+    if not (propio or opera):
         raise PermissionDenied("No podés comentar este ticket.")
+    if interno and not opera:
+        raise ErrorTicket("Quien cargó el ticket no deja comentarios internos.")
     if ticket.estado == Estado.SOLUCIONADO:
         raise ErrorTicket("El ticket está solucionado y no admite comentarios.")
     _comentario(ticket, usuario, texto, interno=bool(interno), adjuntos=adjuntos)
-    if permisos.es_quien_cargo(alcance, ticket) and ticket.estado == Estado.ESPERANDO_DATO:
+    if propio and not interno and ticket.estado == Estado.ESPERANDO_DATO:
         _cambiar_estado(ticket, Estado.EN_ANALISIS, usuario, detalle="Respondió el solicitante")
         return _guardar(ticket, ["estado"])
     return _guardar(ticket, [])
 
 
 def lado(ticket, autor_id):
-    """`solicitante` si el comentario es de quien cargó el ticket; si no, `area`."""
-    return "solicitante" if autor_id == ticket.creado_por_id else "area"
+    """`solicitante` solo si el autor cargó el ticket por la web; si no, `area`.
+
+    En los tickets a nombre de terceros quien comenta es siempre personal.
+    """
+    web = ticket.canal == Ticket.Canal.WEB
+    return "solicitante" if web and autor_id == ticket.creado_por_id else "area"
 
 
 def acciones(alcance, ticket):
@@ -272,7 +278,7 @@ def acciones(alcance, ticket):
     return {
         "tomar": opera and ticket.estado == Estado.RECIBIDO,
         "comentar": abierto and (opera or propio),
-        "comentar_interno": abierto and opera and not propio,
+        "comentar_interno": abierto and opera,
         "pedir_dato": opera and ticket.estado == Estado.EN_ANALISIS,
         "solucionar": opera and abierto,
         "derivar": opera and ticket.estado in DERIVABLES,

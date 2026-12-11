@@ -160,9 +160,9 @@ class TicketeraTicketCrearSerializer(serializers.Serializer):
     motivo = serializers.IntegerField()
     descripcion = serializers.CharField(required=False, allow_blank=True, default="")
     canal = serializers.ChoiceField(choices=Ticket.Canal.choices, default=Ticket.Canal.WEB)
-    solicitante_nombre = serializers.CharField(required=False, allow_blank=True, default="")
-    solicitante_identificacion = serializers.CharField(required=False, allow_blank=True, default="")
-    solicitante_contacto = serializers.CharField(required=False, allow_blank=True, default="")
+    solicitante_nombre = serializers.CharField(required=False, allow_blank=True, default="", max_length=160)
+    solicitante_identificacion = serializers.CharField(required=False, allow_blank=True, default="", max_length=60)
+    solicitante_contacto = serializers.CharField(required=False, allow_blank=True, default="", max_length=160)
     archivos = serializers.ListField(child=serializers.FileField(allow_empty_file=True), required=False)
 
 

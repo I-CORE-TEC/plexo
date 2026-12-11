@@ -55,12 +55,34 @@ def _bloquear_organizacion(financiador):
     ContadorTicket.objects.select_for_update().get(financiador=financiador)
 
 
+TIPOS = (
+    (TipoSolicitante.AFILIADO, "Afiliado", 1),
+    (TipoSolicitante.PRESTADOR, "Prestador", 2),
+    (TipoSolicitante.OTRO, "Otro", 3),
+    (TipoSolicitante.PERSONAL_INTERNO, "Personal interno", 4),
+)
+
+
+def asegurar_tipos():
+    """Crea solo los tipos de solicitante que faltan; nunca pisa uno existente.
+
+    La migración los crea, pero un `flush` (recarga del entorno demo) los borra.
+    Con los cuatro presentes cuesta una consulta.
+    """
+    existentes = set(TipoSolicitante.objects.values_list("codigo", flat=True))
+    for codigo, nombre, orden in TIPOS:
+        if codigo not in existentes:
+            TipoSolicitante.objects.get_or_create(codigo=codigo, defaults={"nombre": nombre, "orden": orden})
+
+
 def asegurar_catalogo(financiador):
     """Crea el catálogo inicial si el financiador no tiene ninguna área.
 
     Idempotente: con cualquier área existente no hace nada, así lo que el
     administrador renombró o desactivó nunca se deshace. Devuelve True si creó.
+    También repone los tipos de solicitante que falten.
     """
+    asegurar_tipos()
     with transaction.atomic():
         _bloquear_organizacion(financiador)
         if AreaTicketera.objects.filter(financiador=financiador).exists():
@@ -158,7 +180,7 @@ def _reemplazar_integrantes(area, integrantes):
             raise ErrorTicket("Una persona no puede figurar dos veces en el área.")
         pedidos[usuario_id] = bool(fila.get("referente", False))
     miembros = set(MembresiaFinanciador.objects.filter(
-        financiador_id=area.financiador_id, usuario_id__in=pedidos, activo=True,
+        financiador_id=area.financiador_id, usuario_id__in=pedidos, activo=True, usuario__is_active=True,
     ).values_list("usuario_id", flat=True))
     if set(pedidos) - miembros:
         raise ErrorTicket("Solo pueden integrar el área personas con acceso activo a la organización.")

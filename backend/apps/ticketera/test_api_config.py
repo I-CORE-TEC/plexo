@@ -4,7 +4,7 @@ from django.test import TestCase
 from apps.financiadores.models import Financiador
 
 from . import catalogo
-from .models import AreaTicketera, IntegranteArea, MotivoTicket
+from .models import AreaTicketera, IntegranteArea, MotivoTicket, TipoSolicitante
 from .test_api_base import BASE, SOPORTE, ApiBase
 
 CONTEXTO = f"{BASE}/contexto/"
@@ -39,6 +39,13 @@ class ContextoTests(ApiBase, TestCase):
         self.assertEqual(c["prioridades"], [{"valor": "normal", "etiqueta": "Normal"}, {"valor": "alta", "etiqueta": "Alta"}])
         self.assertEqual(c["adjuntos"], {"max_bytes": 10 * 1024 * 1024, "extensiones": ["pdf", "jpg", "jpeg", "png", "webp"],
                                          "max_por_envio": 5})
+
+    def test_sin_tipos_de_solicitante_el_contexto_los_recrea(self):
+        TipoSolicitante.objects.all().delete()
+        c = self.contexto()
+        self.assertEqual([t["codigo"] for t in c["tipos_solicitante"]], ["afiliado", "prestador", "otro", "personal_interno"])
+        self.assertEqual(TipoSolicitante.objects.count(), 4)
+        self.assertEqual(len(c["motivos"]), 11)
 
     def test_motivos_con_tipos_area_y_orden_para_filtrar_en_el_cliente(self):
         motivos = {m["nombre"]: m for m in self.contexto()["motivos"]}

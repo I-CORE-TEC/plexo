@@ -37,6 +37,32 @@ class AsegurarCatalogoTests(TestCase):
     def setUp(self):
         self.fin = nueva_organizacion("Obra social catálogo")
 
+    def test_sin_tipos_de_solicitante_los_recrea_y_completa_el_catalogo(self):
+        TipoSolicitante.objects.all().delete()
+        self.assertTrue(catalogo.asegurar_catalogo(self.fin))
+        self.assertEqual(
+            list(TipoSolicitante.objects.values_list("codigo", "nombre", "orden", "activo")),
+            [("afiliado", "Afiliado", 1, True), ("prestador", "Prestador", 2, True), ("otro", "Otro", 3, True),
+             ("personal_interno", "Personal interno", 4, True)])
+        self.assertEqual(MotivoTicket.objects.filter(financiador=self.fin).count(), len(MOTIVOS_ESPERADOS))
+
+    def test_los_tipos_se_recrean_aunque_la_organizacion_ya_tenga_areas(self):
+        catalogo.asegurar_catalogo(self.fin)
+        TipoSolicitante.objects.filter(codigo="prestador").delete()
+        self.assertFalse(catalogo.asegurar_catalogo(self.fin))
+        self.assertTrue(TipoSolicitante.objects.filter(codigo="prestador").exists())
+
+    def test_asegurar_tipos_no_pisa_lo_que_el_admin_edito_y_no_repite(self):
+        TipoSolicitante.objects.filter(codigo="otro").update(nombre="Visitante", orden=9, activo=False)
+        TipoSolicitante.objects.filter(codigo="afiliado").delete()
+        catalogo.asegurar_tipos()
+        self.assertEqual(TipoSolicitante.objects.count(), 4)
+        otro = TipoSolicitante.objects.get(codigo="otro")
+        self.assertEqual((otro.nombre, otro.orden, otro.activo), ("Visitante", 9, False))
+        with self.assertNumQueries(1):
+            catalogo.asegurar_tipos()
+        self.assertEqual(TipoSolicitante.objects.count(), 4)
+
     def test_crea_exactamente_las_areas_de_la_spec(self):
         self.assertTrue(catalogo.asegurar_catalogo(self.fin))
         areas = AreaTicketera.objects.filter(financiador=self.fin)
@@ -206,11 +232,14 @@ class ConfiguracionTests(TestCase):
         ana = self.usuario("ana")
         baja = self.usuario("baja", activo=False)
         ajena = self.usuario("ajena", fin=self.otra)
+        desactivada = self.usuario("desactivada")
+        Usuario.objects.filter(pk=desactivada.pk).update(is_active=False)
         sin_cuenta = Usuario.objects.create_user("sincuenta@example.test", "x", nombre="Sin cuenta")
         compras = self.area("Compras")
         catalogo.actualizar_area(compras, integrantes=[{"usuario": ana.pk, "referente": True}])
         casos = {
             "membresía inactiva": [{"usuario": baja.pk}],
+            "cuenta desactivada": [{"usuario": desactivada.pk}],
             "otra organización": [{"usuario": ajena.pk}],
             "sin membresía": [{"usuario": sin_cuenta.pk}],
             "duplicado": [{"usuario": ana.pk}, {"usuario": ana.pk, "referente": True}],
@@ -218,7 +247,10 @@ class ConfiguracionTests(TestCase):
             "usuario no numérico": [{"usuario": "abc"}],
         }
         for nombre, integrantes in casos.items():
-            with self.subTest(nombre), self.assertRaises(motor.ErrorTicket):
+            with self.subTest(nombre), self.assertRaisesMessage(
+                    motor.ErrorTicket,
+                    "Solo pueden integrar el área personas con acceso activo a la organización." if nombre in (
+                        "membresía inactiva", "cuenta desactivada", "otra organización", "sin membresía") else ""):
                 catalogo.actualizar_area(compras, nombre="No debe guardarse", integrantes=integrantes)
         compras.refresh_from_db()
         self.assertEqual(compras.nombre, "Compras")

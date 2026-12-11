@@ -343,6 +343,40 @@ class ComentariosYPrioridadTests(MotorBase):
         with self.assertRaises(ErrorTicket):
             motor.comentar(self.propio(), self.miembro, "Nota", interno=True)
 
+    def a_nombre_de_tercero_por_el_admin(self):
+        """El admin carga a nombre de un prestador (canal papel) y además opera el área."""
+        return self.de_tercero(usuario=self.admin)
+
+    def test_quien_cargo_y_opera_el_area_deja_comentarios_internos(self):
+        ticket = self.a_nombre_de_tercero_por_el_admin()
+        comentario = motor.comentar(ticket, self.admin, "Nota del área", interno=True)
+        self.assertEqual(comentario.estado, "recibido")
+        guardado = ComentarioTicket.objects.get(ticket=ticket)
+        self.assertEqual((guardado.autor, guardado.interno), (self.admin, True))
+        self.assertTrue(EventoTicket.objects.get(ticket=ticket, tipo="comentario").interno)
+
+    def test_quien_cargo_sin_operar_el_area_sigue_sin_internos_ni_ver_los_del_area(self):
+        ticket = self.de_tercero()  # lo carga la mesa; cae en Tesorería, que la mesa no opera
+        with self.assertRaisesMessage(ErrorTicket, "Quien cargó el ticket no deja comentarios internos."):
+            motor.comentar(ticket, self.mesa, "Nota", interno=True)
+        motor.comentar(ticket, self.de_tesoreria, "Nota del área", interno=True)
+        alcance = permisos.alcance(self.mesa, self.fin.pk)
+        self.assertFalse(permisos.comentarios_visibles(alcance, ticket).filter(interno=True).exists())
+        self.assertFalse(motor.acciones(alcance, ticket)["comentar_interno"])
+
+    def test_comentario_interno_de_quien_cargo_y_opera_no_cambia_el_estado(self):
+        ticket = self.a_nombre_de_tercero_por_el_admin()
+        motor.tomar(ticket, self.admin)
+        ticket = motor.pedir_dato(ticket, self.admin, "¿Qué factura?")
+        self.assertEqual(motor.comentar(ticket, self.admin, "Nota", interno=True).estado, "esperando_dato")
+        self.assertEqual(self.tipos_de_evento(ticket).count("cambio_estado"), 2)
+
+    def test_comentario_no_interno_de_quien_cargo_responde_el_pedido_de_dato(self):
+        ticket = self.a_nombre_de_tercero_por_el_admin()
+        motor.tomar(ticket, self.admin)
+        ticket = motor.pedir_dato(ticket, self.admin, "¿Qué factura?")
+        self.assertEqual(motor.comentar(ticket, self.admin, "La 123").estado, "en_analisis")
+
     def test_los_adjuntos_de_un_comentario_siguen_su_visibilidad(self):
         ticket = self.propio()
         motor.comentar(ticket, self.agente, "Con archivo", interno=True, adjuntos=[
@@ -454,10 +488,19 @@ class AccionesTests(MotorBase):
             with self.subTest(usuario=usuario.email):
                 self.assertEqual(self.acciones(ticket, usuario), nada)
 
+    def test_quien_cargo_a_nombre_de_tercero_y_opera_ve_comentar_interno(self):
+        ticket = self.de_tercero(usuario=self.admin)
+        self.assertTrue(self.acciones(ticket, self.admin)["comentar_interno"])
+        self.assertFalse(self.acciones(self.de_tercero(), self.mesa)["comentar_interno"])
+        self.assertFalse(self.acciones(self.en_estado(Estado.SOLUCIONADO), self.admin)["comentar_interno"])
+
     def test_lado_y_motivos_para(self):
         ticket = self.propio()
         self.assertEqual(motor.lado(ticket, self.miembro.pk), "solicitante")
         self.assertEqual(motor.lado(ticket, self.agente.pk), "area")
+        tercero = self.de_tercero()
+        for autor in (self.mesa, self.agente, self.admin):
+            self.assertEqual(motor.lado(tercero, autor.pk), "area")
         nombres = set(motor.motivos_para(self.fin.pk, self.tipos["personal_interno"]).values_list("nombre", flat=True))
         self.assertEqual(nombres, {"No puedo entrar / me falta un acceso en PLEXO", "Problema con el sistema PLEXO",
                                    "Otros"})

@@ -411,6 +411,39 @@ class DetalleTests(ApiBase, TestCase):
             "id", "autor", "lado", "texto", "interno", "es_pedido_dato", "creado", "adjuntos"})
         self.assertEqual(r.data["estado"], "en_analisis")
 
+    def test_ticket_a_nombre_de_tercero_cargado_por_quien_opera_el_area(self):
+        """El admin carga a nombre de un prestador, comenta y deja una nota interna: todo es del lado área."""
+        admin = self.cliente("admin")
+        alta = admin.post(TICKETS, {
+            "financiador": self.fin.pk, "motivo": self.motivos[SOPORTE].pk, "canal": "papel",
+            "tipo_solicitante": self.tipos["prestador"].pk, "solicitante_nombre": "Clínica sintética",
+            "descripcion": "Reclamo"}, format="json")
+        self.assertEqual(alta.status_code, 201, alta.content)
+        url = f"{TICKETS}{alta.data['id']}"
+        self.assertEqual(admin.post(f"{url}/tomar/").status_code, 200)
+        nota = admin.post(f"{url}/comentarios/", {"texto": "Nota del área", "interno": True}, format="json")
+        publico = admin.post(f"{url}/comentarios/", {"texto": "Lo estamos viendo"}, format="json")
+        self.assertEqual((nota.status_code, publico.status_code), (200, 200), (nota.content, publico.content))
+        r = admin.get(f"{url}/")
+        self.assertEqual([(c["texto"], c["lado"], c["interno"]) for c in r.data["comentarios"]],
+                         [("Nota del área", "area", True), ("Lo estamos viendo", "area", False)])
+        self.assertTrue(r.data["acciones"]["comentar_interno"])
+
+    def test_quien_cargo_a_nombre_de_tercero_sin_operar_el_area_no_deja_internos_ni_los_ve(self):
+        mesa = self.cliente("mesa")
+        alta = mesa.post(TICKETS, {
+            "financiador": self.fin.pk, "motivo": self.motivos[SOPORTE].pk, "canal": "papel",
+            "tipo_solicitante": self.tipos["prestador"].pk, "solicitante_nombre": "Clínica sintética",
+            "descripcion": "Reclamo"}, format="json")
+        self.assertEqual(alta.status_code, 201, alta.content)
+        url = f"{TICKETS}{alta.data['id']}"
+        r = mesa.post(f"{url}/comentarios/", {"texto": "Nota", "interno": True}, format="json")
+        self.assertEqual((r.status_code, r.data), (400, {"detail": "Quien cargó el ticket no deja comentarios internos."}))
+        motor.comentar(Ticket.objects.get(pk=alta.data["id"]), self.usuarios["operador"], "Del área", interno=True)
+        r = mesa.get(f"{url}/")
+        self.assertEqual(r.data["comentarios"], [])
+        self.assertFalse(r.data["acciones"]["comentar_interno"])
+
     def test_detalle_inexistente_o_mal_formado_es_404(self):
         for pk in ("999999", "abc"):
             self.assertEqual(self.cliente("admin").get(f"{TICKETS}{pk}/").status_code, 404)
@@ -480,6 +513,24 @@ class RecorridoCompletoTests(ApiBase, TestCase):
         ajeno = cliente.post(TICKETS, {**base, "motivo": de_otra.pk}, format="json")
         self.assertEqual((ajeno.status_code, ajeno.data), (400, {"detail": "El motivo no está disponible."}))
         self.assertEqual(Ticket.objects.count(), 0)
+
+    def test_datos_del_solicitante_demasiado_largos_dan_400_sin_recortar_ni_gastar_numero(self):
+        mesa = self.cliente("mesa")
+        base = {"financiador": self.fin.pk, "motivo": self.motivos[SOPORTE].pk, "canal": "papel",
+                "tipo_solicitante": self.tipos["prestador"].pk, "solicitante_nombre": "Clínica sintética",
+                "descripcion": "Reclamo"}
+        for campo, largo in (("solicitante_nombre", 160), ("solicitante_identificacion", 60),
+                             ("solicitante_contacto", 160)):
+            with self.subTest(campo=campo):
+                r = mesa.post(TICKETS, {**base, campo: "x" * (largo + 1)}, format="json")
+                self.assertEqual(r.status_code, 400, r.content)
+                self.assertEqual(list(r.data), [campo])
+        self.assertEqual(Ticket.objects.count(), 0)
+        ok = mesa.post(TICKETS, {**base, "solicitante_nombre": "x" * 160, "solicitante_identificacion": "9" * 60,
+                                 "solicitante_contacto": "c" * 160}, format="json")
+        self.assertEqual(ok.status_code, 201, ok.content)
+        ticket = Ticket.objects.get()
+        self.assertEqual((ticket.numero, len(ticket.solicitante_nombre)), (1, 160))
 
     def test_alta_acepta_multipart_y_json(self):
         cliente = self.cliente("miembro")
