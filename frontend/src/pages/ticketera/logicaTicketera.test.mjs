@@ -90,10 +90,10 @@ test("parametrosBandeja arma sólo los filtros con valor", () => {
 });
 
 test("pestanasVisibles respeta los permisos del servidor", () => {
-  assert.deepEqual(pestanasVisibles({ areas: [], ve_todas_las_areas: false, configurar: false }), ["mios", "nuevo"]);
-  assert.deepEqual(pestanasVisibles({ areas: [{ id: 1 }], configurar: false }), ["mios", "bandeja", "nuevo"]);
-  assert.deepEqual(pestanasVisibles({ areas: [], ve_todas_las_areas: true, configurar: true }), ["mios", "bandeja", "nuevo", "configuracion"]);
-  assert.deepEqual(pestanasVisibles(undefined), ["mios", "nuevo"]);
+  assert.deepEqual(pestanasVisibles({ areas: [], ve_todas_las_areas: false, configurar: false }), ["mios"]);
+  assert.deepEqual(pestanasVisibles({ areas: [{ id: 1 }], configurar: false }), ["mios", "bandeja"]);
+  assert.deepEqual(pestanasVisibles({ areas: [], ve_todas_las_areas: true, configurar: true }), ["mios", "bandeja", "configuracion"]);
+  assert.deepEqual(pestanasVisibles(undefined), ["mios"]);
 });
 
 test("areasFiltro usa todas las áreas o sólo las del usuario", () => {
