@@ -194,6 +194,7 @@ INSTALLED_APPS = [
     "apps.demo",
     "apps.simulacion",
     "apps.portal",
+    "apps.ticketera",
 ]
 
 MIDDLEWARE = [
@@ -370,6 +371,12 @@ devuelve el CapabilityStatement y se sirve sin credenciales.
         "EstadoInstitucionEnum": "apps.instituciones.models.ESTADOS_INSTITUCION",
         "EstadoAprobacionFinancieraEnum": "apps.finanzas.models.EstadoAprobacion",
         "ViaTurnoEnum": "apps.agenda.models.Turno.Via",
+        # Con dos conjuntos de `prioridad` (casos y tickets) hay que nombrar los dos.
+        "PrioridadEnum": "apps.casos.models.Caso.Prioridad",
+        "EstadoTicketEnum": "apps.ticketera.models.Ticket.Estado",
+        "PrioridadTicketEnum": "apps.ticketera.models.Ticket.Prioridad",
+        "CanalTicketEnum": "apps.ticketera.models.Ticket.Canal",
+        "TipoEventoTicketEnum": "apps.ticketera.models.EventoTicket.Tipo",
     },
     "TAGS": [
         {"name": "casos", "description": "Casos, su operación y la cola de espera."},
@@ -608,6 +615,14 @@ _prescripciones_dir = Path(env("SALUD_PRESCRIPCIONES_ADJUNTOS_DIR", BASE_DIR / "
 SALUD_PRESCRIPCIONES_ADJUNTOS_DIR = (_prescripciones_dir if _prescripciones_dir.is_absolute() else BASE_DIR / _prescripciones_dir).resolve()
 if SALUD_PRESCRIPCIONES_ADJUNTOS_DIR.is_relative_to(MEDIA_ROOT.resolve()):
     raise ValueError("SALUD_PRESCRIPCIONES_ADJUNTOS_DIR debe estar fuera de MEDIA_ROOT.")
+
+# Ticketera (#354): adjuntos de tickets, configurables sin deploy de código.
+TICKETERA_ADJUNTO_MAX_BYTES = int(env("TICKETERA_ADJUNTO_MAX_BYTES", 10 * 1024 * 1024))
+TICKETERA_ADJUNTO_TIPOS = tuple(
+    ext.strip().lower().lstrip(".") for ext in env("TICKETERA_ADJUNTO_TIPOS", "pdf,jpg,jpeg,png,webp").split(",")
+    if ext.strip()
+)
+TICKETERA_ADJUNTOS_POR_ENVIO = int(env("TICKETERA_ADJUNTOS_POR_ENVIO", 5))
 
 # Disco local, o un bucket S3 privado si están BUCKET, ACCESS_KEY_ID,
 # SECRET_ACCESS_KEY y ENDPOINT (#171, ver config/almacenamiento.py).
