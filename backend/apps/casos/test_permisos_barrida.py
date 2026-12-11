@@ -85,6 +85,16 @@ PERMISOS_FINANCIEROS = {
     "reportes-costos": None,
 }
 SIN_CAPACIDAD_A_PROPOSITO |= set(PERMISOS_FINANCIEROS)
+# Ticketera del financiador (#357): ámbito pagador, sin rol clínico. Cada vista
+# exige la membresía del financiador (`ticketera.permisos.requerir_alcance`,
+# 403) y el detalle responde 404 si el ticket no es visible
+# (`alcance_de_ticket`); configuración y usuarios, solo admin.
+SIN_CAPACIDAD_A_PROPOSITO |= {
+    "ticketera/contexto", "ticketera/tickets", "ticketera/adjuntos",
+    "ticketera/areas", "ticketera/motivos", "ticketera/usuarios",
+}
+# Recursos sin listado: se prueba su única ruta de lectura.
+RUTA_DE_LECTURA = {"ticketera/adjuntos": "ticketera/adjuntos/1/descargar"}
 
 
 class BarridaDePermisosTests(TestCase):
@@ -214,7 +224,8 @@ class BarridaDePermisosTests(TestCase):
         anon = APIClient()
         for prefijo, _, _ in router.registry:
             with self.subTest(recurso=prefijo):
-                self.assertIn(anon.get(f"/api/{prefijo}/").status_code, (401, 403))
+                ruta = RUTA_DE_LECTURA.get(prefijo, prefijo)
+                self.assertIn(anon.get(f"/api/{ruta}/").status_code, (401, 403))
 
     def test_todos_los_listados_tienen_un_orden(self):
         """
