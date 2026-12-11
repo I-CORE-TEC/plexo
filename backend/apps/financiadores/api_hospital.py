@@ -116,7 +116,7 @@ class CoberturaHospitalViewSet(CoberturaBaseViewSet):
             "configuracion": {"activo": bool(config and config.activo), "dias_reserva_antigua": config.dias_reserva_antigua if config else 7},
             "permisos": {"configurar": configurar, "operar": operar or superusuario(user), "seguimiento": ver, "registrar_aceptacion": tiene_concesion_financiera(user, "registrar_aceptacion", institucion.pk), "resolver": tiene_concesion_financiera(user, "resolver_cobertura", institucion.pk)},
             "catalogo": s.CatalogoSerializer(m.PrestacionComun.objects.filter(activo=True), many=True).data,
-            "prestaciones": [{"id": p.pk, "codigo": p.codigo, "nombre": p.nombre, "nodo_id": p.nodo_id, "comun": getattr(getattr(p, "vinculoprestacion", None), "comun_id", None)} for p in Prestacion.objects.filter(institucion=institucion, activo=True).select_related("vinculoprestacion")],
+            "prestaciones": [{"id": p.pk, "codigo": p.codigo, "nombre": p.nombre, "nodo_id": p.nodo_id, "version_id": p.nodo.version_id if p.nodo_id else None, "comun": getattr(getattr(p, "vinculoprestacion", None), "comun_id", None)} for p in Prestacion.objects.filter(institucion=institucion, activo=True).select_related("vinculoprestacion", "nodo")],
             "casos": [self.opcion_caso(c) for c in casos.select_related("ciudadano")[:100]],
             "convenios": s.ConvenioSerializer(m.Convenio.objects.filter(institucion=institucion), many=True).data,
             "financiadores": list(m.Financiador.objects.filter(activo=True).values("id", "nombre")),

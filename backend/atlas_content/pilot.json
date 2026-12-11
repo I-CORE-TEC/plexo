@@ -4,7 +4,8 @@
     "evidence": [
       "docs/funcionalidades/financiadores-cobertura/README.md",
       "backend/apps/financiadores/test_clinica.py",
-      "backend/apps/financiadores/test_cobertura.py"
+      "backend/apps/financiadores/test_cobertura.py",
+      "frontend/e2e/financiadores-ui.spec.js"
     ],
     "paths": [
       "backend/apps/financiadores/api_clinica.py",
