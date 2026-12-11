@@ -19,6 +19,7 @@ import ExportarPadron from "@/components/financiadores/ExportarPadron";
 import { ADMINISTRATIVOS, TIPOS_PLAN } from "@/components/financiadores/padronCampos";
 import { parametrosFicha } from "@/lib/padronNavigation";
 import { redirectRetiredNoveltyUrl } from "@/lib/derechosNavigation";
+import Ticketera from "../ticketera/Ticketera";
 import ActividadFinanciador from "./ActividadFinanciador";
 import FinCoberturaFinanciador from "./FinCoberturaFinanciador";
 import AutorizacionesFinanciador from "./AutorizacionesFinanciador";
@@ -41,7 +42,8 @@ export function ErrorPortal({ error, reintentar }) {
 export default function PortalFinanciadores() {
   const { user } = useAuth();
   const { institucion, setInstitucion } = useInstitucion();
-  const { seccion } = useParams();
+  const { seccion: parametro, ticket } = useParams();
+  const seccion = ticket ? "tickets" : parametro;
   const [activacionInicial, setActivacionInicial] = useState(null);
   const qc = useQueryClient();
   const [parametros, setParametros] = useSearchParams();
@@ -83,7 +85,7 @@ export default function PortalFinanciadores() {
     {organizaciones.isLoading ? <Spinner label="Consultando financiadores…" /> : organizaciones.error ? <ErrorPortal error={organizaciones.error} reintentar={organizaciones.refetch} /> : plataforma && seccion === "catalogo" ? <CatalogoGlobal usuarioId={user.id} /> : organizacion ? seccion === "derechos" ? <DerechosFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : seccion === "usuarios" && organizacion.rol !== "admin" && organizacion.puede_designar_admin_inicial === true && plataforma ? <AdminInicial key={organizacion.id} organizacion={organizacion} onGuardado={async (resultado) => {
       setActivacionInicial(resultado.activacion || null);
       await qc.invalidateQueries({ queryKey: ["financiadores", user.id, "organizaciones"] });
-    }} /> : seccion === "fin-cobertura" ? <><div className="mb-6"><div className="flex items-center gap-2"><h1 className="text-cifra font-bold">Fin de cobertura</h1><Ayuda etiqueta="Ayuda sobre Fin de cobertura">{DESCRIPCIONES["fin-cobertura"]}</Ayuda></div><p className="mt-1 text-sm text-texto-suave">{RESUMENES_SECCION["fin-cobertura"]}</p></div><FinCoberturaFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} scope={["financiadores", user.id, organizacion.id]} /></> : seccion === "facturas" ? <FacturasFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : <EspacioFinanciador key={`${user.id}:${organizacion.id}:${seccion}`} organizacion={organizacion} usuarioId={user.id} plataforma={plataforma} tab={seccion} /> : <Card><EstadoVacio titulo={seleccion ? "No tenés acceso al financiador seleccionado" : "Todavía no tenés un financiador asignado"} detalle={seleccion && lista.length ? "Elegí un financiador disponible en el directorio." : "El administrador de tu organización puede habilitar tu acceso."} /></Card>}
+    }} /> : seccion === "fin-cobertura" ? <><div className="mb-6"><div className="flex items-center gap-2"><h1 className="text-cifra font-bold">Fin de cobertura</h1><Ayuda etiqueta="Ayuda sobre Fin de cobertura">{DESCRIPCIONES["fin-cobertura"]}</Ayuda></div><p className="mt-1 text-sm text-texto-suave">{RESUMENES_SECCION["fin-cobertura"]}</p></div><FinCoberturaFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} scope={["financiadores", user.id, organizacion.id]} /></> : seccion === "tickets" ? <Ticketera key={`${user.id}:${organizacion.id}`} financiadorId={organizacion.id} usuarioId={user.id} ticketId={ticket} base="/financiadores/tickets" /> : seccion === "facturas" ? <FacturasFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : <EspacioFinanciador key={`${user.id}:${organizacion.id}:${seccion}`} organizacion={organizacion} usuarioId={user.id} plataforma={plataforma} tab={seccion} /> : <Card><EstadoVacio titulo={seleccion ? "No tenés acceso al financiador seleccionado" : "Todavía no tenés un financiador asignado"} detalle={seleccion && lista.length ? "Elegí un financiador disponible en el directorio." : "El administrador de tu organización puede habilitar tu acceso."} /></Card>}
   </div>;
   if (plataforma) return <Shell plataforma>{cuerpo}</Shell>;
   return <Shell financiador={{

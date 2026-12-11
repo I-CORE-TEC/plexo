@@ -5,6 +5,7 @@ export const ICONO_MI_CUENTA = "user";
 export const ROLES = { admin: "Administración", operador: "Operación", auditor: "Sólo lectura" };
 export const SECCIONES = [
   { key: "inicio", label: "Inicio", icon: "home" },
+  { key: "tickets", label: "Mesa de entradas", icon: "inbox" },
   { key: "planes", label: "Planes", icon: "layers" },
   { key: "derechos", label: "Derechos", icon: "idCard", menu: false },
   { key: "reglas", label: "Reglas de cobertura", icon: "shieldCheck" },
