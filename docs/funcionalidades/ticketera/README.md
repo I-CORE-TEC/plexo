@@ -250,6 +250,5 @@ El catalogo (areas, integrantes, motivos) no usa variables: se cambia desde la p
 
 - Si «Compras» debe ser destino de algun motivo inicial (hoy existe como area sin motivos).
 - Si la derivacion debe ocultar su motivo al solicitante.
-- Si se mantiene «Solucionar» desde «Esperando un dato tuyo». Se agrego para que un ticket no quede trabado cuando el solicitante no responde; se quita sin cambios en los datos.
 - Si el area de la mesa de entradas necesita tiempos de respuesta o vencimientos (no hay en esta entrega).
 - Cuando se ofrece la variante para instituciones y el portal del paciente (#358).
