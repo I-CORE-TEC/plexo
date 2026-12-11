@@ -4,7 +4,15 @@
     OSTEL pidió **nueve módulos** sobre PLEXO. Cada uno tiene su estado, su documento funcional y el acceso directo a sus Issues en GitHub. Lo que no figura en el documento funcional aprobado de un módulo está fuera de su alcance.
 
 !!! warning "Estado de la documentación"
-    Los módulos **1 a 4** tienen documentación funcional **parcial**, con validaciones pendientes de OSTEL. Los módulos **5 a 9** todavía **no tienen documentación**: hasta recibirla no se pueden analizar, proponer ni estimar. Ver [Pendientes de OSTEL](pendientes.md).
+    - El documento funcional del **módulo 1** está **aprobado por OSTEL** (04/12/2026). Sigue faltando información de datos para la migración.
+    - Los módulos **2 a 4** tienen documentación **parcial**, con la validación de OSTEL pendiente.
+    - El **módulo 6** tiene su documento funcional presentado (10/12/2026), con la validación pendiente.
+    - Los módulos **5, 7, 8 y 9** todavía **no tienen documentación**: hasta recibirla no se pueden analizar, proponer ni estimar.
+
+    Ver [Pendientes de OSTEL](pendientes.md).
+
+!!! info "Ajuste acordado en el kick off (24/11/2026)"
+    **Compras y Suministros pasa a la Etapa 1.** La Etapa 1 se extiende unos días, que se descuentan de la Etapa 2: el programa sigue siendo de 80 días hábiles. Los días de cada módulo se fijan en el plan ajustado (ver [Plan del programa](plan.md)).
 
 ---
 
@@ -12,17 +20,18 @@
 
 | # | Módulo | Estado | Plan (días hábiles) | Documento funcional | Issues | Pendientes |
 |:-:|---|---|:-:|---|---|---|
-| 1 | :material-account-group-outline: **Padrón, Afiliaciones y Aportes** | :material-circle:{ style="color: #f59e0b" } Parcial — validación pendiente | 1 – 25 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am1-padron) | [Ver](pendientes.md#m1) |
-| 2 | :material-ticket-outline: **Mesa de Entradas** | :material-circle:{ style="color: #f59e0b" } Parcial — validación pendiente | 1 – 25 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am2-mesa-entradas) | [Ver](pendientes.md#m2) |
+| 1 | :material-account-group-outline: **Padrón, Afiliaciones y Aportes** | :material-circle:{ style="color: #4f46e5" } Aprobado (04/12/2026) | 1 – 25 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am1-padron) | [Ver](pendientes.md#m1) |
+| 2 | :material-ticket-outline: **Mesa de Entradas** | :material-circle:{ style="color: #f59e0b" } Propuesta presentada — aprobación pendiente | 1 – 25 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am2-mesa-entradas) | [Ver](pendientes.md#m2) |
 | 3 | :material-stethoscope: **Auditoría Médica** | :material-circle:{ style="color: #f59e0b" } Parcial — validación pendiente | 16 – 40 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am3-autorizaciones) | [Ver](pendientes.md#m3) |
 | 4 | :material-cash-multiple: **Liquidaciones y Reintegros** | :material-circle:{ style="color: #f59e0b" } Parcial — validación pendiente | 31 – 50 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am4-liquidaciones) | [Ver](pendientes.md#m4) |
 | 5 | :material-wheelchair-accessibility: **Integración / Discapacidad** | :material-circle:{ style="color: #dc2626" } Sin documentación | 41 – 60 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am5-discapacidad) | [Ver](pendientes.md#m5) |
-| 6 | :material-package-variant: **Compras y Suministros** | :material-circle:{ style="color: #f59e0b" } Documentado — validación pendiente | 51 – 70 (*) | [Ver](propuestas/ostel-m6-compras-recupero-v1.html) | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am6-compras) | [Ver](pendientes.md#m6) |
+| 6 | :material-package-variant: **Compras y Suministros** | :material-circle:{ style="color: #f59e0b" } Documentado — validación pendiente | Etapa 1 (†) | [Ver](propuestas/ostel-m6-compras-recupero-v1.html) | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am6-compras) | [Ver](pendientes.md#m6) |
 | 7 | :material-chart-bar: **Estadísticas** | :material-circle:{ style="color: #dc2626" } Sin documentación | 61 – 80 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am7-estadisticas) | [Ver](pendientes.md#m7) |
 | 8 | :material-bank-outline: **Administración, Contabilidad y Finanzas** | :material-circle:{ style="color: #dc2626" } Sin documentación | 61 – 80 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am8-administracion) | [Ver](pendientes.md#m8) |
 | 9 | :material-scale-balance: **Legales** | :material-circle:{ style="color: #dc2626" } Sin documentación | 51 – 65 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am9-legales) | [Ver](pendientes.md#m9) |
 
-(*) Etapa 2: alcance preliminar, sujeto a la documentación de OSTEL. Ver [Plan del programa y estimaciones](plan.md).
+(*) Etapa 2: alcance preliminar, sujeto a la documentación de OSTEL. Los días se ajustan en el plan ajustado.<br>
+(†) Pasó a la Etapa 1 en el kick off. El documento funcional propone 15 días hábiles después de Auditoría Médica; la fecha se fija en el plan ajustado. Ver [Plan del programa y estimaciones](plan.md).
 
 ```mermaid
 flowchart LR
@@ -44,7 +53,7 @@ flowchart LR
 
 ---
 
-## :material-file-document-edit-outline: Módulos con documentación parcial
+## :material-file-document-edit-outline: Módulos con documentación
 
 === "1 · Padrón, Afiliaciones y Aportes"
 
@@ -55,7 +64,9 @@ flowchart LR
     - Circuito de Futuros Afiliados, cierre mensual y alta efectiva.
     - Importación del padrón actual y proceso de bajas.
 
-    **Pendiente:** validación de OSTEL y diccionario de datos del sistema actual.
+    **Estado:** documento funcional aprobado por OSTEL el 04/12/2026.
+
+    **Pendiente:** completar el diccionario de datos y las exportaciones para migrar (P-09 a P-14 y P-26 a P-29), y el fin de cobertura para los motivos 89 y 05 (P-30).
 
 === "2 · Mesa de Entradas"
 
@@ -66,7 +77,7 @@ flowchart LR
     - Trámites de afiliados y soporte de uso de PLEXO sobre el mismo motor, en bandejas separadas.
     - Cerrar un ticket no ejecuta operaciones: la decisión de fondo se toma en Auditoría Médica (autorizar) y en Liquidaciones (pagar).
 
-    **Pendiente:** validación de OSTEL.
+    **Pendiente:** aprobación de la propuesta de la ticketera (P-15), que se trata en la reunión del 11/12/2026.
 
 === "3 · Auditoría Médica"
 
@@ -89,6 +100,20 @@ flowchart LR
 
     **Pendiente:** validación de OSTEL.
 
+=== "6 · Compras y Suministros"
+
+    **Objetivo:** seguir cada compra de medicamentos, prótesis y órtesis desde la autorización de Auditoría hasta la entrega al afiliado, y presentar su recupero ante la Superintendencia.
+
+    - Alcance: solo el circuito de medicamentos, prótesis y órtesis. Las compras generales y los insumos van con el módulo 8.
+    - Presupuestos, orden de compra y autorización de entrega al afiliado.
+    - Remito, control de la factura del proveedor y pase a Tesorería.
+    - Recupero ante el SURGE (Res. SSSalud 731/2023): el auditor indica si el caso tiene recupero, y el legajo se arma con la documentación médica y contable.
+    - Alerta de urgencia o amparo en todo el circuito.
+
+    **Estado:** documento funcional v1 presentado el 10/12/2026. [:octicons-arrow-right-16: Ver documento funcional](propuestas/ostel-m6-compras-recupero-v1.html)
+
+    **Pendiente:** validar las definiciones D1 a D10 (P-31) y el listado de proveedores (P-21).
+
 ---
 
 ## :material-folder-alert-outline: Módulos sin documentación
@@ -102,12 +127,6 @@ El alcance de estos módulos se define cuando OSTEL entregue su documentación: 
     ---
 
     Prestaciones por discapacidad e integración escolar, con su documentación respaldatoria y su relación con la Superintendencia (SUR).
-
--   :material-package-variant:{ .lg .middle } **6 · Compras y Suministros**
-
-    ---
-
-    Compras de medicamentos, prótesis y órtesis autorizados por Auditoría, y recupero ante la Superintendencia (SURGE).
 
 -   :material-chart-bar:{ .lg .middle } **7 · Estadísticas**
 

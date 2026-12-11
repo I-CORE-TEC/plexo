@@ -18,21 +18,21 @@ hide:
 
     ---
 
-    :material-circle:{ .lg .middle style="color: #f59e0b" } **Inicio — Kick off**
+    :material-circle:{ .lg .middle style="color: #f59e0b" } **Etapa 1 — relevamiento y validación**
 
-    Alineación de objetivos, equipo y forma de trabajo con OSTEL.
+    Kick off realizado el 24/11/2026. Documento funcional del Padrón aprobado; Mesa de Entradas y Compras y Suministros en validación.
 
 -   :material-flag-checkered: **Próximo hito**
 
     ---
 
-    [**Kick Off**](kickoff.md) y confirmación por email de los acuerdos y de los 10 puntos críticos.
+    **Plan ajustado** con Compras y Suministros en la Etapa 1 y **fecha de inicio** (día 1) confirmada por OSTEL. Ver [Pendientes de OSTEL](pendientes.md).
 
 -   :material-chart-gantt: **Plan del programa**
 
     ---
 
-    **9 módulos en 80 días hábiles**, en dos etapas: Etapa 1 en marcha al día 50, puesta en marcha integral al día 80.
+    **9 módulos en 80 días hábiles**, en dos etapas. Compras y Suministros pasó a la Etapa 1 en el kick off; el plan ajustado está en preparación.
 
     [:octicons-arrow-right-16: Ver plan](plan.md)
 
@@ -40,7 +40,7 @@ hide:
 
     ---
 
-    **23 de noviembre 2026**
+    **11 de diciembre 2026**
 
     Documentación viva — se actualiza al cierre de cada versión.
 

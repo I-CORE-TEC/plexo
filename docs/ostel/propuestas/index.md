@@ -39,14 +39,14 @@
 
 ## :material-file-document-multiple-outline: Documentos
 
-| Documento | Versión | Estado |
-|---|---|---|
-| Propuesta de implementación | 3 | Presentada a OSTEL |
-| Documento funcional — Padrón, Afiliaciones y Aportes | 1 | Parcial — pendiente de validación de OSTEL |
-| Documento funcional — Mesa de Entradas | 1 | Parcial — pendiente de validación de OSTEL |
-| Documento funcional — Auditoría Médica | 1 | Parcial — pendiente de validación de OSTEL |
-| Documento funcional — Liquidaciones y Reintegros | 1 | Parcial — pendiente de validación de OSTEL |
-| [Documento funcional — Compras de medicamentos, prótesis y órtesis, y Recupero SURGE](ostel-m6-compras-recupero-v1.html) | 1 | Presentado — pendiente de validación de OSTEL |
+| Documento | Versión | Fecha | Estado |
+|---|---|:-:|---|
+| Propuesta de implementación | 3 | 20/11/2026 | Presentada a OSTEL. En el kick off (24/11/2026) se acordó pasar Compras y Suministros a la Etapa 1; el plan ajustado está en preparación |
+| Documento funcional — Padrón, Afiliaciones y Aportes | 1 | 20/11/2026 | :material-circle:{ style="color: #4f46e5" } **Aprobado por OSTEL (04/12/2026)** — publicación en este sitio pendiente |
+| Documento funcional — Mesa de Entradas (ticketera) | 1 | 20/11/2026 | Presentado — reenviado por email el 01/12/2026; aprobación pendiente |
+| Documento funcional — Auditoría Médica | 1 | 20/11/2026 | Parcial — pendiente de validación de OSTEL |
+| Documento funcional — Liquidaciones y Reintegros | 1 | 20/11/2026 | Parcial — pendiente de validación de OSTEL |
+| [Documento funcional — Compras de medicamentos, prótesis y órtesis, y Recupero SURGE](ostel-m6-compras-recupero-v1.html) | 1 | 10/12/2026 | Presentado — pendiente de validación de OSTEL |
 
 !!! note "Publicación de los documentos funcionales"
     Los documentos funcionales se publican en este sitio, enlazados desde [Iniciativas](../iniciativas.md), una vez validados por OSTEL por email.

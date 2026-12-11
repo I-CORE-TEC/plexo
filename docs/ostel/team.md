@@ -53,10 +53,16 @@
 
 ---
 
+## :material-briefcase-outline: AGS — consultora de OSTEL { #ags }
+
+AGS acompaña a OSTEL en el proyecto y es el interlocutor de ICORE en las reuniones y en los envíos por email. En el kick off participaron **Francisco Alonso**, **Gabriela Russo** y **Emmanuel Verruno**. Los roles de cada uno se confirman por email.
+
+---
+
 ## :material-office-building-outline: Referentes de OSTEL { #referentes-de-ostel }
 
-!!! warning "A confirmar en el kick off"
-    Los referentes se designan en el kick off y se confirman **por email**. Solo las casillas registradas en esta tabla pueden enviar requerimientos y aprobar propuestas, estimaciones y cambios de alcance.
+!!! warning "Pendientes desde el kick off (P-01 y P-02)"
+    Los referentes no se designaron en el kick off y se confirman **por email**. Solo las casillas registradas en esta tabla pueden enviar requerimientos y aprobar propuestas, estimaciones y cambios de alcance.
 
 | Rol | Responsabilidad | Nombre | Email |
 |---|---|---|---|
@@ -66,7 +72,7 @@
 | :material-stethoscope: **Auditoría Médica** | Criterios de autorización, validaciones y excepciones | A designar | A designar |
 | :material-cash-multiple: **Liquidaciones / Tesorería** | Facturación de prestadores, débitos, reintegros y pagos | A designar | A designar |
 | :material-wheelchair-accessibility: **Integración / Discapacidad** | Prestaciones por discapacidad e integración, documentación y circuito actual | A designar | A designar |
-| :material-package-variant: **Compras y Suministros** | Pedidos, compras, proveedores e insumos | A designar | A designar |
+| :material-package-variant: **Compras y Suministros** | Compras de medicamentos, prótesis y órtesis, proveedores y recupero SURGE | A designar | A designar |
 | :material-chart-bar: **Estadísticas** | Indicadores y reportes que necesita la gestión | A designar | A designar |
 | :material-bank-outline: **Administración, Contabilidad y Finanzas** | Circuitos administrativos, contables y financieros | A designar | A designar |
 | :material-scale-balance: **Legales** | Temas, reclamos y expedientes legales | A designar | A designar |

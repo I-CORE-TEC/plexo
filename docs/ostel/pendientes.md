@@ -8,7 +8,7 @@
 
 **Estados:** :material-circle:{ style="color: #dc2626" } Abierto · :material-circle:{ style="color: #f59e0b" } Respuesta parcial · :material-circle:{ style="color: #16a34a" } Cerrado (con email de confirmación)
 
-**Última actualización:** 02/12/2026
+**Última actualización:** 11/12/2026
 
 ---
 
@@ -19,42 +19,48 @@
 | P-01 | Designar al referente institucional | Aprobaciones finales y nexo con ICORE | A designar | Kick off | — | :material-circle:{ style="color: #dc2626" } |
 | P-02 | Designar referentes por módulo | Reglas de negocio y validación por módulo | Referente institucional | Kick off | — | :material-circle:{ style="color: #dc2626" } |
 | P-03 | Informar las casillas oficiales de email | Saber qué emails valen como aprobación | Referente institucional | Kick off | — | :material-circle:{ style="color: #dc2626" } |
-| P-04 | Definir la prioridad de módulos | Alcance de la Versión 001 | Referente institucional | Kick off | — | :material-circle:{ style="color: #dc2626" } |
+| P-04 | Definir la prioridad de módulos. Acordado en el kick off del 24/11/2026: la Etapa 1 incluye Padrón, Mesa de Entradas, Auditoría Médica, Liquidaciones y Reintegros, y Compras y Suministros. Falta la confirmación por email de la minuta | Alcance de la Versión 001 | Referente institucional | Kick off | — | :material-circle:{ style="color: #f59e0b" } |
 | P-05 | Definir el repositorio seguro para archivos con datos personales | Intercambio de padrones (Ley 25.326) | Referente institucional | Kick off | — | :material-circle:{ style="color: #dc2626" } |
 | P-06 | Confirmar el paquete de horas inicial | Validar estimaciones contra el saldo | Referente institucional | Kick off | — | :material-circle:{ style="color: #dc2626" } |
-| P-18 | Validar la documentación parcial entregada de los módulos 1 a 4 | Cerrar las propuestas y poder estimar | Referente institucional | Presentación de las propuestas | — | :material-circle:{ style="color: #dc2626" } |
+| P-18 | Validar la documentación parcial entregada de los módulos 1 a 4. **Módulo 1 aprobado el 04/12/2026.** Módulo 2: la propuesta de la ticketera se reenvió por email el 01/12/2026 y se trata en la reunión del 11/12/2026. Módulos 3 y 4: sin respuesta | Cerrar las propuestas y poder estimar | Referente institucional | Presentación de las propuestas | — | :material-circle:{ style="color: #f59e0b" } |
 | P-19 | Definir el orden de relevamiento y una fecha de entrega de documentación para cada módulo del 5 al 9 | Planificar las próximas versiones | Referente institucional | Kick off | — | :material-circle:{ style="color: #dc2626" } |
+| P-25 | Confirmar la fecha de inicio del proyecto (día 1 del plan) | Fijar las fechas del plan ajustado | Referente institucional | Minuta del kick off (25/11/2026) | — | :material-circle:{ style="color: #dc2626" } |
 
 ## :material-account-group-outline: 1 · Padrón, Afiliaciones y Aportes { #m1 }
 
 | ID | Qué se necesita | Para qué | Responsable OSTEL | Primer pedido | Escalado | Estado |
 |---|---|---|---|---|---|:-:|
-| P-07 | Tabla de motivos de baja (columna MOTIVO), priorizando los códigos 38, 73, 02, 89, 09, 20, 12, 06 y 80 | Interpretar y migrar las bajas | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
-| P-08 | Valores de tipo de documento (columna TIPODOC). Decisión interna en nombre de OSTEL del 02/12/2026 (#223): 1=DNI, 2=LE, 3=LC, 4=CI, 5=PAS; ver `docs/funcionalidades/financiadores-cobertura/ostel-aceptacion.md` (sección Tramo 2) en el repositorio. Sigue abierto hasta la confirmación oficial | Migración del padrón | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
-| P-09 | Significado de las columnas NROREF, NIV, TABVAL, FACTURA, CARNET, NROBENE, NROPENS, CODEST y CODZON. Decisión interna en nombre de OSTEL del 02/12/2026 (#223): NROREF corrobora a CUILTIT contra NUMERO del titular; ver `docs/funcionalidades/financiadores-cobertura/ostel-aceptacion.md` (sección Tramo 2) en el repositorio. Sigue abierto hasta la confirmación oficial | Diccionario de datos completo | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
-| P-10 | Confirmar el vínculo del grupo familiar: NROREF o exportación con CUILTIT. Decisión interna en nombre de OSTEL del 02/12/2026 (#223): CUILTIT identifica al titular, NROREF corrobora y una discrepancia va a revisión humana; ver `docs/funcionalidades/financiadores-cobertura/ostel-aceptacion.md` (sección Tramo 2) en el repositorio. Sigue abierto hasta la confirmación oficial | Armar el grupo familiar | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
-| P-11 | Fuente oficial del padrón y de las bajas, y si cada archivo es foto o movimientos del período | Evitar doble conteo | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
+| P-07 | Tabla de motivos de baja (columna MOTIVO), priorizando los códigos 38, 73, 02, 89, 09, 20, 12, 06 y 80. Respondido el 04/12/2026 con el catálogo del sistema actual: están los nueve códigos prioritarios con su descripción. Lo que falta, el significado de la columna LOGICO, sigue en P-26 | Interpretar y migrar las bajas | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #16a34a" } |
+| P-08 | Valores de tipo de documento (columna TIPODOC). Respondido el 04/12/2026 con el catálogo del sistema actual: 0 = en trámite, 1 = CI (inactivo), 2 = LE, 3 = LC, 4 = DU, 5 = pasaporte, 6 = CM. Reemplaza el valor provisorio publicado antes, que tenía cruzados los códigos 1 y 4 | Migración del padrón | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #16a34a" } |
+| P-09 | Significado de las columnas NROREF, NIV, TABVAL, FACTURA, CARNET, NROBENE, NROPENS, CODEST y CODZON. Respondido en parte el 04/12/2026: NROREF es la referencia al titular; NIV es el nivel del integrante (titular = 00) y no define parentesco; CARNET + NIV controla duplicados. Falta el significado de TABVAL, FACTURA, NROBENE, NROPENS, CODEST y CODZON | Diccionario de datos completo | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
+| P-10 | Confirmar el vínculo del grupo familiar: NROREF o exportación con CUILTIT. Respondido en parte el 04/12/2026: el titular se identifica con NROAFI + CODEMP + CODPAR «AAA», y CUILTIT y NROREF no son intercambiables. Los archivos enviados no traen CUILTIT (ver P-27). ICORE propone la regla de vínculo y OSTEL la aprueba | Armar el grupo familiar | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
+| P-11 | Fuente oficial del padrón y de las bajas, y si cada archivo es foto o movimientos del período. Respuesta del 04/12/2026: no hay una regla general y los casos contradictorios requieren revisar antecedentes. ICORE propone una regla de precedencia y OSTEL la aprueba | Evitar doble conteo | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
 | P-12 | Exportación de afiliados en trámite (Futuros Afiliados) | Migrar el estado "en trámite" | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
-| P-13 | Aclarar diferencias entre lo informado y los archivos: categoría A/P, significado de COD_PLAN y fechas de alta y baja fuera de la regla de inicio y fin de mes. Respondido el 06/11/2026: se admiten bajas fuera de fin de mes. Siguen pendientes la categoría A/P y COD_PLAN | Validar reglas antes de migrar | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
+| P-13 | Aclarar diferencias entre lo informado y los archivos: categoría A/P, significado de COD_PLAN y fechas de alta y baja fuera de la regla de inicio y fin de mes. Respondido en parte: el 06/11/2026 se admiten bajas fuera de fin de mes, y el 04/12/2026 se explicó que las demás fechas fuera de regla vienen de reingresos y rectificaciones. Faltan la categoría A/P y COD_PLAN | Validar reglas antes de migrar | Afiliaciones / Padrón | 21/10/2026 | — | :material-circle:{ style="color: #f59e0b" } |
 | P-14 | Definir si la primera entrega incluye solo el padrón administrativo o también los derechos de cobertura, y quién aprueba cambios | Alcance del módulo 1 | Referente institucional | 21/10/2026 | — | :material-circle:{ style="color: #dc2626" } |
+| P-26 | Significado de la columna LOGICO de la tabla de motivos de baja | Interpretar las bajas | Afiliaciones / Padrón | 04/12/2026 | — | :material-circle:{ style="color: #dc2626" } |
+| P-27 | Exportación del padrón con las columnas CUILTIT, CODEMP, ESTADO y MOROSO | Vincular el grupo familiar y migrar el estado del afiliado | Afiliaciones / Padrón | 04/12/2026 | — | :material-circle:{ style="color: #dc2626" } |
+| P-28 | Exportación de la auditoría de movimientos del sistema actual (altas, bajas, modificaciones, reingresos y vencimientos) | Migrar el padrón con su historial | Afiliaciones / Padrón | 04/12/2026 | — | :material-circle:{ style="color: #dc2626" } |
+| P-29 | Formato de los archivos de aportes y del archivo de novedades de la Superintendencia | Importar aportes y novedades | Afiliaciones / Padrón | Propuesta del módulo 1 | — | :material-circle:{ style="color: #dc2626" } |
+| P-30 | Fin de cobertura después de una baja. Respondido el 09/12/2026: la cobertura es mensual; en renuncia o despido sigue hasta el último día del mes de la baja más 3 meses, con el grupo familiar; en cambio de obra social (09, 38, 73) hasta fin de mes; en fallecimiento (02), hasta ese día. Faltan el motivo 89 (afiliado no aportante) y confirmar que el 05 (retiro voluntario) se trata como renuncia | Calcular el fin de cobertura según el motivo de baja | Afiliaciones / Padrón | 27/11/2026 | — | :material-circle:{ style="color: #f59e0b" } |
 
 ## :material-ticket-outline: 2 · Mesa de Entradas { #m2 }
 
 | ID | Qué se necesita | Para qué | Responsable OSTEL | Primer pedido | Escalado | Estado |
 |---|---|---|---|---|---|:-:|
-| P-15 | Documentación pendiente listada en el documento funcional del módulo 2 | Cerrar la propuesta | Mesa de Entradas | Presentación de la propuesta | — | :material-circle:{ style="color: #dc2626" } |
+| P-15 | Aprobar la propuesta de la ticketera (documento funcional del módulo 2, reenviado por email el 01/12/2026). Se trata en la reunión del 11/12/2026 | Cerrar la propuesta | Mesa de Entradas | Presentación de la propuesta | — | :material-circle:{ style="color: #dc2626" } |
 
 ## :material-stethoscope: 3 · Auditoría Médica { #m3 }
 
 | ID | Qué se necesita | Para qué | Responsable OSTEL | Primer pedido | Escalado | Estado |
 |---|---|---|---|---|---|:-:|
-| P-16 | Documentación pendiente listada en el documento funcional del módulo 3 | Cerrar la propuesta | Auditoría Médica | Presentación de la propuesta | — | :material-circle:{ style="color: #dc2626" } |
+| P-16 | Validar el documento funcional del módulo 3, entregado con la propuesta de implementación, y enviar la documentación que lista como pendiente | Cerrar la propuesta | Auditoría Médica | Presentación de la propuesta | — | :material-circle:{ style="color: #dc2626" } |
 
 ## :material-cash-multiple: 4 · Liquidaciones y Reintegros { #m4 }
 
 | ID | Qué se necesita | Para qué | Responsable OSTEL | Primer pedido | Escalado | Estado |
 |---|---|---|---|---|---|:-:|
-| P-17 | Documentación pendiente listada en el documento funcional del módulo 4 | Cerrar la propuesta | Liquidaciones / Tesorería | Presentación de la propuesta | — | :material-circle:{ style="color: #dc2626" } |
+| P-17 | Validar el documento funcional del módulo 4, entregado con la propuesta de implementación, y enviar la documentación que lista como pendiente | Cerrar la propuesta | Liquidaciones / Tesorería | Presentación de la propuesta | — | :material-circle:{ style="color: #dc2626" } |
 
 ## :material-wheelchair-accessibility: 5 · Integración / Discapacidad { #m5 }
 
@@ -66,7 +72,8 @@
 
 | ID | Qué se necesita | Para qué | Responsable OSTEL | Primer pedido | Escalado | Estado |
 |---|---|---|---|---|---|:-:|
-| P-21 | Documentación del módulo: circuito actual, normativa, formularios, reportes y ejemplos sin datos personales | Relevar y definir el alcance | A designar | Kick off | — | :material-circle:{ style="color: #f59e0b" } Circuito y respuestas recibidos; faltan listado de proveedores y ejemplos |
+| P-21 | Documentación del módulo. Recibidos el circuito (01/12/2026) y las respuestas a las 11 preguntas (10/12/2026): el alcance es el circuito de medicamentos, prótesis y órtesis, y el recupero SURGE. Faltan el listado de proveedores separado del de prestadores, los ejemplos que OSTEL va a confeccionar y el volumen mensual | Relevar y definir el alcance | A designar | Kick off | — | :material-circle:{ style="color: #f59e0b" } |
+| P-31 | Validar las definiciones D1 a D10 del documento funcional. Para la reunión del 11/12/2026 se piden tres: cantidad mínima de presupuestos, monto a partir del cual aprueba Gerencia y quién firma la autorización de entrega | Cerrar el documento funcional | Compras y Suministros | 10/12/2026 | — | :material-circle:{ style="color: #dc2626" } |
 
 ## :material-chart-bar: 7 · Estadísticas { #m7 }
 

@@ -14,7 +14,8 @@ hide:
 
 | Fecha | Reunión | Estado | Documento |
 |---|---|---|---|
-| A confirmar | Kick off ICORE / OSTEL | :material-circle:{ style="color: #f59e0b" } Próxima | Se publica dentro de las 24 h posteriores a la reunión |
+| 24/11/2026 | Kick off ICORE / OSTEL | :material-circle:{ style="color: #f59e0b" } Publicada — confirmación de OSTEL pendiente | [Ver minuta](2026-11-24-kickoff.md) |
+| 11/12/2026 | Ticketera (Mesa de Entradas) y Compras y Recupero SURGE | :material-circle:{ style="color: #94a3b8" } Programada | Se publica dentro de las 24 h posteriores a la reunión |
 
 ---
 
