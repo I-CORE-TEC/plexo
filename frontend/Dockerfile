@@ -47,6 +47,7 @@ FROM nginx:1.27-alpine
 # despliega solo y la API está en otro dominio. Ahí el proxy no puede existir:
 # nginx resuelve los destinos de `proxy_pass` al cargar la config y no arrancaría.
 ARG NGINX_CONF=nginx.conf
+COPY nginx-security-headers.conf /etc/nginx/snippets/plexo-security-headers.conf
 COPY ${NGINX_CONF} /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 
