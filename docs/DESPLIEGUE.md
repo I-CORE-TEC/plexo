@@ -224,6 +224,17 @@ quedar en su valor de ejemplo:
       El proveedor elegido (#123) es Postmark en un subdominio dedicado: ver
       [Correo con Postmark](#correo-con-postmark-subdominio-dedicado). Hasta que el
       dueño cree la cuenta y el DNS, se usa SMTP genérico.
+- [ ] **Ticketera (adjuntos).** Opcionales: sin ellas rigen los valores por defecto.
+      `TICKETERA_ADJUNTO_MAX_BYTES` (10485760, es decir 10 MB por archivo),
+      `TICKETERA_ADJUNTO_TIPOS` (`pdf,jpg,jpeg,png,webp`; sólo se aceptan extensiones
+      que el sistema valida por contenido: esas más `txt`) y
+      `TICKETERA_ADJUNTOS_POR_ENVIO` (5 archivos por envío). Los archivos van al
+      almacenamiento privado (el mismo de los demás adjuntos) bajo
+      `uploads/ticketera/<financiador>/` y se descargan sólo por la API; el respaldo
+      de la base no los incluye (ver
+      [Los adjuntos van aparte](#los-adjuntos-van-aparte)). Un valor no numérico en
+      las dos variables numéricas hace fallar el arranque. Ver
+      [`funcionalidades/ticketera/README.md`](funcionalidades/ticketera/README.md).
 - [ ] **Nombre del sistema.** `NOMBRE_SISTEMA` en el backend y `VITE_NOMBRE_SISTEMA`
       como variable de *build* del frontend (por defecto, PLEXO). Ver
       [`NOMBRE-DEL-SISTEMA.md`](NOMBRE-DEL-SISTEMA.md).

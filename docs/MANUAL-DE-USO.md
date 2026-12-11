@@ -230,6 +230,84 @@ No son fallas. Están puestas así:
 
 ---
 
+## 16. Mesa de entradas (obra social)
+
+Es para el personal de la **obra social**: sirve para registrar un pedido o consulta,
+seguirlo por su número y atender los que llegan a tu área. Está en el portal del
+financiador, en el menú **Mesa de entradas**. Todo el personal con acceso a la obra
+social puede cargar tickets; la **Bandeja** aparece sólo si integrás un área.
+
+### Cargar un ticket propio
+
+1. Entrá a **Mesa de entradas → Nuevo ticket** y dejá marcado **Para mí**.
+2. Elegí el **motivo**. Si ninguno encaja, elegí **Otros**.
+3. Contá qué necesitás en la **descripción**. Podés adjuntar hasta 5 archivos (PDF,
+   JPG, PNG o WEBP, de hasta 10 MB cada uno).
+4. Guardá. El sistema muestra el **número de seguimiento** (por ejemplo `T-00012`):
+   anotalo. El ticket ya está en el área que corresponde.
+
+### Seguirlo
+
+1. Entrá a **Mis tickets**. Buscá por número (`T-00012` o `12`) si hace falta.
+2. Abrí el ticket para ver su estado, los comentarios y el historial.
+3. Si el estado es **Esperando un dato tuyo**, escribí tu respuesta en un comentario:
+   el ticket vuelve solo a **En análisis**.
+
+El sistema **no avisa por mail ni en pantalla**: tenés que entrar a mirar.
+
+### Cargar un ticket en nombre de otra persona (mesa de entradas)
+
+Es para pedidos que llegan por papel, mail o teléfono. Lo hace el personal de la
+**Mesa de entradas** y la administración.
+
+1. Entrá a **Nuevo ticket** y marcá **A nombre de otra persona**.
+2. Elegí el **tipo de solicitante** (afiliado, prestador, otro o personal interno) y el
+   **canal de ingreso** (papel, mail o teléfono).
+3. Escribí el nombre y apellido de quien consulta. La identificación y el contacto son
+   opcionales.
+4. Elegí el motivo, escribí la descripción, adjuntá lo que corresponda y guardá.
+5. Pasale el número de seguimiento a quien hizo el pedido.
+
+El ticket queda a tu nombre: las respuestas a un pedido de dato las escribís vos.
+
+### Atender la bandeja (integrantes de un área)
+
+1. Entrá a **Bandeja**. Podés filtrar por estado, área, prioridad y fecha.
+2. Abrí un ticket **Recibido** y tocá **Tomar ticket**: pasa a **En análisis**.
+3. Si te falta información, tocá **Pedir un dato**, escribí qué necesitás y enviá. El
+   ticket queda en **Esperando un dato tuyo**.
+4. Si corresponde a otra área, tocá **Derivar**, elegí el área y escribí el motivo. El
+   ticket llega a esa área como **Recibido** y deja de aparecer en la tuya.
+5. Cuando esté resuelto, tocá **Solucionar** y escribí el comentario de cierre.
+
+Para hablar con tu equipo sin que lo vea quien hizo el pedido, marcá **Comentario
+interno**. Si sos **referente** del área, también podés marcar la **prioridad** (Normal
+o Alta): los de prioridad alta aparecen primero.
+
+Un ticket **Solucionado** no se reabre ni admite comentarios: si el problema vuelve, se
+carga uno nuevo. Con permiso de sólo lectura (auditoría) ves la bandeja de tu área
+pero no podés actuar.
+
+### Configurar áreas y motivos (administración)
+
+1. Entrá a **Mesa de entradas → Configuración**.
+2. En **Áreas**, tocá **Editar** para cambiar el nombre, sumar o quitar integrantes y
+   marcar quién es **Referente**. Sólo pueden integrar un área las personas con acceso
+   activo a la obra social.
+3. En **Motivos**, tocá **Editar** para cambiar el nombre, los tipos de solicitante que
+   lo ven y el **área destino**.
+   Para sumar uno, tocá **Nueva área** o **Nuevo motivo**.
+4. Para dejar de usar un área o un motivo, desactivalo: nada se borra y los tickets
+   existentes no cambian.
+
+Algunas cosas no se pueden: desactivar **Otros** ni la **Mesa de entradas**, ni un área
+que es destino de motivos activos o que tiene tickets sin solucionar. El sistema avisa
+qué falta.
+
+Más detalle: [`funcionalidades/ticketera/README.md`](funcionalidades/ticketera/README.md).
+
+---
+
 ## Para quien arma la capacitación
 
 Las capturas de cada pantalla están en `diseño/docs/captures-manual/` (tomadas a

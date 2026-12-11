@@ -1,0 +1,255 @@
+# Ticketera (mesa de entradas digital)
+
+## Proposito
+
+Que cada pedido o consulta que llega a una obra social tenga un numero de seguimiento, llegue solo al area que corresponde, y deje un historial que nadie puede editar. Cubre el recorrido completo: alta, ruteo por motivo, trabajo del area, pedido de un dato, derivacion y cierre.
+
+El modulo es de la plataforma, pero esta primera entrega lo resuelve **solo para el financiador** (obra social). El modelo ya admite que el dueño sea una institucion; no hay pantallas ni API para eso todavia.
+
+## Actores
+
+No hay roles nuevos ni capacidades nuevas: se reutiliza la membresia del financiador (`admin`, `operador`, `auditor`) y se suma la pertenencia a un area, que se asigna en la pantalla de configuracion.
+
+| Actor | Quien es |
+|---|---|
+| Solicitante | No es un rol: es la persona que cargo el ticket (`creado_por`). Si el pedido es de un tercero, el solicitante en el sistema es quien lo cargo |
+| Miembro | Cualquier usuario con membresia activa en el financiador |
+| Integrante de area | Miembro asignado a un area. Con rol `operador` o `admin` trabaja los tickets del area; con rol `auditor` solo los mira |
+| Referente | Integrante marcado como referente. Si ademas es operador, marca la prioridad en su area |
+| Mesa de entradas | Integrantes del area «Mesa de entradas» (la que crea la carga inicial). Si son operadores, cargan tickets a nombre de terceros y reciben «Otros» |
+| Administracion | Rol `admin` del financiador. Ve y opera todas las areas y configura el catalogo |
+| Soporte PLEXO | Superusuario de plataforma: `rol_financiador` lo trata como `admin` en cualquier financiador activo |
+
+Afiliados, prestadores y terceros sin cuenta **no entran al sistema**: llegan por papel, mail o telefono y los carga la mesa de entradas.
+
+## Alcance implementado
+
+- Alta propia («Para mi») y alta a nombre de otra persona, con canal de origen (papel, mail, telefono).
+- Ruteo automatico motivo → area, con numero de seguimiento por organizacion (`T-00001`).
+- «Mis tickets» con busqueda por numero, y bandeja por area con filtros (estado, area, prioridad, fechas, texto).
+- Detalle con hilo de comentarios (con comentarios internos del area), adjuntos e historial cronologico.
+- Acciones: tomar, comentar, pedir un dato, solucionar, derivar y marcar prioridad.
+- Adjuntos al crear y al comentar, con limite de tamaño, tipos y cantidad configurables por variable de entorno.
+- Configuracion de areas, integrantes, referentes y motivos sin deploy.
+
+## Fuera de alcance
+
+| Tema | Situacion |
+|---|---|
+| Validacion del afiliado contra el padron | No se valida: el nombre y la identificacion del solicitante son texto libre |
+| Notificaciones por mail | No hay avisos de ningun tipo. Quien espera una respuesta tiene que entrar a mirar su ticket |
+| Portal del paciente | Los afiliados no tienen acceso. Mejora futura: issue #358 |
+| Variante para instituciones | El modelo la admite (`institucion` como dueño); no hay API ni pantallas |
+| Reabrir un ticket | «Solucionado» es final: no se reabre ni admite comentarios |
+| Consulta publica sin login | No existe |
+| Ejecutar la operacion pedida (pago, autorizacion, alta) | Sigue en su modulo; la ticketera solo registra el pedido |
+| Historia clinica y urgencias medicas | No se muestran ni se atienden aca |
+| Documentos pesados de Liquidaciones | Pendiente de definicion |
+
+## Reglas de negocio
+
+### Alta
+
+- **Alta propia**: cualquier miembro. El solicitante es el usuario (nombre de la cuenta, su correo como contacto) y el tipo es siempre «Personal interno». Se pide motivo y descripcion.
+- **Alta a nombre de terceros**: solo operadores de la mesa de entradas y `admin`. Exige nombre del solicitante, tipo de solicitante y canal (`papel`, `mail`, `telefono`). Identificacion y contacto son opcionales.
+- El motivo debe estar activo, ser de la organizacion y admitir el tipo de solicitante. La descripcion es obligatoria.
+- El ticket nace **Recibido** en el area destino del motivo y genera el evento `alta`.
+
+### Ruteo motivo → area
+
+Cada motivo define a que tipos de solicitante se ofrece y a que area llega. «Otros» existe siempre, esta disponible para los cuatro tipos y llega a la mesa de entradas.
+
+Catalogo inicial (se crea solo la primera vez que se usa la ticketera en una organizacion):
+
+| Motivo | Tipos de solicitante | Area destino |
+|---|---|---|
+| Reclamo de pago / retenciones | prestador | Tesoreria |
+| Enviar facturas o documentacion para cobrar | prestador | Liquidaciones |
+| Pedir una autorizacion | afiliado, prestador | Autorizaciones |
+| Paciente internado / novedades de internacion | prestador | Auditoria medica |
+| Medicamentos de alto costo e insumos | prestador, afiliado | Auditoria medica |
+| Consulta de cobertura | afiliado | Atencion al afiliado |
+| No figuro en el padron / alta / datos personales | afiliado | Beneficiarios / Padron |
+| Quiero ser prestador / afiliado | otro | Mesa de entradas |
+| No puedo entrar / me falta un acceso en PLEXO | personal interno | Informatica |
+| Problema con el sistema PLEXO | los cuatro | Soporte PLEXO |
+| Otros | los cuatro | Mesa de entradas |
+
+Areas creadas: Mesa de entradas (la marcada como tal), Tesoreria, Liquidaciones, Autorizaciones, Auditoria medica, Compras, Atencion al afiliado, Beneficiarios / Padron, Informatica y Soporte PLEXO. «Compras» no es destino de ningun motivo inicial. Donde el documento de origen nombra dos areas para un motivo se eligio una, porque un motivo tiene un solo destino.
+
+Los tipos de solicitante son cuatro y globales: afiliado, prestador, otro y personal interno. Los crea la migracion `0002`; si alguno falta (por ejemplo, despues de recargar el entorno demo, que vacia todas las tablas), el sistema lo repone al entrar a la seccion, sin tocar los que ya existen.
+
+La carga inicial corre **una sola vez por organizacion**: solo si la organizacion no tiene ninguna area. Despues, lo que la administracion renombre o desactive no se deshace.
+
+### Numero de seguimiento
+
+- Formato `T-00001`: cinco digitos con ceros; si hace falta crece (`T-100000`).
+- Es **por organizacion**: cada financiador empieza en `T-00001`.
+- Secuencial y unico. Se asigna con el contador de la organizacion bloqueado dentro de la transaccion del alta, asi que altas simultaneas no repiten numero.
+- Un numero no se reutiliza: los tickets no se borran.
+- Se busca por `T-00012` o `12` (con o sin ceros).
+
+### Estados y transiciones
+
+```mermaid
+stateDiagram-v2
+    [*] --> Recibido: alta
+    Recibido --> EnAnalisis: tomar (area)
+    EnAnalisis --> EsperandoDato: pedir un dato (area)
+    EsperandoDato --> EnAnalisis: comenta quien cargo el ticket
+    Recibido --> Solucionado: solucionar (area)
+    EnAnalisis --> Solucionado: solucionar (area)
+    EsperandoDato --> Solucionado: solucionar (area)
+    Recibido --> Recibido: derivar (area nueva)
+    EnAnalisis --> Recibido: derivar (area nueva)
+    Solucionado --> [*]
+```
+
+| Transicion | Desde | Hacia | Quien | Condicion |
+|---|---|---|---|---|
+| Tomar | Recibido | En analisis | Operador integrante del area, o `admin` | — |
+| Pedir un dato | En analisis | Esperando un dato tuyo | Operador integrante del area, o `admin` | Comentario obligatorio (visible para el solicitante) |
+| Responder | Esperando un dato tuyo | En analisis | Quien cargo el ticket, al comentar | Automatica con su comentario |
+| Solucionar | Recibido, En analisis o Esperando un dato tuyo | Solucionado | Operador integrante del area, o `admin` | Comentario de cierre obligatorio; fija la fecha de cierre |
+| Derivar | Recibido o En analisis | Recibido, en el area nueva | Operador integrante del area, o `admin` | Area destino activa, de la organizacion y distinta de la actual; motivo de la derivacion obligatorio |
+
+Cualquier otra transicion se rechaza con un mensaje claro (400). Solo `motor.py` cambia estado, area y prioridad; cada cambio de estado deja un evento `cambio_estado` y cada derivacion un evento `derivacion` con quien, cuando, desde que area, hacia cual y por que.
+
+Se puede solucionar desde «Esperando un dato tuyo» para que un ticket no quede trabado si el solicitante nunca responde.
+
+### Comentarios
+
+- Se comenta en cualquier estado salvo Solucionado.
+- Comentan quien cargo el ticket y quienes operan su area.
+- Si quien cargo el ticket deja un comentario no interno mientras el ticket espera un dato, el ticket vuelve a «En analisis». Un comentario interno nunca cambia el estado.
+- **Comentario interno**: lo deja quien opera el area del ticket y no lo ve quien solo cargo el ticket. Quien opera el area puede dejarlo aunque haya cargado el ticket el mismo (por ejemplo, la mesa de entradas cargando a nombre de un tercero). Los adjuntos de un comentario interno siguen su visibilidad, igual que sus eventos del historial.
+- «Pedir un dato» y «Solucionar» crean su comentario junto con el cambio de estado.
+- Los comentarios no se editan ni se borran.
+
+### Prioridad
+
+`Normal` o `Alta`. La marca el referente del area del ticket (si es operador) o `admin`, y no se puede cambiar en un ticket solucionado. Cada cambio deja un evento. La bandeja muestra primero los de prioridad alta y despues los mas recientes.
+
+### Visibilidad
+
+- Quien cargo un ticket lo ve siempre, sin comentarios, adjuntos ni eventos internos.
+- Los integrantes de un area ven la bandeja y el detalle de esa area (con lo interno). El `auditor` integrante mira sin actuar.
+- `admin` y superusuario ven todas las areas de la organizacion.
+- Un ticket que el usuario no puede ver responde **404**, igual que uno inexistente. Sin membresia en el financiador, **403**.
+- Al derivar, el area original deja de verlo y la nueva lo ve; el historial viaja con el ticket. Quien lo cargo sigue viendolo, incluido el motivo de la derivacion.
+- Nunca se cruzan organizaciones.
+
+### Matriz rol × accion
+
+| Accion | Miembro cualquiera | Auditor integrante | Operador integrante | Referente (operador) | Mesa de entradas (operador) | Admin / superusuario |
+|---|---|---|---|---|---|---|
+| Crear ticket propio y ver «Mis tickets» | si | si | si | si | si | si |
+| Ver el ticket que cargo (sin lo interno) y comentar en el | si | si | si | si | si | si |
+| Ver bandeja y detalle de sus areas | no | si | si | si | si | todas |
+| Tomar, pedir un dato, solucionar, derivar | no | no | sus areas | sus areas | sus areas | todas |
+| Comentar como area y dejar comentario interno | no | no | sus areas | sus areas | sus areas | todas |
+| Marcar prioridad | no | no | no | sus areas | no (salvo que sea referente) | todas |
+| Cargar a nombre de terceros | no | no | no | no | si | si |
+| Configurar areas, integrantes y motivos | no | no | no | no | no | si |
+
+Cada comentario lleva la etiqueta «Solicitante» o «Area». Es «Solicitante» solo cuando lo escribe quien cargo un ticket propio (canal web). En los tickets cargados a nombre de un tercero todos los comentarios son de personal de la organizacion y figuran como «Area».
+
+### Adjuntos
+
+- Se adjuntan al crear el ticket, al comentar y al pedir un dato. «Solucionar» y «Derivar» no reciben archivos.
+- Limites por defecto: **10 MB** por archivo, **5 archivos** por envio, tipos **PDF, JPG/JPEG, PNG y WEBP**.
+- Se validan la extension y los primeros bytes del contenido (firma); un archivo vacio, fuera de tamaño, de otro tipo o cuya extension no coincide con su contenido se rechaza con un mensaje claro. Se validan todos antes de guardar el primero.
+- Se guardan en almacenamiento privado, bajo `uploads/ticketera/<financiador>/` con un nombre generado; el nombre original queda en la base.
+- La descarga siempre pasa por la API (`GET /api/ticketera/adjuntos/{id}/descargar/`) con el permiso del ticket; sin acceso responde 404. Sin cache.
+- Variables de entorno (ver [configuracion](#configuracion)).
+
+### Catalogo (configuracion)
+
+- Solo `admin`. Nada se borra: se desactiva, y desactivar no toca los tickets existentes.
+- Una persona integra un area solo si tiene membresia activa en la organizacion y su cuenta esta activa. La lista de integrantes que se envia **reemplaza** la anterior.
+- Hay a lo sumo una mesa de entradas y un motivo «Otros» por organizacion. La mesa de entradas es el area que crea la carga inicial: la configuracion no permite marcar otra ni quitar la marca, y sus integrantes se asignan como en cualquier area. «Otros» siempre apunta a la mesa de entradas y no se desactiva; la mesa de entradas tampoco.
+- No se desactiva un area que sea destino de motivos activos o que tenga tickets sin solucionar.
+- Un motivo solo se activa si su area destino esta activa, y solo se asigna a un area activa de la organizacion. Los nombres de area y de motivo son unicos por organizacion (sin distinguir mayusculas).
+- Todo motivo tiene al menos un tipo de solicitante.
+- Un area o motivo desactivado deja de ofrecerse en el alta; los integrantes de un area desactivada siguen viendo los tickets cerrados de esa area.
+
+## Pantallas y rutas
+
+Seccion **Mesa de entradas** del portal del financiador, visible para todo miembro. Mismo menu y mismas organizaciones que el resto del portal.
+
+| Ruta | Pantalla | Quien la ve |
+|---|---|---|
+| `/financiadores/tickets?vista=mios` | Mis tickets: lista y busqueda por numero | Todo miembro |
+| `/financiadores/tickets?vista=bandeja` | Bandeja: filtros por estado, area, prioridad y fechas, y busqueda por numero, solicitante o descripcion | Integrantes de un area y `admin` |
+| `/financiadores/tickets?vista=nuevo` | Nuevo ticket: «Para mi» o «A nombre de otra persona» → motivo (filtrado por tipo) → descripcion → adjuntos; al guardar muestra el numero | Todo miembro (la opcion de terceros, solo mesa de entradas y `admin`) |
+| `/financiadores/tickets/:id` | Detalle: estado, area, prioridad, hilo, adjuntos, historial y acciones segun el estado y el permiso | Quien puede ver el ticket |
+| `/financiadores/tickets?vista=configuracion` | Configuracion: areas con integrantes y referente, y motivos con tipos y area destino | `admin` |
+
+Las acciones que muestra el detalle las calcula el servidor (`acciones`); el frontend no decide permisos.
+
+## Entidades y endpoints
+
+Modelos (app `apps.ticketera`, detalle en [`MODELO-DE-DATOS.md`](../../MODELO-DE-DATOS.md#ticketera--9-modelos)): `TipoSolicitante`, `AreaTicketera`, `IntegranteArea`, `MotivoTicket`, `ContadorTicket`, `Ticket`, `ComentarioTicket`, `AdjuntoTicket`, `EventoTicket`.
+
+Los nombres llevan `Ticketera`/`Ticket` para no chocar con `instituciones.Area`, que es el area del hospital y no tiene relacion con estas.
+
+API bajo `/api/ticketera/`. Listados, alta y contexto reciben `financiador=<id>`; las rutas de detalle resuelven la organizacion desde el objeto.
+
+| Endpoint | Metodo | Uso |
+|---|---|---|
+| `contexto/` | GET | Permisos del usuario, tipos, motivos y areas activos, canales, estados, prioridades y limites de adjuntos. Dispara la carga inicial del catalogo |
+| `tickets/` | GET | Lista: `vista=mios\|bandeja`, `estado`, `area`, `motivo`, `prioridad`, `desde`, `hasta`, `search`, paginada |
+| `tickets/` | POST | Alta (multipart o JSON) con `archivos` opcionales |
+| `tickets/{id}/` | GET | Detalle con comentarios, adjuntos, historial y `acciones` |
+| `tickets/{id}/tomar/` | POST | Recibido → En analisis |
+| `tickets/{id}/comentarios/` | POST | `texto`, `interno`, `archivos` |
+| `tickets/{id}/pedir-dato/` | POST | `texto`, `archivos` |
+| `tickets/{id}/solucionar/` | POST | `texto` |
+| `tickets/{id}/derivar/` | POST | `area`, `motivo` |
+| `tickets/{id}/prioridad/` | POST | `prioridad` |
+| `adjuntos/{id}/descargar/` | GET | El archivo |
+| `areas/`, `areas/{id}/` | GET, POST, PATCH | Configuracion de areas e integrantes (solo `admin`). Incluye inactivas |
+| `motivos/`, `motivos/{id}/` | GET, POST, PATCH | Configuracion de motivos (solo `admin`). Incluye inactivos |
+| `usuarios/` | GET | Miembros activos del financiador, para elegir integrantes (solo `admin`) |
+
+No hay `DELETE` en ningun recurso. Una regla violada responde 400 con `{detail}`. El historial es solo lectura: no hay endpoint que lo modifique, el modelo rechaza `update` y `delete`, y el admin de Django muestra areas, motivos, tickets y eventos solo para lectura.
+
+## Configuracion
+
+Variables de entorno del backend (tambien en [`DESPLIEGUE.md`](../../DESPLIEGUE.md)):
+
+| Variable | Por defecto | Que controla |
+|---|---|---|
+| `TICKETERA_ADJUNTO_MAX_BYTES` | `10485760` (10 MB) | Tamaño maximo por archivo, en bytes |
+| `TICKETERA_ADJUNTO_TIPOS` | `pdf,jpg,jpeg,png,webp` | Extensiones permitidas, separadas por coma. Solo rigen las que el sistema sabe validar por contenido: `pdf`, `jpg`, `jpeg`, `png`, `webp` y `txt` |
+| `TICKETERA_ADJUNTOS_POR_ENVIO` | `5` | Cantidad maxima de archivos en un mismo envio |
+
+El catalogo (areas, integrantes, motivos) no usa variables: se cambia desde la pantalla de configuracion y no requiere deploy.
+
+## Integraciones
+
+- **Financiadores**: la membresia (`MembresiaFinanciador`, `rol_financiador`) es el unico control de acceso; la ticketera no toca el esquema de membresias.
+- **Almacenamiento privado** (`config/almacenamiento.py`) y validacion de archivos (`apps/common.py`): los mismos que usan otros adjuntos, sin reutilizar `ArchivoClinico` ni sus vistas.
+- **Casos**: `ItemFila.ticket` es el turno de la fila de espera y no tiene relacion con la ticketera.
+- **Simulacion «Ver como»**: las claves a `Usuario` del modulo estan clasificadas en `apps/simulacion/contexto.py`.
+- No integra padron, correo ni el portal del paciente.
+
+## Limitaciones conocidas
+
+- Sin notificaciones: ni el area se entera de un ticket nuevo ni el solicitante de un pedido de dato, salvo que entren a mirar.
+- El solicitante de un ticket de un tercero es quien lo cargo: la respuesta al pedido de un dato la escribe esa persona de la mesa de entradas, no el tercero.
+- El motivo de una derivacion queda en el historial y lo ve tambien quien cargo el ticket.
+- Un ticket no se reabre; si el problema vuelve, se carga uno nuevo.
+- No hay edicion de la descripcion, del motivo ni del solicitante despues del alta.
+- La carga inicial del catalogo no se vuelve a ejecutar si la organizacion ya tiene areas: un motivo nuevo del catalogo de referencia se agrega a mano.
+- Tipo de adjunto limitado a lo que se valida por contenido (ver variables).
+- Simulacion «Ver como»: un ticket cargado mientras un superusuario simula una cuenta queda a nombre del superusuario, porque `Ticket.creado_por` es un dato de autoria.
+- En pantallas angostas la barra de pestañas se desplaza de costado; con las cuatro pestañas del administrador, «Configuracion» puede quedar parcialmente fuera de vista hasta desplazarla.
+
+## Puntos a validar
+
+- Si «Compras» debe ser destino de algun motivo inicial (hoy existe como area sin motivos).
+- Si la derivacion debe ocultar su motivo al solicitante.
+- Si se mantiene «Solucionar» desde «Esperando un dato tuyo». Se agrego para que un ticket no quede trabado cuando el solicitante no responde; se quita sin cambios en los datos.
+- Si el area de la mesa de entradas necesita tiempos de respuesta o vencimientos (no hay en esta entrega).
+- Cuando se ofrece la variante para instituciones y el portal del paciente (#358).

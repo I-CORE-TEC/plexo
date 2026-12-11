@@ -207,3 +207,37 @@ Situación de la atención en curso que requiere que alguien intervenga, calcula
 **Agenda**:
 Lo que se reserva en un horario: un profesional o un recurso, como un equipo o un consultorio. Se elige por su nombre, sea de profesional o de recurso.
 _Evitar_: Profesional, para referirse a la agenda; un profesional puede no tener agenda y un recurso no es un profesional.
+
+## Ticketera
+
+**Ticketera**:
+Módulo de mesa de entradas digital de una organización: registra pedidos y consultas como tickets, los dirige al área que corresponde según el motivo y conserva su historial. Hoy se resuelve para el financiador. Ficha: [`docs/funcionalidades/ticketera/README.md`](docs/funcionalidades/ticketera/README.md).
+_Evitar_: Mesa de ayuda, helpdesk, cuando se hable del módulo en pantalla; el menú se llama Mesa de entradas.
+
+**Ticket**:
+Pedido o consulta registrado en la ticketera, con número de seguimiento por organización (`T-00001`), motivo, área actual, estado y prioridad. Su historial no se edita. No tiene relación con `ItemFila.ticket` de los casos, que es el número de turno de la fila de espera.
+_Evitar_: Caso, que es el recorrido de un paciente por un circuito asistencial; turno, que es una reserva de agenda.
+
+**Motivo**:
+Razón de consulta que elige quien carga un ticket. Define a qué tipos de solicitante se ofrece y a qué área llega. «Otros» siempre existe y llega a la mesa de entradas. Se desactiva, no se borra.
+_Evitar_: Categoría, tipo de ticket; el tipo es el del solicitante.
+
+**Área de la ticketera**:
+Grupo de personas del financiador que atiende los tickets de ciertos motivos. Se configura en la ticketera y es distinta de `instituciones.Area`, que es un área del hospital. Una persona integra un área con el rol que ya tiene en el financiador, y el referente del área además marca la prioridad.
+_Evitar_: Área, sin aclarar de cuál de las dos se habla; equipo.
+
+**Derivar**:
+Pasar un ticket de su área actual a otra área activa de la misma organización, con el motivo de la derivación. El ticket queda Recibido en el área nueva y conserva su historial. Es distinto de derivar un caso a otro establecimiento.
+_Evitar_: Reasignar, que no cambia de área.
+
+**Referente**:
+Integrante de un área de la ticketera, con rol operador o administrador, marcado para fijar la prioridad (Normal o Alta) de los tickets de su área.
+_Evitar_: Jefe de área, que es un rol del hospital.
+
+**Mesa de entradas**:
+Área de la ticketera que recibe los tickets del motivo «Otros» y cuyos operadores cargan tickets a nombre de terceros que llegan por papel, mail o teléfono. La crea la carga inicial del catálogo y no se desactiva.
+_Evitar_: Admisión, que es la recepción del paciente en el hospital.
+
+**Solicitante**:
+Quien hizo un pedido, o para quien se cargó el ticket. No es un rol ni una cuenta propia: en el sistema es quien cargó el ticket, aunque el pedido sea de un afiliado, un prestador u otra persona sin acceso. El tipo de solicitante (afiliado, prestador, otro, personal interno) sólo decide qué motivos se ofrecen.
+_Evitar_: Usuario, paciente.
