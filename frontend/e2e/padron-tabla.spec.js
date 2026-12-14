@@ -112,6 +112,41 @@ test("vista: la entrada nueva hidrata antes de consultar y cambiar filtros no au
   await expect.poll(() => preferencias.length).toBe(1);
 });
 
+test("vista: un borrador de búsqueda prevalece aunque la vista guardada llegue antes del debounce", async ({ page }) => {
+  const { consultas, escrituras } = await portalPadronMock(page);
+  const rutaVista = "**/api/financiadores/21/padron/vista/";
+  let responderVista;
+  const liberarVista = new Promise((resolve) => { responderVista = resolve; });
+  await page.route(rutaVista, async (route) => {
+    await liberarVista;
+    await route.fulfill({ json: { ...vistaGuardada, filtros: { estado: "todos", flt_localidad: "Ciudad guardada" } } });
+  });
+  const inicio = new Date("2026-10-01T12:00:00Z");
+  await page.clock.install({ time: inicio });
+  const pedidoVista = page.waitForRequest(rutaVista);
+  await page.goto("/financiadores/padron?financiador=21");
+  await pedidoVista;
+  await page.clock.pauseAt(new Date(inicio.getTime() + 60_000));
+  const buscar = page.getByRole("searchbox", { name: "Buscar por afiliado, documento o nombre", exact: true });
+  await buscar.fill("Búsqueda propia");
+  await expect(page.getByText("Aplicando filtros…")).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("search")).toBe(false);
+
+  const respuestaVista = page.waitForResponse(rutaVista);
+  responderVista();
+  await respuestaVista;
+  await page.clock.resume();
+  await expect.poll(() => consultas.at(-1)?.query.search).toBe("Búsqueda propia");
+  await expect(buscar).toHaveValue("Búsqueda propia");
+  const rutaAplicada = new URL(page.url()).searchParams;
+  expect(rutaAplicada.get("search")).toBe("Búsqueda propia");
+  expect(rutaAplicada.has("estado")).toBe(false);
+  expect(rutaAplicada.has("flt_localidad")).toBe(false);
+  expect(rutaAplicada.has("columnas")).toBe(false);
+  expect(consultas.at(-1).query).toMatchObject({ estado: "vigentes" });
+  expect(escrituras).toHaveLength(0);
+});
+
 test("vista: otra cuenta o financiador sin preferencia conserva defaults; un PUT fallido se anuncia", async ({ page }) => {
   const first = await portalPadronMock(page, { userId: 10, vistas: { "10:21": vistaGuardada }, fallaGuardado: true });
   await page.goto("/financiadores/padron?financiador=21");
