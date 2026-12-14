@@ -5,7 +5,7 @@ reescriba el resultado de otro; no hace idempotente al servidor SMTP.
 """
 import logging
 import uuid
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -19,6 +19,7 @@ from .models import CorreoInstitucionalOutbox
 log = logging.getLogger(__name__)
 Estado = CorreoInstitucionalOutbox.Estado
 TERMINALES = (Estado.ENVIADO, Estado.DESCARTADO, Estado.ERROR)
+TIPOS_ENTREGA = frozenset({"entrega-proveedor", "entrega-afiliado"})
 
 
 def politica():
@@ -75,6 +76,22 @@ def encolar(solicitud):
     return CorreoInstitucionalOutbox.objects.create(
         solicitud=solicitud, disponible_en=ahora,
         vence=ahora + timedelta(seconds=getattr(settings, f"INSTITUCIONAL_{proposito}_TIMEOUT")),
+    )
+
+
+def encolar_entrega(tipo, entrega_id, vigente_hasta):
+    """Intención de correo de Compras, con el mismo worker y política de reintentos."""
+    from .credenciales import CorreoInstitucionalNoDisponible
+
+    politica()
+    if tipo not in TIPOS_ENTREGA or type(entrega_id) is not int or entrega_id <= 0:
+        raise CorreoInstitucionalNoDisponible()
+    ahora = timezone.now()
+    vence = timezone.make_aware(datetime.combine(vigente_hasta + timedelta(days=1), time.min))
+    if vence <= ahora:
+        raise CorreoInstitucionalNoDisponible()
+    return CorreoInstitucionalOutbox.objects.create(
+        solicitud={"tipo": tipo, "entrega_id": entrega_id}, disponible_en=ahora, vence=vence,
     )
 
 

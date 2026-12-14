@@ -1,6 +1,7 @@
 """Bandeja paginada y ficha de Compras en el ámbito del financiador."""
 from django.db import transaction
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import Case, Exists, IntegerField, OuterRef, Q, Value, When
+from django.utils import timezone
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiTypes, extend_schema
@@ -11,6 +12,7 @@ from rest_framework.response import Response
 
 from . import models as m
 from .compras import dias_amparo, registrar_evento
+from . import entrega_compra
 from .permisos import requerir_financiador
 from .ordenes_compra import perfil_compras, requerir_perfil
 
@@ -26,13 +28,14 @@ class CasoCompraSerializer(serializers.ModelSerializer):
     amparo_limite = serializers.DateField(source="pedido.amparo_limite")
     dias_amparo = serializers.SerializerMethodField()
     aviso_cobertura = serializers.SerializerMethodField()
+    aviso_manual_pendiente = serializers.BooleanField(default=False)
 
     class Meta:
         model = m.CasoCompra
         fields = (
             "id", "afiliado", "numero_afiliado", "autorizacion", "tipo_producto", "producto",
             "con_recupero", "urgente", "amparo_limite", "dias_amparo", "periodo", "cantidad",
-            "fecha_retiro", "estado", "aviso_cobertura", "creado",
+            "fecha_retiro", "estado", "aviso_cobertura", "aviso_manual_pendiente", "creado",
         )
 
     def get_producto(self, obj) -> str:
@@ -110,7 +113,12 @@ class ComprasMixin:
             if numero.isascii() and numero.isdecimal() and len(numero) <= 18:
                 condicion |= Q(pk=int(numero)) | Q(pedido__solicitud__caso_id=int(numero))
             qs = qs.filter(condicion).distinct()
-        qs = qs.annotate(prioridad=Case(
+        pendientes = m.TareaAvisoEntregaCompra.objects.filter(
+            entrega__orden__caso_id=OuterRef("pk"), entrega__cerrada_en__isnull=True,
+            entrega__orden__anulada_en__isnull=True, entrega__vence__gte=timezone.localdate(),
+            entrega__orden__caso__estado=m.CasoCompra.Estado.PARA_RETIRAR, avisado_en__isnull=True,
+        )
+        qs = qs.annotate(aviso_manual_pendiente=Exists(pendientes), prioridad=Case(
             When(pedido__amparo_limite__isnull=False, then=Value(0)),
             When(pedido__urgente=True, then=Value(1)),
             default=Value(2), output_field=IntegerField(),
@@ -125,11 +133,17 @@ class ComprasMixin:
         rol = requerir_financiador(request.user, org.pk)
         qs = casos_financiador(org).prefetch_related("historial__usuario")
         caso = get_object_or_404(qs, pk=compra_id)
+        activa = entrega_compra.entrega_vigente(entrega_compra.orden_vigente(caso))
+        puede_cancelar_entrega = activa and entrega_compra.vencida(activa) and caso.estado in (
+            m.CasoCompra.Estado.ESPERANDO_PAGO, m.CasoCompra.Estado.PARA_RETIRAR,
+        )
         return Response({
             **FichaCompraSerializer(caso).data,
             "puede_anular": perfil_compras(request.user, org) == m.PerfilCompras.JEFE
-                and caso.estado == m.CasoCompra.Estado.POR_COTIZAR
-                and not caso.selecciones.filter(estado__in=["pendiente", "habilitada"]).exists(),
+                and bool(puede_cancelar_entrega or (
+                    caso.estado == m.CasoCompra.Estado.POR_COTIZAR
+                    and not caso.selecciones.filter(estado__in=["pendiente", "habilitada"]).exists()
+                )),
             "puede_descargar_oficio": rol in ("admin", "operador"),
         })
 
@@ -147,8 +161,11 @@ class ComprasMixin:
         if caso.estado == m.CasoCompra.Estado.ANULADO and caso.motivo_anulacion == motivo:
             return Response(FichaCompraSerializer(caso).data)
         anterior = caso.estado
-        if anterior != m.CasoCompra.Estado.POR_COTIZAR or caso.selecciones.filter(estado__in=["pendiente", "habilitada"]).exists():
-            raise ValidationError("Solo se puede anular un caso que todavía está por cotizar.")
+        en_cotizacion = anterior == m.CasoCompra.Estado.POR_COTIZAR and not caso.selecciones.filter(
+            estado__in=["pendiente", "habilitada"],
+        ).exists()
+        if not en_cotizacion and not entrega_compra.cerrar_entrega_vencida(caso, request.user, m.CasoCompra.MotivoAnulacion(motivo).label):
+            raise ValidationError("Solo se puede anular un caso por cotizar sin selección o con una autorización vencida sin retiro.")
         caso.estado = m.CasoCompra.Estado.ANULADO
         caso.motivo_anulacion = motivo
         caso.save(update_fields=["estado", "motivo_anulacion"])

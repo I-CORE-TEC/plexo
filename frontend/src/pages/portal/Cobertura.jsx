@@ -13,7 +13,11 @@ function Autorizacion({ a, ultimo }) {
   const cantidad = a.estado === "aprobada" ? `${a.cantidad_aprobada} de ${a.cantidad_solicitada} aprobadas` : `${a.cantidad_solicitada} solicitadas`;
   const detalle = [cantidad, vigencia(a), a.estado === "rechazada" && a.motivo ? `Motivo: ${a.motivo}` : null].filter(Boolean).join(" · ");
   return <li><Fila titulo={a.prestacion} detalle={detalle}
-    extremo={<Insignia tono={TONO_AUTORIZACION[a.estado] || "gris"}>{a.estado_display}</Insignia>} ultimo={ultimo} /></li>;
+    extremo={<Insignia tono={TONO_AUTORIZACION[a.estado] || "gris"}>{a.estado_display}</Insignia>} ultimo={ultimo && !a.retiros?.length} />
+    {a.retiros?.map((retiro, i) => <Fila key={`${retiro.desde}:${i}`} titulo={`Retiro de ${retiro.producto}`}
+      detalle={`${retiro.lugar} · Del ${diaMesAnio(retiro.desde)} al ${diaMesAnio(retiro.hasta)}`}
+      ultimo={ultimo && i === a.retiros.length - 1} />)}
+  </li>;
 }
 
 function Copago({ c, ultimo }) {

@@ -160,7 +160,7 @@ class OrdenesCompraTests(OrdenesCompraSetup, APITestCase):
         self.assertEqual(self.client.put(url, valores, format="json").status_code, 403)
         self.client.force_authenticate(self.jefe)
         self.assertEqual(self.client.put(url, valores, format="json").status_code, 200)
-        self.assertEqual(self.client.get(url).data, valores)
+        self.assertEqual(self.client.get(url).data, {**valores, "vigencia_entrega_dias": 30, "aviso_entrega_email": True})
         usuarios = f"/api/financiadores/{self.financiador.pk}/usuarios/"
         respuesta = self.client.post(usuarios, {
             "email": self.cargador.email, "nombre": "Compras de prueba", "rol": "operador", "perfil_compras": "jefe",

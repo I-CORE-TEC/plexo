@@ -195,10 +195,13 @@ def _enlace(ruta, **datos):
     return f"{settings.INSTITUCIONAL_URL_BASE.rstrip('/')}/{ruta}#{urlencode(datos)}"
 
 
-def _enviar(destino, asunto, cuerpo):
+def _enviar(destino, asunto, cuerpo, *, adjunto=None):
     try:
         conexion = get_connection(timeout=settings.EMAIL_TIMEOUT)
-        enviados = EmailMessage(asunto, cuerpo, settings.DEFAULT_FROM_EMAIL, [destino], connection=conexion).send()
+        correo = EmailMessage(asunto, cuerpo, settings.DEFAULT_FROM_EMAIL, [destino], connection=conexion)
+        if adjunto:
+            correo.attach(*adjunto)
+        enviados = correo.send()
         return "enviado" if enviados == 1 else "error"
     except SMTPRecipientsRefused as error:
         codigos = [respuesta[0] for respuesta in error.recipients.values()]
@@ -227,6 +230,11 @@ def procesar_solicitud_correo(solicitud):
 
     estado = CorreoInstitucionalOutbox.Estado
     tipo = solicitud.get("tipo")
+    from .correo_outbox import TIPOS_ENTREGA
+    if tipo in TIPOS_ENTREGA:
+        from apps.financiadores.entrega_compra import procesar_correo_entrega
+
+        return procesar_correo_entrega(tipo, solicitud.get("entrega_id"), _enviar)
     if tipo not in {"invitacion", "recuperacion", "email", "email-confirmado"}:
         return estado.DESCARTADO
     if "usuario_id" in solicitud:

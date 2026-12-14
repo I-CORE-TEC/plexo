@@ -23,10 +23,12 @@ class ParametrosCompraSerializer(serializers.ModelSerializer):
     minimo_presupuestos = serializers.IntegerField(min_value=1, max_value=32767)
     umbral_gerencia = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), allow_null=True)
     motivos_excepcion = serializers.ListField(child=serializers.CharField(max_length=160), max_length=50)
+    vigencia_entrega_dias = serializers.IntegerField(min_value=1, max_value=365, required=False)
+    aviso_entrega_email = serializers.BooleanField(required=False)
 
     class Meta:
         model = m.ParametrosCompras
-        fields = ("minimo_presupuestos", "umbral_gerencia", "motivos_excepcion")
+        fields = ("minimo_presupuestos", "umbral_gerencia", "motivos_excepcion", "vigencia_entrega_dias", "aviso_entrega_email")
 
     def validate_motivos_excepcion(self, valores):
         if len({v.casefold() for v in valores}) != len(valores):

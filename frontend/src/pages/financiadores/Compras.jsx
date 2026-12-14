@@ -7,6 +7,7 @@ import { fechaHora } from "@/lib/format";
 import { TIPOS_COMPRA } from "./DatosPedidoCompra";
 import CotizacionCompra from "./CotizacionCompra";
 import ParametrosCompras from "./ParametrosCompras";
+import EntregaCompra from "./EntregaCompra";
 
 const ESTADOS = {
   por_cotizar: "Por cotizar", en_aprobacion: "En aprobación", orden_emitida: "Orden emitida",
@@ -21,6 +22,9 @@ const ACCIONES = {
   presupuesto_cargado: "Presupuesto cargado", presupuesto_elegido: "Proveedor elegido",
   gerencia_aprobo: "Gerencia aprobó la selección", gerencia_rechazo: "Gerencia rechazó la selección",
   seleccion_retirada: "Selección retirada", orden_preparada: "Orden preparada", orden_emitida: "Orden emitida", orden_anulada: "Orden anulada",
+  entrega_renovada: "Autorización de entrega renovada", entrega_emitida: "Autorización de entrega emitida",
+  entrega_espera_pago: "Esperando pago anticipado", entrega_enviada: "Entrega habilitada para retiro",
+  pago_anticipado_informado: "Pago anticipado informado", afiliado_avisado: "Afiliado avisado",
 };
 const SECCIONES = ["Pedido", "Presupuestos", "Orden", "Entrega", "Factura y pago", "Recupero", "Historial"];
 const numCaso = (id) => `CC-${String(id).padStart(4, "0")}`;
@@ -71,7 +75,7 @@ export default function Compras({ organizacion, usuarioId }) {
           <td className="px-3 py-3"><Button variant="ghost" size="sm" onClick={() => setId(c.id)}>{numCaso(c.id)}</Button></td>
           <td className="px-3 py-3"><AlertaCompra caso={c} />{c.aviso_cobertura && <p className="mt-1 text-badge-amber-fg">La cobertura termina antes del retiro</p>}</td>
           <td className="px-3 py-3">{c.afiliado} · {c.numero_afiliado}</td><td className="px-3 py-3">{c.producto} × {c.cantidad}</td>
-          <td className="px-3 py-3">{ESTADOS[c.estado]}</td><td className="px-3 py-3">{c.con_recupero ? "Con recupero" : "Sin recupero"}</td>
+          <td className="px-3 py-3">{ESTADOS[c.estado]}{c.aviso_manual_pendiente && <p className="text-badge-amber-fg">Avisar al afiliado</p>}</td><td className="px-3 py-3">{c.con_recupero ? "Con recupero" : "Sin recupero"}</td>
           <td className="px-3 py-3">{fechaHora(c.creado)}</td>
         </tr>)}</tbody>
       </table>}
@@ -143,7 +147,9 @@ function FichaCompra({ ruta, scope, id, onClose, actualizarBandeja }) {
         </li>)}</ol>}
         {["Presupuestos", "Orden"].includes(seccion) && <CotizacionCompra key={seccion} ruta={ruta} scope={[...scope, id]} seccion={seccion}
           alCambiar={() => Promise.all([consulta.refetch(), actualizarBandeja()])} />}
-        {!["Pedido", "Recupero", "Historial", "Presupuestos", "Orden"].includes(seccion) && <p className="text-texto-debil">Esta etapa todavía no está disponible.</p>}
+        {seccion === "Entrega" && <EntregaCompra ruta={ruta} scope={[...scope, id]}
+          alCambiar={() => Promise.all([consulta.refetch(), actualizarBandeja()])} />}
+        {!["Pedido", "Recupero", "Historial", "Presupuestos", "Orden", "Entrega"].includes(seccion) && <p className="text-texto-debil">Esta etapa todavía no está disponible.</p>}
         {c.puede_anular && (anular ? <form onSubmit={confirmar} className="space-y-3">
           <Field label="Motivo de anulación"><Select required value={motivo} disabled={guardando} onChange={(e) => setMotivo(e.target.value)}>
             <option value="">Seleccioná un motivo</option>

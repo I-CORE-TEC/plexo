@@ -795,6 +795,8 @@ class ParametrosCompras(models.Model):
     minimo_presupuestos = models.PositiveSmallIntegerField(default=3)
     umbral_gerencia = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     motivos_excepcion = models.JSONField(default=motivos_compra_iniciales)
+    vigencia_entrega_dias = models.PositiveSmallIntegerField(default=30)
+    aviso_entrega_email = models.BooleanField(default=True)
 
 
 class PresupuestoCompra(models.Model):
@@ -868,6 +870,8 @@ class OrdenCompra(models.Model):
     anulada_en = models.DateTimeField(null=True)
     anulada_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
     motivo_anulacion = models.CharField(max_length=500, blank=True)
+    pago_anticipado_fecha = models.DateField(null=True, blank=True)
+    pago_anticipado_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
 
     class Meta:
         ordering = ["-pk"]
@@ -875,3 +879,48 @@ class OrdenCompra(models.Model):
             models.UniqueConstraint(fields=["financiador", "numero"], name="fin_orden_compra_numero"),
             models.UniqueConstraint(fields=["caso"], condition=Q(anulada_en__isnull=True), name="fin_orden_compra_activa"),
         ]
+
+
+
+class SecuenciaEntregaCompra(models.Model):
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    anio = models.PositiveSmallIntegerField()
+    ultimo = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["financiador", "anio"], name="fin_entrega_compra_secuencia")]
+
+
+class AutorizacionEntregaCompra(models.Model):
+    orden = models.ForeignKey(OrdenCompra, related_name="autorizaciones_entrega", on_delete=models.PROTECT)
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    anterior = models.OneToOneField("self", null=True, blank=True, related_name="renovacion", on_delete=models.PROTECT)
+    numero = models.CharField(max_length=24)
+    fecha = models.DateField()
+    vence = models.DateField()
+    retiro_desde = models.DateField(null=True)
+    emitida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
+    datos_emitidos = models.JSONField()
+    aviso_publicado_en = models.DateTimeField(null=True)
+    cerrada_en = models.DateTimeField(null=True)
+    correo_proveedor = models.OneToOneField("accounts.CorreoInstitucionalOutbox", related_name="+", null=True, on_delete=models.PROTECT)
+    correo_afiliado = models.OneToOneField("accounts.CorreoInstitucionalOutbox", related_name="+", null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "numero"], name="fin_entrega_compra_numero"),
+            models.UniqueConstraint(fields=["orden"], condition=Q(cerrada_en__isnull=True), name="fin_entrega_compra_activa"),
+        ]
+
+
+class TareaAvisoEntregaCompra(models.Model):
+    class Medio(models.TextChoices):
+        TELEFONO = "telefono", "Teléfono"
+        WHATSAPP = "whatsapp", "WhatsApp"
+
+    entrega = models.OneToOneField(AutorizacionEntregaCompra, related_name="tarea_aviso", on_delete=models.PROTECT)
+    creada = models.DateTimeField(auto_now_add=True)
+    avisado_en = models.DateTimeField(null=True)
+    avisado_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    medio = models.CharField(max_length=12, choices=Medio.choices, blank=True)

@@ -1946,3 +1946,44 @@ test("Jefatura elige un presupuesto habilitado y emite una orden desde Compras",
   await ficha.getByRole("button", { name: "Emitir orden", exact: true }).click();
   await expect(ficha.getByRole("heading", { name: "OC-2026-0001 · Emitida" })).toBeVisible();
 });
+
+test("Entrega espera el pago anticipado y muestra la tarea de aviso manual", async ({ page }) => {
+  await escenario(page);
+  const caso = {
+    id: 66, afiliado: "Afiliado de prueba", numero_afiliado: "FIC-66", autorizacion: 96,
+    producto: "Producto de prueba", estado: "esperando_pago", historial: [], con_recupero: false,
+    periodo: 1, cantidad: 1, fecha_retiro: "2026-12-18", creado: "2026-12-14T12:00:00Z",
+  };
+  const entrega = { id: 9, numero: "AE-2026-0001", orden_numero: "OC-2026-0001", vence: "2027-01-13",
+    producto: caso.producto, lugar: "Farmacia de prueba · Calle 123", retiro_desde: null };
+  const ficha = { orden_id: 8, pago_anticipado: true, fecha_pago: null, entrega, historial: [],
+    puede_informar_pago: true, puede_avisar: false, puede_descargar: true };
+  await page.route("**/api/financiadores/21/compras/?**", (route) => route.fulfill({ json: lista([caso]) }));
+  await page.route("**/api/financiadores/21/compras/66/", (route) => route.fulfill({ json: caso }));
+  await page.route("**/api/financiadores/21/compras/66/entrega/", (route) => route.fulfill({ json: ficha }));
+  await page.route("**/api/financiadores/21/compras/66/pago-anticipado/", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ orden_id: 8, fecha: "2026-12-14" });
+    Object.assign(ficha, { fecha_pago: "2026-12-14", puede_informar_pago: false, puede_avisar: true });
+    Object.assign(entrega, { retiro_desde: "2026-12-18", estado_correo_proveedor: "pendiente", tarea_aviso: {} });
+    caso.estado = "para_retirar";
+    return route.fulfill({ json: entrega });
+  });
+  await page.route("**/api/financiadores/21/compras/66/aviso-entrega/", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ entrega_id: 9, medio: "whatsapp" });
+    entrega.tarea_aviso = { avisado_por: "Operador de prueba", avisado_en: "2026-12-14T12:00:00Z", medio: "whatsapp" };
+    ficha.puede_avisar = false;
+    return route.fulfill({ json: entrega });
+  });
+  await page.goto("/financiadores/compras?financiador=21");
+  await page.getByRole("button", { name: "CC-0066" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByRole("button", { name: "Entrega", exact: true }).click();
+  await expect(dialogo.getByText("Esperando pago anticipado").first()).toBeVisible();
+  await expect(dialogo.getByRole("heading", { name: "Avisar al afiliado" })).toHaveCount(0);
+  await dialogo.getByLabel("Fecha del pago anticipado").fill("2026-12-14");
+  await dialogo.getByRole("button", { name: "Confirmar pago anticipado" }).click();
+  await expect(dialogo.getByText("Retiro habilitado")).toBeVisible();
+  await elegirOpcion(dialogo.getByRole("combobox", { name: "Medio de contacto" }), "whatsapp");
+  await dialogo.getByRole("button", { name: "Registrar aviso" }).click();
+  await expect(dialogo.getByText(/Aviso registrado por Operador de prueba.*WhatsApp/)).toBeVisible();
+});
