@@ -1870,3 +1870,237 @@ for (const formato of ["sistema", "ostel"]) {
     await expect(page.getByRole("status").filter({ hasText: "Personas nuevas: sólo registro administrativo" })).toBeVisible();
   });
 }
+
+test("proveedores registra el punto de retiro y oculta los datos bancarios sin Tesorería", async ({ page }) => {
+  await escenario(page);
+  const proveedores = [];
+  await page.route("**/api/financiadores/21/proveedores/?**", (route) => route.fulfill({ json: lista(proveedores) }));
+  await page.route("**/api/financiadores/21/proveedores/", (route) => {
+    const proveedor = { id: 55, ...route.request().postDataJSON() };
+    proveedores.push(proveedor);
+    return route.fulfill({ status: 201, json: proveedor });
+  });
+  await page.route("**/api/financiadores/21/proveedores/55/", (route) =>
+    route.fulfill({ json: { ...proveedores[0], puede_tesoreria: false } }));
+  await page.goto("/financiadores/proveedores?financiador=21");
+  await page.getByRole("button", { name: "Nuevo proveedor" }).click();
+  const modal = page.getByRole("dialog");
+  await modal.getByLabel("Razón social").fill("Farmacia Ficticia");
+  await modal.getByLabel("CUIT").fill("30000000023");
+  await modal.getByLabel("Condición frente al IVA").fill("Monotributo");
+  await modal.getByLabel("Correo para órdenes").fill("ordenes@example.test");
+  await modal.getByRole("checkbox", { name: "Medicamentos" }).check();
+  await modal.getByRole("button", { name: "Agregar punto de retiro" }).click();
+  await modal.getByLabel("Nombre del punto 1").fill("Sucursal Centro");
+  await modal.getByLabel("Dirección del punto 1").fill("Calle Ficticia 100");
+  await modal.getByRole("button", { name: "Guardar proveedor" }).click();
+
+  await page.getByRole("button", { name: "Ver ficha de Farmacia Ficticia" }).click();
+  await expect(modal.getByLabel("Nombre del punto 1")).toHaveValue("Sucursal Centro");
+  await expect(modal.getByRole("button", { name: "Datos bancarios" })).toHaveCount(0);
+  expect(proveedores[0].puntos_retiro).toEqual([{ nombre: "Sucursal Centro", direccion: "Calle Ficticia 100", activo: true }]);
+});
+
+test("compras muestra el amparo, la marca de Auditoría y el historial de anulación", async ({ page }) => {
+  await escenario(page);
+  const compra = {
+    id: 27, afiliado: "Afiliado Ficticio", numero_afiliado: "FIC-27", autorizacion: 82,
+    producto: "Prótesis ficticia", estado: "por_cotizar", dias_amparo: 2, amparo_limite: "2026-12-16",
+    con_recupero: true, resolucion_recupero: "Resolución de prueba", aviso_cobertura: true,
+    periodo: 1, cantidad: 1, fecha_retiro: "2026-12-16", creado: "2026-12-14T12:00:00Z",
+    matricula_numero: "1234", matricula_tipo: "provincial", matricula_provincia: "Chaco",
+    puede_anular: true, historial: [],
+  };
+  await page.route("**/api/financiadores/21/compras/?**", (route) => route.fulfill({ json: lista([compra]) }));
+  await page.route("**/api/financiadores/21/compras/27/", (route) => route.fulfill({ json: compra }));
+  await page.route("**/api/financiadores/21/compras/27/surge/", (route) => route.fulfill({
+    json: { estado: "incompleto", avisos: [], historial: [], checklist: [], vence: "2027-12-31" },
+  }));
+  await page.route("**/api/financiadores/21/compras/27/anular/", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ motivo: "desistimiento" });
+    compra.historial.push({ id: 1, usuario: "Operador de prueba", creado: compra.creado,
+      anterior: compra.estado, nuevo: "anulado", motivo: "desistimiento" });
+    Object.assign(compra, { estado: "anulado", puede_anular: false });
+    return route.fulfill({ json: compra });
+  });
+  await page.goto("/financiadores/compras?financiador=21");
+  await expect(page.getByText("Amparo · Vence en 2 días")).toBeVisible();
+  await page.getByRole("button", { name: "CC-0027" }).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByText("1234 · provincial · Chaco")).toBeVisible();
+  await modal.getByRole("button", { name: "Recupero", exact: true }).click();
+  await expect(modal.getByText(/Con recupero · Resolución de prueba/)).toBeVisible();
+  await modal.getByRole("button", { name: "Anular caso" }).click();
+  await elegirOpcion(modal.getByRole("combobox", { name: "Motivo de anulación" }), "desistimiento");
+  await modal.getByRole("button", { name: "Confirmar anulación" }).click();
+  await expect(modal.getByText(/Por cotizar → Anulado · Desistimiento/)).toBeVisible();
+});
+
+test("Jefatura elige un presupuesto habilitado y emite una orden desde Compras", async ({ page }) => {
+  await escenario(page);
+  const caso = {
+    id: 60, afiliado: "Afiliado de prueba", numero_afiliado: "FIC-60", autorizacion: 90,
+    producto: "Órtesis de prueba", estado: "por_cotizar", con_recupero: false, historial: [],
+    periodo: 1, cantidad: 1, fecha_retiro: "2026-12-18", creado: "2026-12-14T12:00:00Z",
+  };
+  const presupuesto = { id: 5, proveedor_nombre: "Ortopedia ficticia", total: "800000.00",
+    modalidad: "anticipado", plazo_entrega: 2, menor_precio: true, elegible: true };
+  const cotizacion = {
+    presupuestos: [presupuesto], proveedores: [], parametros: { minimo_presupuestos: 3, motivos_excepcion: ["Proveedor único"] },
+    seleccion: null, ordenes: [], puntos: [], puede_elegir: true, puede_emitir: false,
+  };
+  await page.route("**/api/financiadores/21/compras/?**", (route) => route.fulfill({ json: lista([caso]) }));
+  await page.route("**/api/financiadores/21/compras/60/", (route) => route.fulfill({ json: caso }));
+  await page.route("**/api/financiadores/21/compras/60/cotizacion/", (route) => route.fulfill({ json: cotizacion }));
+  await page.route("**/api/financiadores/21/compras/60/elegir-presupuesto/", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ presupuesto_id: 5, motivo_excepcion: "Proveedor único" });
+    cotizacion.seleccion = { id: 10, presupuesto, estado: "habilitada" };
+    Object.assign(cotizacion, { puede_elegir: false, puede_emitir: true, puntos: [{ id: 7, nombre: "Centro", direccion: "Calle 123" }] });
+    return route.fulfill({ json: cotizacion.seleccion });
+  });
+  await page.route("**/api/financiadores/21/compras/60/emitir-orden/", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ seleccion_id: 10, modalidad: "anticipado", punto_id: 7 });
+    const orden = { id: 20, numero: "OC-2026-0001", fecha: "2026-12-14", total: presupuesto.total, modalidad: "anticipado",
+      entrega: "Centro · Calle 123", datos_emitidos: { proveedor: presupuesto.proveedor_nombre } };
+    cotizacion.ordenes.push(orden);
+    cotizacion.puede_emitir = false;
+    caso.estado = "orden_emitida";
+    return route.fulfill({ json: orden });
+  });
+  await page.goto("/financiadores/compras?financiador=21");
+  await page.getByRole("button", { name: "CC-0060" }).click();
+  const ficha = page.getByRole("dialog");
+  await ficha.getByRole("button", { name: "Presupuestos", exact: true }).click();
+  await expect(ficha.getByText("Menor precio", { exact: true })).toBeVisible();
+  await elegirOpcion(ficha.getByRole("combobox", { name: "Presupuesto elegido" }), "5");
+  await elegirOpcion(ficha.getByRole("combobox", { name: "Motivo para seguir con menos presupuestos" }), "Proveedor único");
+  await ficha.getByRole("button", { name: "Confirmar proveedor" }).click();
+  await expect(ficha.getByText(/Habilitada para emitir/)).toBeVisible();
+  await ficha.getByRole("button", { name: "Orden", exact: true }).click();
+  await elegirOpcion(ficha.getByRole("combobox", { name: "Punto de retiro del proveedor" }), "7");
+  await ficha.getByRole("button", { name: "Emitir orden", exact: true }).click();
+  await expect(ficha.getByRole("heading", { name: "OC-2026-0001 · Emitida" })).toBeVisible();
+});
+
+test("Factura y pago registra la constancia antes de habilitar el retiro y la tarea de aviso", async ({ page }) => {
+  await escenario(page);
+  const caso = {
+    id: 66, afiliado: "Afiliado de prueba", numero_afiliado: "FIC-66", autorizacion: 96,
+    producto: "Producto de prueba", estado: "enviado_a_pago", historial: [], con_recupero: false,
+    periodo: 1, cantidad: 1, fecha_retiro: "2026-12-18", creado: "2026-12-14T12:00:00Z",
+  };
+  const entrega = { id: 9, numero: "AE-2026-0001", orden_numero: "OC-2026-0001", vence: "2027-01-13",
+    producto: caso.producto, lugar: "Farmacia de prueba · Calle 123", retiro_desde: null };
+  const factura = { id: 88, referencia: "Factura B 00001-00000012", importe: "100.00", cargada_por: "Operador de prueba",
+    vencimiento: "2026-12-14", revisiones: [] };
+  const pagos = { orden: { numero: "OC-2026-0001" }, factura, puede_pagar: true, puede_descargar: true, facturas_rechazadas: [] };
+  const ficha = { orden_id: 8, pago_anticipado: true, fecha_pago: null, entrega, historial: [],
+    puede_avisar: false, puede_descargar: true };
+  await page.route("**/api/financiadores/21/compras/?**", (route) => route.fulfill({ json: lista([caso]) }));
+  await page.route("**/api/financiadores/21/compras/66/", (route) => route.fulfill({ json: caso }));
+  await page.route("**/api/financiadores/21/compras/66/entrega/", (route) => route.fulfill({ json: ficha }));
+  await page.route("**/api/financiadores/21/compras/66/factura-pago/", (route) => route.fulfill({ json: pagos }));
+  await page.route("**/api/financiadores/21/compras/66/registrar-pago/", (route) => {
+    const body = route.request().postData();
+    expect(body).toContain("comprobante.pdf");
+    expect(body).toContain("PAGO-DE-PRUEBA");
+    factura.pago = { id: 2, fecha: "2026-12-14", numero_orden_pago: "PAGO-DE-PRUEBA", registrado_por: "Tesorería de prueba" };
+    pagos.puede_pagar = false;
+    Object.assign(ficha, { fecha_pago: "2026-12-14", puede_avisar: true });
+    Object.assign(entrega, { retiro_desde: "2026-12-18", estado_correo_proveedor: "pendiente", tarea_aviso: {} });
+    caso.estado = "para_retirar";
+    return route.fulfill({ json: factura.pago });
+  });
+  await page.route("**/api/financiadores/21/compras/66/aviso-entrega/", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ entrega_id: 9, medio: "whatsapp" });
+    entrega.tarea_aviso = { avisado_por: "Operador de prueba", avisado_en: "2026-12-14T12:00:00Z", medio: "whatsapp" };
+    ficha.puede_avisar = false;
+    return route.fulfill({ json: entrega });
+  });
+  await page.goto("/financiadores/compras?financiador=21");
+  await page.getByRole("button", { name: "CC-0066" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByRole("button", { name: "Entrega", exact: true }).click();
+  await expect(dialogo.getByText("Esperando pago anticipado")).toBeVisible();
+  await expect(dialogo.getByRole("heading", { name: "Avisar al afiliado" })).toHaveCount(0);
+  await dialogo.getByRole("button", { name: "Factura y pago", exact: true }).click();
+  await dialogo.getByLabel("Fecha de pago").fill("2026-12-14");
+  await dialogo.getByLabel("Número de orden de pago").fill("PAGO-DE-PRUEBA");
+  await dialogo.getByLabel("Comprobante de pago en PDF").setInputFiles({
+    name: "comprobante.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 prueba"),
+  });
+  await dialogo.getByRole("button", { name: "Registrar constancia de pago" }).click();
+  await expect(dialogo.getByRole("heading", { name: "Pago registrado" })).toBeVisible();
+  await dialogo.getByRole("button", { name: "Entrega", exact: true }).click();
+  await expect(dialogo.getByText("Retiro habilitado")).toBeVisible();
+  await elegirOpcion(dialogo.getByRole("combobox", { name: "Medio de contacto" }), "whatsapp");
+  await dialogo.getByRole("button", { name: "Registrar aviso" }).click();
+  await expect(dialogo.getByText(/Aviso registrado por Operador de prueba.*WhatsApp/)).toBeVisible();
+});
+
+test("una diferencia de factura exige decisión de Jefatura antes del pase a Tesorería", async ({ page }) => {
+  await escenario(page);
+  const caso = {
+    id: 70, afiliado: "Afiliado ficticio", numero_afiliado: "FIC-70", autorizacion: 98,
+    producto: "Prótesis de prueba", estado: "factura_observada", historial: [], con_recupero: true,
+    periodo: 1, cantidad: 1, tipo_producto: "protesis", fecha_retiro: "2026-12-18", creado: "2026-12-14T12:00:00Z",
+  };
+  const factura = { id: 90, referencia: "Factura B 00001-00000001", importe: "132000.00", cargada_por: "Operación",
+    vencimiento: "2026-12-31", revisiones: [] };
+  const ficha = { orden: { numero: "OC-2026-0002" }, factura, puede_revisar: true, facturas_rechazadas: [],
+    control: { advertencias: [], filas: [{ campo: "total", orden: "100000.00", remito: null, factura: "132000.00",
+      coincide: false, diferencia_importe: "32000.00" }] } };
+  await page.route("**/api/financiadores/21/compras/?**", (route) => route.fulfill({ json: lista([caso]) }));
+  await page.route("**/api/financiadores/21/compras/70/", (route) => route.fulfill({ json: caso }));
+  await page.route("**/api/financiadores/21/compras/70/factura-pago/", (route) => route.fulfill({ json: ficha }));
+  await page.route("**/api/financiadores/21/compras/70/revisar-factura/", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ factura_id: 90, decision: "aceptar", motivo: "Ajuste autorizado" });
+    ficha.puede_enviar = true;
+    ficha.puede_revisar = false;
+    factura.revisiones = [{ id: 2, decision: "aceptar", motivo: "Ajuste autorizado", usuario: "Jefatura" }];
+    return route.fulfill({ json: factura.revisiones[0] });
+  });
+  await page.goto("/financiadores/compras?financiador=21");
+  await page.getByRole("button", { name: "CC-0070" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByRole("button", { name: "Factura y pago", exact: true }).click();
+  await expect(dialogo.getByText("Diferencia", { exact: true })).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: "Enviar a Tesorería" })).toHaveCount(0);
+  await elegirOpcion(dialogo.getByRole("combobox", { name: "Acción de Jefatura" }), "aceptar");
+  await dialogo.getByLabel("Motivo de la revisión").fill("Ajuste autorizado");
+  await dialogo.getByRole("button", { name: "Registrar revisión" }).click();
+  await expect(dialogo.getByRole("button", { name: "Enviar a Tesorería" })).toBeVisible();
+});
+
+test("Seguimiento SURGE abre el legajo y habilita registrar una presentación manual", async ({ page }) => {
+  await escenario(page);
+  const caso = { id: 73, afiliado: "Afiliado de prueba", producto: "Producto de prueba", estado: "pagado",
+    con_recupero: true, resolucion_recupero: "Resolución ficticia", historial: [] };
+  const fila = { caso: 73, afiliado: caso.afiliado, numero_afiliado: "FIC-73", estado: "listo",
+    vence: "2027-09-30", pagado: "512000.00", esperado: "498300.00", otorgado: null, no_recuperado: "512000.00",
+    avisos: [{ tipo: "vencimiento", dias: 30 }] };
+  const ficha = { ...fila, historial: [], checklist: [{ clave: "constancia_pago", titulo: "Constancia de pago",
+    completo: true, fuente: "Caso de compra", obligatorio: true, editable: false }], puede_presentar: true, puede_descargar: true };
+  await page.route("**/api/financiadores/21/recuperos-surge/?**", (route) => route.fulfill({ json: {
+    ...lista([fila]), resumen: { listo: { cantidad: 1, pagado: fila.pagado, esperado: fila.esperado, otorgado: "0.00", no_recuperado: fila.no_recuperado } },
+    proximos_vencimientos: [fila],
+  } }));
+  await page.route("**/api/financiadores/21/compras/73/", (route) => route.fulfill({ json: caso }));
+  await page.route("**/api/financiadores/21/compras/73/surge/", (route) => route.fulfill({ json: ficha }));
+  await page.route("**/api/financiadores/21/compras/73/surge/estado/", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ accion: "presentar", numero: "SOL-FICTICIA", fecha: "2027-09-01" });
+    Object.assign(ficha, { estado: "presentado", numero_surge: "SOL-FICTICIA", presentado_en: "2027-09-01", puede_presentar: false });
+    return route.fulfill({ json: ficha });
+  });
+  await page.goto("/financiadores/recuperos-surge?financiador=21");
+  await expect(page.getByRole("heading", { name: "Próximos vencimientos" })).toBeVisible();
+  await expect(page.getByText("Vence en 30 días")).toBeVisible();
+  await page.getByRole("table").getByRole("link", { name: "CC-0073" }).click();
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo.getByText("Constancia de pago")).toBeVisible();
+  await dialogo.getByRole("button", { name: "Registrar presentación manual" }).click();
+  await dialogo.getByLabel("Número de solicitud SURGE").fill("SOL-FICTICIA");
+  await dialogo.getByLabel("Fecha de presentación").fill("2027-09-01");
+  await dialogo.getByRole("button", { name: "Registrar presentación", exact: true }).click();
+  await expect(dialogo.getByText("SOL-FICTICIA", { exact: false })).toBeVisible();
+});

@@ -177,10 +177,15 @@ class MigracionAuditoriaMedicaTests(TransactionTestCase):
             MigrationExecutor(connection).migrate(finales)
             despues = m.MembresiaFinanciador.objects.values().get(pk=fila.pk)
             self.assertFalse(despues.pop("auditoria_medica"))
+            self.assertFalse(despues.pop("tesoreria_proveedores"))
+            self.assertEqual(despues.pop("perfil_compras"), "")
             self.assertEqual(despues, antes)
-            # El modelo histórico omite la nueva columna: comprobar default de DB.
+            # El modelo histórico omite las nuevas columnas: comprobar defaults de DB.
             nueva = historica.objects.create(financiador_id=org.pk, usuario_id=otro.pk, rol="auditor")
-            self.assertFalse(m.MembresiaFinanciador.objects.get(pk=nueva.pk).auditoria_medica)
+            actual = m.MembresiaFinanciador.objects.get(pk=nueva.pk)
+            self.assertFalse(actual.auditoria_medica)
+            self.assertFalse(actual.tesoreria_proveedores)
+            self.assertEqual(actual.perfil_compras, "")
             from .permisos import puede_consultar_prescripciones
             self.assertFalse(puede_consultar_prescripciones(usuario, org.pk))
             self.assertFalse(puede_consultar_prescripciones(otro, org.pk))

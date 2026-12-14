@@ -90,3 +90,12 @@ test("sin desborde horizontal en 390 px", async ({ page }) => {
   const ancho = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(ancho[0]).toBeLessThanOrEqual(ancho[1]);
 });
+
+test("el trámite muestra el producto, el lugar y las fechas del retiro autorizado", async ({ page }) => {
+  await ir(page, [{ ...CON_DATOS, autorizaciones: [{ ...CON_DATOS.autorizaciones[0], retiros: [{
+    producto: "Producto de prueba", lugar: "Farmacia de prueba · Calle 123", desde: "2026-12-18", hasta: "2027-01-13",
+  }] }] }]);
+  const fila = page.getByRole("listitem").filter({ hasText: "Retiro de Producto de prueba" });
+  await expect(fila).toContainText("Farmacia de prueba · Calle 123");
+  await expect(fila).toContainText("Del 18/12/2026 al 13/01/2027");
+});

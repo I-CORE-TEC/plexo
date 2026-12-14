@@ -6,16 +6,18 @@ cuenta, y el registro de la institución (ciudadano o caso) no puede ser de otra
 persona. Nunca se devuelven justificación, evidencia, número externo ni el caso.
 """
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from apps.accounts.models import Usuario
 from apps.casos.models import Caso
 from apps.financiadores.models import (
-    AfiliacionCaso, Afiliado, Convenio, Financiador, Plan, PrestacionComun,
+    AfiliacionCaso, Afiliado, AutorizacionEntregaCompra, CasoCompra, Convenio, Financiador,
+    OrdenCompra, PedidoCompraAutorizado, Plan, PrestacionComun, PresupuestoCompra, Proveedor, SeleccionCompra,
     ReservaCobertura, SolicitudAutorizacion, VinculoCiudadano,
 )
 from apps.finanzas.models import Prestacion
@@ -144,6 +146,52 @@ class AutorizacionesYCopagosTests(RedBase):
             self.assertNotIn(f'"{clave}"', texto)
         for valor in ("Dato interno", "Acta interna", "EXT-9", "Consulta interna"):
             self.assertNotIn(valor, texto)
+
+    def test_retiro_solo_en_la_autorizacion_propia_y_publicada(self):
+        hoy = timezone.localdate()
+        proveedor = Proveedor.objects.create(
+            financiador=self.financiador, razon_social="Farmacia de prueba", cuit="30000000023",
+            condicion_iva="Monotributo", rubros=["medicamentos"], correo_ordenes="ordenes@example.test",
+            modalidad="anticipado",
+        )
+        propia = self.solicitud(ciudadano=self.en_central)
+        ajena = self.solicitud(ciudadano=self.otra)
+        sin_publicar = self.solicitud(ciudadano=self.en_central)
+        for index, (solicitud, publica) in enumerate(((propia, True), (ajena, True), (sin_publicar, False)), 1):
+            pedido = PedidoCompraAutorizado.objects.create(
+                solicitud=solicitud, tipo_producto="medicamento", tiene_recupero=False,
+                matricula_numero="1234", matricula_tipo="nacional",
+            )
+            caso = CasoCompra.objects.create(
+                pedido=pedido, periodo=1, cantidad=1, fecha_retiro=hoy,
+                estado="para_retirar" if publica else "esperando_pago",
+            )
+            presupuesto = PresupuestoCompra.objects.create(
+                caso=caso, proveedor=proveedor, total=100, plazo_entrega=1, modalidad="anticipado",
+                documento_ruta="interno.pdf", cargado_por=self.staff,
+            )
+            seleccion = SeleccionCompra.objects.create(
+                caso=caso, presupuesto=presupuesto, estado="consumida", requiere_por_monto=False,
+                requiere_por_precio=False, elegida_por=self.staff,
+            )
+            orden = OrdenCompra.objects.create(
+                caso=caso, financiador=self.financiador, seleccion=seleccion, proveedor=proveedor,
+                numero=f"OC-0000-{index:04d}", fecha=hoy, total=100, modalidad="anticipado",
+                entrega="Calle de prueba 100", datos_emitidos={}, emitida_por=self.staff,
+            )
+            AutorizacionEntregaCompra.objects.create(
+                orden=orden, financiador=self.financiador, numero=f"AE-0000-{index:04d}", fecha=hoy,
+                vence=hoy + timedelta(days=30), retiro_desde=hoy if publica else None, emitida_por=self.staff,
+                aviso_publicado_en=timezone.now() if publica else None,
+                datos_emitidos={"producto": f"Pedido de prueba {index}", "lugar": orden.entrega,
+                                "correo_proveedor": "ordenes@example.test", "documento": "Dato interno"},
+            )
+        autorizaciones = {a["id"]: a for a in self.cobertura()["autorizaciones"]}
+        self.assertNotIn(ajena.pk, autorizaciones)
+        self.assertNotIn("retiros", autorizaciones[sin_publicar.pk])
+        self.assertEqual(autorizaciones[propia.pk]["retiros"], [{
+            "producto": "Pedido de prueba 1", "lugar": "Calle de prueba 100", "desde": hoy, "hasta": hoy + timedelta(days=30),
+        }])
 
     def test_ordena_las_mas_nuevas_primero_y_limita(self):
         ids = [self.solicitud().id for _ in range(25)]

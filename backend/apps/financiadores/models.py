@@ -63,6 +63,12 @@ class MembresiaFinanciadorManager(models.Manager):
         return aplicar_corte_financiadores(super().get_queryset())
 
 
+class PerfilCompras(models.TextChoices):
+    OPERADOR = "operador", "Operador de Compras"
+    JEFE = "jefe", "Jefe de Compras"
+    GERENCIA = "gerencia", "Gerencia"
+
+
 class MembresiaFinanciador(models.Model):
     financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
@@ -73,6 +79,8 @@ class MembresiaFinanciador(models.Model):
     auditoria_medica = models.BooleanField(default=False, db_default=False)
     acceso_padron_salud = models.BooleanField(default=False, db_default=False)
     acceso_padron_cobranza = models.BooleanField(default=False, db_default=False)
+    tesoreria_proveedores = models.BooleanField(default=False, db_default=False)
+    perfil_compras = models.CharField(max_length=12, choices=PerfilCompras.choices, blank=True, default="", db_default="")
 
     objects = MembresiaFinanciadorManager()
     objects_sin_corte = models.Manager()
@@ -121,10 +129,17 @@ def registrar_baja_por_borrado(sender, instance, **kwargs):
         BajaMembresiaFinanciador.objects.create(usuario_id=instance.usuario_id, financiador_id=instance.financiador_id)
 
 
+class TipoProductoCompra(models.TextChoices):
+    MEDICAMENTO = "medicamento", "Medicamento"
+    PROTESIS = "protesis", "Prótesis"
+    ORTESIS = "ortesis", "Órtesis"
+
+
 class PrestacionComun(models.Model):
     codigo = models.CharField(max_length=60, unique=True)
     nombre = models.CharField(max_length=160)
     categoria = models.CharField(max_length=80)
+    tipo_producto_compra = models.CharField(max_length=16, choices=TipoProductoCompra.choices, blank=True, default="", db_default="")
     activo = models.BooleanField(default=True)
 
     class Meta:
@@ -613,6 +628,8 @@ class SolicitudAutorizacion(models.Model):
     cantidad_aprobada = models.PositiveIntegerField(default=0)
     justificacion = models.CharField(max_length=1000)
     urgente = models.BooleanField(default=False)
+    amparo_limite = models.DateField(null=True, blank=True)
+    amparo_oficio_ruta = models.CharField(max_length=255, blank=True, db_default="")
     estado = models.CharField(max_length=12, choices=ESTADOS, default="pendiente")
     revision = models.PositiveIntegerField(default=1)
     plazo_respuesta = models.DateTimeField(null=True, blank=True)
@@ -679,3 +696,463 @@ class UsoAutorizacion(models.Model):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(cantidad__gt=0), name="fin_uso_autorizacion_positivo")]
+
+
+class Proveedor(models.Model):
+    class Rubro(models.TextChoices):
+        MEDICAMENTOS = "medicamentos", "Medicamentos"
+        PROTESIS = "protesis", "Prótesis"
+        ORTESIS = "ortesis", "Órtesis"
+
+    class Modalidad(models.TextChoices):
+        ANTICIPADO = "anticipado", "Pago anticipado"
+        CUENTA_CORRIENTE = "cuenta_corriente", "Cuenta corriente"
+
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    razon_social = models.CharField(max_length=200)
+    cuit = models.CharField(max_length=11)
+    condicion_iva = models.CharField(max_length=80)
+    rubros = models.JSONField(default=list)
+    contacto = models.CharField(max_length=160, blank=True)
+    correo_ordenes = models.EmailField()
+    modalidad = models.CharField(max_length=20, choices=Modalidad.choices)
+    plazo_dias = models.PositiveSmallIntegerField(null=True, blank=True)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["razon_social", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "cuit"], name="fin_proveedor_cuit_unico"),
+        ]
+
+
+class PuntoRetiroProveedor(models.Model):
+    proveedor = models.ForeignKey(Proveedor, related_name="puntos_retiro", on_delete=models.PROTECT)
+    nombre = models.CharField(max_length=160)
+    direccion = models.CharField(max_length=255)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["pk"]
+
+
+class DatosBancariosProveedor(models.Model):
+    proveedor = models.OneToOneField(Proveedor, related_name="datos_bancarios", on_delete=models.PROTECT)
+    banco = models.CharField(max_length=120)
+    titular = models.CharField(max_length=200)
+    cbu = models.CharField(max_length=22)
+
+
+class CambioProveedor(models.Model):
+    proveedor = models.ForeignKey(Proveedor, related_name="cambios", on_delete=models.PROTECT)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+    anterior = models.JSONField()
+    nuevo = models.JSONField()
+    bancario = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-creado", "-pk"]
+
+class PedidoCompraAutorizado(models.Model):
+    solicitud = models.OneToOneField(SolicitudAutorizacion, related_name="pedido_compra", on_delete=models.PROTECT)
+    tipo_producto = models.CharField(max_length=16, choices=TipoProductoCompra.choices)
+    droga = models.CharField(max_length=160, blank=True)
+    nombre_comercial = models.CharField(max_length=160, blank=True)
+    descripcion_tecnica = models.CharField(max_length=500, blank=True)
+    tiene_recupero = models.BooleanField()
+    resolucion_recupero = models.CharField(max_length=160, blank=True)
+    cuir = models.CharField(max_length=100, blank=True)
+    matricula_numero = models.CharField(max_length=40)
+    matricula_tipo = models.CharField(max_length=12, choices=[("nacional", "Nacional"), ("provincial", "Provincial")])
+    matricula_provincia = models.CharField(max_length=80, blank=True)
+    diagnostico_sistema = models.CharField(max_length=12, blank=True)
+    diagnostico_codigo = models.CharField(max_length=40, blank=True)
+    diagnostico_descripcion = models.CharField(max_length=300, blank=True)
+    urgente = models.BooleanField(default=False)
+    amparo_limite = models.DateField(null=True, blank=True)
+    oficio_ruta = models.CharField(max_length=255, blank=True)
+    receta_papel_ruta = models.CharField(max_length=255, blank=True)
+
+
+class CasoCompra(models.Model):
+    class Estado(models.TextChoices):
+        POR_COTIZAR = "por_cotizar", "Por cotizar"
+        EN_APROBACION = "en_aprobacion", "En aprobación"
+        ORDEN_EMITIDA = "orden_emitida", "Orden emitida"
+        ESPERANDO_PAGO = "esperando_pago", "Esperando pago anticipado"
+        PARA_RETIRAR = "para_retirar", "Para retirar"
+        ENTREGADO = "entregado", "Entregado"
+        FACTURA_OBSERVADA = "factura_observada", "Factura observada"
+        ENVIADO_A_PAGO = "enviado_a_pago", "Enviado a pago"
+        PAGADO = "pagado", "Pagado"
+        ANULADO = "anulado", "Anulado"
+
+    class MotivoAnulacion(models.TextChoices):
+        DESISTIMIENTO = "desistimiento", "Desistimiento"
+        BAJA = "baja_afiliado", "Baja del afiliado"
+        FALLECIMIENTO = "fallecimiento", "Fallecimiento"
+        CAMBIO = "cambio_indicacion", "Cambio de indicación"
+        SIN_PRODUCTO = "proveedor_sin_producto", "Proveedor sin producto"
+
+    pedido = models.ForeignKey(PedidoCompraAutorizado, related_name="casos_compra", on_delete=models.PROTECT)
+    periodo = models.PositiveSmallIntegerField()
+    cantidad = models.PositiveIntegerField()
+    fecha_retiro = models.DateField()
+    estado = models.CharField(max_length=24, choices=Estado.choices, default=Estado.POR_COTIZAR)
+    motivo_anulacion = models.CharField(max_length=30, choices=MotivoAnulacion.choices, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["pedido", "periodo"], name="fin_compra_periodo_unico"),
+            models.CheckConstraint(condition=Q(periodo__gt=0, cantidad__gt=0), name="fin_compra_periodo_cantidad"),
+        ]
+
+
+class EventoCasoCompra(models.Model):
+    caso = models.ForeignKey(CasoCompra, related_name="historial", on_delete=models.PROTECT)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+    anterior = models.CharField(max_length=24, blank=True)
+    nuevo = models.CharField(max_length=24, choices=CasoCompra.Estado.choices)
+    motivo = models.CharField(max_length=500, blank=True)
+    accion = models.CharField(max_length=40, blank=True, default="", db_default="")
+
+    class Meta:
+        ordering = ["creado", "pk"]
+
+
+
+def motivos_compra_iniciales():
+    return ["Urgencia", "Amparo", "Proveedor único", "Producto sin alternativa", "Precio acordado"]
+
+
+class ParametrosCompras(models.Model):
+    financiador = models.OneToOneField(Financiador, related_name="parametros_compras", on_delete=models.PROTECT)
+    minimo_presupuestos = models.PositiveSmallIntegerField(default=3)
+    umbral_gerencia = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    motivos_excepcion = models.JSONField(default=motivos_compra_iniciales)
+    vigencia_entrega_dias = models.PositiveSmallIntegerField(default=30, db_default=30)
+    aviso_entrega_email = models.BooleanField(default=True, db_default=True)
+
+
+class PresupuestoCompra(models.Model):
+    caso = models.ForeignKey(CasoCompra, related_name="presupuestos", on_delete=models.PROTECT)
+    proveedor = models.ForeignKey(Proveedor, on_delete=models.PROTECT)
+    total = models.DecimalField(max_digits=14, decimal_places=2)
+    plazo_entrega = models.PositiveSmallIntegerField()
+    modalidad = models.CharField(max_length=20, choices=Proveedor.Modalidad.choices)
+    plazo_pago = models.PositiveSmallIntegerField(null=True, blank=True)
+    documento_ruta = models.CharField(max_length=255)
+    cargado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["total", "pk"]
+
+
+class SeleccionCompra(models.Model):
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente de Gerencia"
+        HABILITADA = "habilitada", "Habilitada para emitir"
+        RECHAZADA = "rechazada", "Rechazada"
+        RETIRADA = "retirada", "Retirada por Compras"
+        CONSUMIDA = "consumida", "Orden emitida"
+
+    caso = models.ForeignKey(CasoCompra, related_name="selecciones", on_delete=models.PROTECT)
+    presupuesto = models.ForeignKey(PresupuestoCompra, on_delete=models.PROTECT)
+    estado = models.CharField(max_length=12, choices=Estado.choices)
+    motivo_excepcion = models.CharField(max_length=160, blank=True)
+    motivo_otro_precio = models.CharField(max_length=500, blank=True)
+    requiere_por_monto = models.BooleanField()
+    requiere_por_precio = models.BooleanField()
+    elegida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
+    decidida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    motivo_decision = models.CharField(max_length=500, blank=True)
+    preparada_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    preparacion = models.JSONField(default=dict)
+    decidido_en = models.DateTimeField(null=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [models.UniqueConstraint(
+            fields=["caso"], condition=Q(estado__in=["pendiente", "habilitada"]), name="fin_compra_seleccion_abierta",
+        )]
+
+
+class SecuenciaOrdenCompra(models.Model):
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    anio = models.PositiveSmallIntegerField()
+    ultimo = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["financiador", "anio"], name="fin_orden_compra_secuencia")]
+
+
+class OrdenCompra(models.Model):
+    caso = models.ForeignKey(CasoCompra, related_name="ordenes", on_delete=models.PROTECT)
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    seleccion = models.OneToOneField(SeleccionCompra, on_delete=models.PROTECT)
+    proveedor = models.ForeignKey(Proveedor, on_delete=models.PROTECT)
+    punto_retiro = models.ForeignKey(PuntoRetiroProveedor, null=True, blank=True, on_delete=models.PROTECT)
+    numero = models.CharField(max_length=24)
+    fecha = models.DateField()
+    total = models.DecimalField(max_digits=14, decimal_places=2)
+    modalidad = models.CharField(max_length=20, choices=Proveedor.Modalidad.choices)
+    plazo_pago = models.PositiveSmallIntegerField(null=True, blank=True)
+    entrega = models.CharField(max_length=420)
+    datos_emitidos = models.JSONField()
+    emitida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
+    anulada_en = models.DateTimeField(null=True)
+    anulada_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    motivo_anulacion = models.CharField(max_length=500, blank=True)
+    pago_anticipado_fecha = models.DateField(null=True, blank=True)
+    pago_anticipado_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "numero"], name="fin_orden_compra_numero"),
+            models.UniqueConstraint(fields=["caso"], condition=Q(anulada_en__isnull=True), name="fin_orden_compra_activa"),
+        ]
+
+
+
+class SecuenciaEntregaCompra(models.Model):
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    anio = models.PositiveSmallIntegerField()
+    ultimo = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["financiador", "anio"], name="fin_entrega_compra_secuencia")]
+
+
+class AutorizacionEntregaCompra(models.Model):
+    orden = models.ForeignKey(OrdenCompra, related_name="autorizaciones_entrega", on_delete=models.PROTECT)
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    anterior = models.OneToOneField("self", null=True, blank=True, related_name="renovacion", on_delete=models.PROTECT)
+    numero = models.CharField(max_length=24)
+    fecha = models.DateField()
+    vence = models.DateField()
+    retiro_desde = models.DateField(null=True)
+    emitida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
+    datos_emitidos = models.JSONField()
+    aviso_publicado_en = models.DateTimeField(null=True)
+    cerrada_en = models.DateTimeField(null=True)
+    correo_proveedor = models.OneToOneField("accounts.CorreoInstitucionalOutbox", related_name="+", null=True, on_delete=models.PROTECT)
+    correo_afiliado = models.OneToOneField("accounts.CorreoInstitucionalOutbox", related_name="+", null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "numero"], name="fin_entrega_compra_numero"),
+            models.UniqueConstraint(fields=["orden"], condition=Q(cerrada_en__isnull=True), name="fin_entrega_compra_activa"),
+        ]
+
+
+class TareaAvisoEntregaCompra(models.Model):
+    class Medio(models.TextChoices):
+        TELEFONO = "telefono", "Teléfono"
+        WHATSAPP = "whatsapp", "WhatsApp"
+
+    entrega = models.OneToOneField(AutorizacionEntregaCompra, related_name="tarea_aviso", on_delete=models.PROTECT)
+    creada = models.DateTimeField(auto_now_add=True)
+    avisado_en = models.DateTimeField(null=True)
+    avisado_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    medio = models.CharField(max_length=12, choices=Medio.choices, blank=True)
+
+
+class RemitoCompra(models.Model):
+    orden = models.OneToOneField(OrdenCompra, related_name="remito", on_delete=models.PROTECT)
+    entrega = models.ForeignKey(AutorizacionEntregaCompra, on_delete=models.PROTECT)
+    numero = models.CharField(max_length=80)
+    fecha = models.DateField()
+    cuit_proveedor = models.CharField(max_length=11)
+    producto = models.CharField(max_length=500)
+    cantidad = models.PositiveIntegerField()
+    implantable = models.BooleanField(default=False)
+    trazable = models.BooleanField(default=False)
+    trazabilidad = models.JSONField(default=list)
+    pdf_ruta = models.CharField(max_length=255)
+    certificado_ruta = models.CharField(max_length=255, blank=True)
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+
+class FacturaProveedorCompra(models.Model):
+    class Tipo(models.TextChoices):
+        FACTURA = "factura", "Factura"
+        FACTURA_CREDITO = "factura_credito", "Factura de crédito"
+
+    orden = models.ForeignKey(OrdenCompra, related_name="facturas_proveedor", on_delete=models.PROTECT)
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    cuit_proveedor = models.CharField(max_length=11)
+    tipo = models.CharField(max_length=16, choices=Tipo.choices)
+    letra = models.CharField(max_length=1, choices=[(letra, letra) for letra in ("A", "B", "C", "M")])
+    punto_venta = models.CharField(max_length=5)
+    numero = models.CharField(max_length=8)
+    fecha = models.DateField()
+    producto = models.CharField(max_length=500)
+    cantidad = models.PositiveIntegerField()
+    importe = models.DecimalField(max_digits=14, decimal_places=2)
+    cae = models.CharField(max_length=14)
+    identificacion_afiliado = models.CharField(max_length=80, blank=True)
+    trazable = models.BooleanField(default=False)
+    trazabilidad = models.JSONField(default=list)
+    pdf_ruta = models.CharField(max_length=255)
+    cargada_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
+    creada = models.DateTimeField(auto_now_add=True)
+    enviada_en = models.DateTimeField(null=True)
+    enviada_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    rechazada_en = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["orden"], condition=Q(rechazada_en__isnull=True),
+                                    name="fin_factura_proveedor_activa"),
+            models.UniqueConstraint(
+                fields=["financiador", "cuit_proveedor", "tipo", "letra", "punto_venta", "numero"],
+                condition=Q(rechazada_en__isnull=True), name="fin_factura_proveedor_duplicada",
+            ),
+            models.CheckConstraint(condition=Q(cantidad__gt=0, importe__gt=0), name="fin_factura_proveedor_valores"),
+        ]
+
+    def referencia(self):
+        return f"{self.get_tipo_display()} {self.letra} {self.punto_venta}-{self.numero}"
+
+
+class RevisionFacturaProveedorCompra(models.Model):
+    class Decision(models.TextChoices):
+        NOTA_CREDITO = "nota_credito", "Pedir nota de crédito"
+        ACEPTAR = "aceptar", "Aceptar diferencia o advertencia"
+        RECHAZAR = "rechazar", "Rechazar factura"
+
+    factura = models.ForeignKey(FacturaProveedorCompra, related_name="revisiones", on_delete=models.PROTECT)
+    decision = models.CharField(max_length=16, choices=Decision.choices)
+    motivo = models.CharField(max_length=500)
+    control = models.JSONField()
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+
+class PagoFacturaProveedorCompra(models.Model):
+    factura = models.OneToOneField(FacturaProveedorCompra, related_name="pago", on_delete=models.PROTECT)
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    fecha = models.DateField()
+    numero_orden_pago = models.CharField(max_length=120)
+    comprobante_ruta = models.CharField(max_length=255)
+    comprobante_sha256 = models.CharField(max_length=64)
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+
+def alertas_vencimiento_surge():
+    return [90, 30, 7]
+
+
+class ConfiguracionSurge(models.Model):
+    financiador = models.OneToOneField(Financiador, on_delete=models.PROTECT)
+    plazo_meses = models.PositiveSmallIntegerField(default=18)
+    avisos_dias = models.JSONField(default=alertas_vencimiento_surge)
+    sin_novedad_dias = models.PositiveSmallIntegerField(default=60)
+    renovacion_meses = models.PositiveSmallIntegerField(default=6)
+
+
+class ChecklistSurge(models.Model):
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    tipo_producto = models.CharField(max_length=16, choices=TipoProductoCompra.choices)
+    diagnostico_sistema = models.CharField(max_length=12, blank=True)
+    diagnostico_codigo = models.CharField(max_length=40, blank=True)
+    requisitos = models.JSONField(default=list)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["financiador", "tipo_producto", "diagnostico_sistema", "diagnostico_codigo"],
+            name="fin_surge_checklist_unico",
+        )]
+
+
+class TopeSurge(models.Model):
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    prestacion = models.ForeignKey(PrestacionComun, on_delete=models.PROTECT)
+    vigente_desde = models.DateField()
+    importe = models.DecimalField(max_digits=14, decimal_places=2)
+
+    class Meta:
+        ordering = ["-vigente_desde", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "prestacion", "vigente_desde"], name="fin_surge_tope_unico"),
+            models.CheckConstraint(condition=Q(importe__gt=0), name="fin_surge_tope_positivo"),
+        ]
+
+
+class EmpadronamientoSurge(models.Model):
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        PRESENTADO = "presentado", "Presentado"
+        ACEPTADO = "aceptado", "Aceptado"
+        RECHAZADO = "rechazado", "Rechazado"
+
+    afiliado = models.ForeignKey(Afiliado, on_delete=models.PROTECT)
+    diagnostico_sistema = models.CharField(max_length=12)
+    diagnostico_codigo = models.CharField(max_length=40)
+    estado = models.CharField(max_length=12, choices=Estado.choices)
+    estado_fecha = models.DateField()
+    ultimo_legajo_medico = models.DateField(null=True, blank=True)
+    actualizado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["afiliado", "diagnostico_sistema", "diagnostico_codigo"], name="fin_surge_empadronamiento_unico",
+        )]
+
+
+class LegajoSurge(models.Model):
+    class Estado(models.TextChoices):
+        INCOMPLETO = "incompleto", "Documentación incompleta"
+        LISTO = "listo", "Listo para presentar"
+        PRESENTADO = "presentado", "Presentado"
+        ACEPTADO = "aceptado", "Aceptado"
+        OTORGADO = "otorgado", "Recupero otorgado"
+        RECHAZADO_TOTAL = "rechazado_total", "Rechazado total"
+        VENCIDO = "vencido", "Vencido"
+
+    caso = models.OneToOneField(CasoCompra, related_name="legajo_surge", on_delete=models.PROTECT)
+    estado = models.CharField(max_length=16, choices=Estado.choices, default=Estado.INCOMPLETO)
+    cronico = models.BooleanField(default=False)
+    ultimo_mes_tratamiento = models.DateField(null=True, blank=True)
+    requiere_subsanar = models.BooleanField(default=False)
+    numero_surge = models.CharField(max_length=120, blank=True)
+    presentado_en = models.DateField(null=True)
+    fecha_otorgado = models.DateField(null=True)
+    importe_otorgado = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    motivo = models.CharField(max_length=500, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+
+class DocumentoLegajoSurge(models.Model):
+    legajo = models.ForeignKey(LegajoSurge, related_name="documentos", on_delete=models.PROTECT)
+    clave = models.SlugField(max_length=60)
+    ruta = models.CharField(max_length=255)
+    subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+
+class EventoLegajoSurge(models.Model):
+    legajo = models.ForeignKey(LegajoSurge, related_name="eventos", on_delete=models.PROTECT)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    accion = models.CharField(max_length=32)
+    datos = models.JSONField(default=dict)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]

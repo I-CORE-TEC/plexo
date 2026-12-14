@@ -365,7 +365,7 @@ test("agente comenta con marca interna y no puede cerrar con un comentario vací
   await page.getByLabel("Nuevo comentario").fill("Revisando.");
   await page.getByLabel("Comentario interno (no lo ve el solicitante)").check();
   await page.getByRole("button", { name: "Enviar comentario" }).click();
-  await expect(page.getByText("Revisando.")).toBeVisible();
+  await expect(page.getByRole("paragraph").filter({ hasText: /^Revisando\.$/ })).toBeVisible();
   expect(ultimoPost(store, "/comentarios/").body).toEqual({ texto: "Revisando.", interno: true });
   await page.getByRole("button", { name: "Solucionar", exact: true }).click();
   await page.getByLabel("Comentario de cierre").fill("   ");

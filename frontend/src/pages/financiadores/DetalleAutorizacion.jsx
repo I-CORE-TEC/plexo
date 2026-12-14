@@ -3,8 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/api/client";
 import { POR_PAGINA } from "@/api/queries";
+import DatosPedidoCompra, { datosCompraIniciales } from "./DatosPedidoCompra";
 import { errorFinanciador } from "@/api/financiadores";
-import { Ayuda, Badge, Button, Field, Input, Modal, Select, Spinner, Textarea } from "@/components/ui";
+import { Ayuda, Badge, Button, Checkbox, Field, Input, Modal, Select, Spinner, Textarea } from "@/components/ui";
 import EtiquetaPlazo from "@/components/financiadores/EtiquetaPlazo";
 import { Paginacion } from "@/components/ui/paginacion";
 import { fechaHora, plural } from "@/lib/format";
@@ -54,6 +55,7 @@ export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuar
         <p>Contenido reservado a Auditoría Médica expresamente designada del financiador.</p>
         {consultaPrescripciones && ambito.financiador && <DescargaPrescripcion key={`${d.id}:${parametros}`} id={d.id} parametros={parametros} />}
       </section>}
+      {d.amparo_limite && <p className="rounded-md bg-badge-error-bg p-3 text-badge-error-fg">Amparo judicial · Fecha límite {fecha(d.amparo_limite)}</p>}
       {Number(d.cantidad_aprobada) > 0 && <section className="rounded-md bg-superficie-2 p-3 text-sm">
         <h3 className="font-semibold">Alcance de la aprobación</h3>
         <p className="mt-1">{plural(Number(d.cantidad_aprobada), "unidad", "unidades")} · Del {fecha(d.vigencia_desde)} al {fecha(d.vigencia_hasta)}</p>
@@ -97,9 +99,22 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
   const clave = useRef(crypto.randomUUID());
   const editar = (campo, valor) => { setFormulario((f) => ({ ...f, [campo]: valor })); clave.current = crypto.randomUUID(); };
   const conflicto = error?.status === 409 || (error?.status === 400 && /cambi[oó]|actualiz/i.test(errorFinanciador(error)));
+  const [compraManual, setCompraManual] = useState(false);
+  const [compra, setCompra] = useState(() => datosCompraIniciales(d.tipo_producto_compra));
+  const [adjuntos, setAdjuntos] = useState({});
+  const compraActiva = Boolean(d.tipo_producto_compra || compraManual);
+  const cambiarCompra = (campo, valor) => {
+    setCompra((previo) => ({ ...previo, [campo]: valor }));
+    clave.current = crypto.randomUUID();
+  };
+  const cambiarAdjunto = (campo, archivo) => {
+    setAdjuntos((previo) => ({ ...previo, [campo]: archivo }));
+    clave.current = crypto.randomUUID();
+  };
   const aprobado = formulario.decision === "aprobar";
   const fechasValidas = formulario.vigencia_desde && formulario.vigencia_hasta && formulario.vigencia_desde <= formulario.vigencia_hasta;
-  const valido = accion === "resolver" ? formulario.decision && formulario.motivo.trim() && (!aprobado || (formulario.evidencia.trim() && Number(formulario.cantidad_aprobada) > 0 && fechasValidas)) : accion === "reenviar" ? formulario.justificacion.trim() : formulario.motivo.trim();
+  const puedeAprobarCompra = !compraActiva || (d.puede_preparar_compra && compra.tipo_producto && compra.tiene_recupero);
+  const valido = accion === "resolver" ? formulario.decision && formulario.motivo.trim() && (!aprobado || (formulario.evidencia.trim() && Number(formulario.cantidad_aprobada) > 0 && fechasValidas && puedeAprobarCompra)) : accion === "reenviar" ? formulario.justificacion.trim() : formulario.motivo.trim();
 
   async function guardar(event) {
     event.preventDefault();
@@ -110,7 +125,27 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
       ...(aprobado ? { cantidad_aprobada: Number(formulario.cantidad_aprobada), vigencia_desde: formulario.vigencia_desde, vigencia_hasta: formulario.vigencia_hasta } : {}),
     } : accion === "reenviar" ? { justificacion: formulario.justificacion.trim() } : { motivo: formulario.motivo.trim() };
     try {
-      await api.post(`/autorizaciones-cobertura/${d.id}/${accion}/?${new URLSearchParams(ambito)}`, { ...body, revision: d.revision, clave: clave.current });
+      const url = `/autorizaciones-cobertura/${d.id}/${accion}/?${new URLSearchParams(ambito)}`;
+      const entrada = { ...body, revision: d.revision, clave: clave.current };
+      if (accion === "resolver" && aprobado && compraActiva) {
+        const { periodos, ...producto } = compra;
+        entrada.compra = {
+          ...producto,
+          tiene_recupero: compra.tiene_recupero === "si",
+          amparo_limite: compra.amparo_limite || null,
+          ...(compra.diagnostico_sistema ? {} : { diagnostico_codigo: "" }),
+          ...(periodos.length ? { periodos: periodos.map((p) => ({ ...p, cantidad: Number(p.cantidad) })) } : {}),
+        };
+        const oficio = compra.amparo_limite && adjuntos.oficio;
+        const receta = !compra.cuir && adjuntos.receta_papel;
+        if (oficio || receta) {
+          const datos = new FormData();
+          for (const [campo, valor] of Object.entries(entrada)) datos.append(campo, campo === "compra" ? JSON.stringify(valor) : valor);
+          if (oficio) datos.append("oficio", oficio);
+          if (receta) datos.append("receta_papel", receta);
+          await api.multipart(url, datos);
+        } else await api.post(url, entrada);
+      } else await api.post(url, entrada);
       await onGuardado("Solicitud actualizada. La decisión no registra una prestación realizada.", { accion, id: d.id });
     } catch (e) { setError(e); }
     finally { enVuelo.current = false; setOcupado(false); }
@@ -132,6 +167,12 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
           <Field label="Evidencia de la decisión" ayuda={aprobado ? "Obligatoria para aprobar. Referencia o constancia de la revisión administrativa." : "Referencia o constancia de la revisión administrativa, si corresponde."}><Textarea required={aprobado} maxLength={1000} value={formulario.evidencia} onChange={(e) => editar("evidencia", e.target.value)} /></Field>
           <Field label="Número externo (opcional)"><Input maxLength={120} value={formulario.numero_externo} onChange={(e) => editar("numero_externo", e.target.value)} /></Field>
           {aprobado && <div className="grid gap-3 sm:grid-cols-3"><Field label="Cantidad autorizada"><Input type="number" min="1" max={d.cantidad_solicitada} step="1" required value={formulario.cantidad_aprobada} onChange={(e) => editar("cantidad_aprobada", e.target.value)} /></Field><Field label="Válida desde"><Input type="date" required value={formulario.vigencia_desde} onChange={(e) => editar("vigencia_desde", e.target.value)} /></Field><Field label="Válida hasta"><Input type="date" min={formulario.vigencia_desde || undefined} required value={formulario.vigencia_hasta} onChange={(e) => editar("vigencia_hasta", e.target.value)} /></Field></div>}
+          {aprobado && d.puede_preparar_compra && !d.tipo_producto_compra && <Checkbox label="La autorización genera un pedido de compra"
+            checked={compraManual} onChange={(e) => { setCompraManual(e.target.checked); clave.current = crypto.randomUUID(); }} />}
+          {aprobado && compraActiva && (d.puede_preparar_compra
+            ? <DatosPedidoCompra datos={compra} cambiar={cambiarCompra} solicitud={d} desde={formulario.vigencia_desde}
+              hasta={formulario.vigencia_hasta} adjuntos={adjuntos} cambiarAdjunto={cambiarAdjunto} />
+            : <p role="status">La aprobación de este producto requiere una persona designada para Auditoría Médica.</p>)}
         </>}
       </fieldset>
       {!valido && <p role="status" className="text-sm text-texto-suave">{aprobado ? "Para aprobar, completá motivo, evidencia, cantidad y ambas fechas de vigencia. La fecha final debe ser igual o posterior a la inicial." : "Completá los campos obligatorios para registrar la decisión."}</p>}
