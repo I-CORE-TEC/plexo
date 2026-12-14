@@ -66,7 +66,7 @@ export function useBorradoresPadron({ parametros, cambiar, cambiarVarios, onFilt
 }
 
 /** Búsqueda global: se aplica sola al dejar de tipear, o al instante con Enter. */
-export function BuscadorPadron({ parametros, editarTexto, aplicarYa }) {
+export function BuscadorPadron({ parametros, editarTexto, aplicarYa, vistaExpandible = false }) {
   const ayudaId = useId();
   const aplicado = parametros.get("search") || "";
   const location = useLocation();
@@ -74,7 +74,7 @@ export function BuscadorPadron({ parametros, editarTexto, aplicarYa }) {
   // espacio que la persona acaba de tipear entre dos palabras.
   const [texto, setTexto] = useState(aplicado);
   useEffect(() => { setTexto((t) => (t.trim() === aplicado ? t : aplicado)); }, [aplicado, location.key]);
-  return <><span id={ayudaId} className="sr-only">También busca por DNI, apellido, N.º de socio y carnet.</span><Buscador className="w-full sm:w-52" aria-label="Buscar por afiliado, documento o nombre" aria-describedby={ayudaId} placeholder="DNI, apellido, socio, carnet"
+  return <><span id={ayudaId} className="sr-only">También busca por DNI, apellido, N.º de socio y carnet.</span><Buscador className={cn("w-full sm:w-52", vistaExpandible && "min-w-0 sm:min-w-[12rem] sm:shrink-0")} aria-label="Buscar por afiliado, documento o nombre" aria-describedby={ayudaId} placeholder="DNI, apellido o carnet"
     valor={texto} onChange={(valor) => { setTexto(valor); editarTexto("search", valor.trim()); }}
     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); aplicarYa(); } }} /></>;
 }

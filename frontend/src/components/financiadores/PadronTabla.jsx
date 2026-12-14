@@ -84,20 +84,20 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
     cambiarTamano: (n) => cambiar("page_size", n),
   };
   const herramientas = <>
-    <BuscadorPadron key={reinicioBusqueda} parametros={parametros} editarTexto={editarTexto} aplicarYa={aplicarYa} />
+    <BuscadorPadron key={reinicioBusqueda} parametros={parametros} editarTexto={editarTexto} aplicarYa={aplicarYa} vistaExpandible={Boolean(guardarVista || abierto)} />
     <Select aria-label="Estado" value={estadoActual} onChange={(e) => onParametrosChange(cambiarEstadoPadron(parametros, e.target.value))}
       className={cn("h-8 w-auto min-w-[8rem] bg-superficie px-2 text-base text-texto-medio", estadoActual !== "vigentes" && "border-accent-100 bg-accent-50 text-accent")}>
       {ESTADOS.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
     </Select>
-    <FiltroSelect className="max-w-[10rem]" etiqueta="Plan" todos="Todos los planes" valor={parametros.get("plan") || ""} onChange={(valor) => cambiar("plan", valor)} opciones={planes.map((p) => ({ value: String(p.id), label: p.nombre }))} />
+    <FiltroSelect className={cn("max-w-[10rem]", (guardarVista || abierto) && "min-w-[8rem] shrink-0")} etiqueta="Plan" todos="Todos los planes" valor={parametros.get("plan") || ""} onChange={(valor) => cambiar("plan", valor)} opciones={planes.map((p) => ({ value: String(p.id), label: p.nombre }))} />
     <button type="button" aria-expanded={abierto} aria-controls={panel ? idPanel : undefined} onClick={() => (abierto ? cerrarPanel() : setFase("abriendo"))}
       className={cn("inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent", abierto || activos.length ? "bg-accent-50 text-accent" : "text-texto-suave hover:bg-superficie-2")}>
       <Icon name="filter" size={15} />Filtros{activos.length > 0 && <span className="rounded-pill bg-accent px-1.5 text-xs font-semibold tabular-nums text-sobre-accent">{activos.length}</span>}
     </button>
     {/* Lo que cambia la vista (no el resultado) va a la derecha, junto a la densidad. */}
-    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-md">
+    <div className={cn("ml-auto flex min-w-0 flex-wrap items-center justify-end", guardarVista ? "gap-2" : "gap-md")}>
       <ColumnasPadron elegidas={elegidas} parametros={parametros} onParametrosChange={onParametrosChange} />
-      {guardarVista && <Button type="button" size="sm" variant="secondary" disabled={!puedeGuardarVista} onClick={guardarVista}>Guardar vista</Button>}
+      {guardarVista && <Button type="button" size="sm" variant="secondary" className="shrink-0 whitespace-nowrap" disabled={!puedeGuardarVista} onClick={guardarVista}>Guardar vista</Button>}
       {barra}
     </div>
   </>;
@@ -107,7 +107,7 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
   return <section aria-label="Padrón de afiliados" className="padron-tabla flex min-w-0 items-start">
     <div className="min-w-0 flex-1" aria-busy={estado.cargando || estado.refrescando || undefined}>
       {estadoVista && <p role={estadoVista.startsWith("No se pudo") ? "alert" : "status"} className="mb-2 text-sm text-texto-suave">{estadoVista}</p>}
-      <DataTable titulo="Padrón de afiliados" columnas={columnas} filas={filas} total={total} paginas={paginas} estado={estado} tabla={tabla} mantenerEncabezados adaptable barraUnaLinea vacio={vacio}
+      <DataTable titulo="Padrón de afiliados" columnas={columnas} filas={filas} total={total} paginas={paginas} estado={estado} tabla={tabla} mantenerEncabezados adaptable barraUnaLinea={!guardarVista && !abierto} vacio={vacio}
         barra={herramientas} subbarra={(activos.length > 0 || pendientes) && <ChipsFiltrosPadron activos={activos} pendientes={pendientes} quitar={quitar} limpiar={limpiar} />} />
     </div>
     {/* El hueco anima su ancho: la tabla se achica y se agranda con el panel.
