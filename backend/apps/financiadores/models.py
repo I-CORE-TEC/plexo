@@ -1012,3 +1012,109 @@ class PagoFacturaProveedorCompra(models.Model):
     comprobante_sha256 = models.CharField(max_length=64)
     registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     creado = models.DateTimeField(auto_now_add=True)
+
+
+def alertas_vencimiento_surge():
+    return [90, 30, 7]
+
+
+class ConfiguracionSurge(models.Model):
+    financiador = models.OneToOneField(Financiador, on_delete=models.PROTECT)
+    plazo_meses = models.PositiveSmallIntegerField(default=18)
+    avisos_dias = models.JSONField(default=alertas_vencimiento_surge)
+    sin_novedad_dias = models.PositiveSmallIntegerField(default=60)
+    renovacion_meses = models.PositiveSmallIntegerField(default=6)
+
+
+class ChecklistSurge(models.Model):
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    tipo_producto = models.CharField(max_length=16, choices=TipoProductoCompra.choices)
+    diagnostico_sistema = models.CharField(max_length=12, blank=True)
+    diagnostico_codigo = models.CharField(max_length=40, blank=True)
+    requisitos = models.JSONField(default=list)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["financiador", "tipo_producto", "diagnostico_sistema", "diagnostico_codigo"],
+            name="fin_surge_checklist_unico",
+        )]
+
+
+class TopeSurge(models.Model):
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    prestacion = models.ForeignKey(PrestacionComun, on_delete=models.PROTECT)
+    vigente_desde = models.DateField()
+    importe = models.DecimalField(max_digits=14, decimal_places=2)
+
+    class Meta:
+        ordering = ["-vigente_desde", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "prestacion", "vigente_desde"], name="fin_surge_tope_unico"),
+            models.CheckConstraint(condition=Q(importe__gt=0), name="fin_surge_tope_positivo"),
+        ]
+
+
+class EmpadronamientoSurge(models.Model):
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        PRESENTADO = "presentado", "Presentado"
+        ACEPTADO = "aceptado", "Aceptado"
+        RECHAZADO = "rechazado", "Rechazado"
+
+    afiliado = models.ForeignKey(Afiliado, on_delete=models.PROTECT)
+    diagnostico_sistema = models.CharField(max_length=12)
+    diagnostico_codigo = models.CharField(max_length=40)
+    estado = models.CharField(max_length=12, choices=Estado.choices)
+    estado_fecha = models.DateField()
+    ultimo_legajo_medico = models.DateField(null=True, blank=True)
+    actualizado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["afiliado", "diagnostico_sistema", "diagnostico_codigo"], name="fin_surge_empadronamiento_unico",
+        )]
+
+
+class LegajoSurge(models.Model):
+    class Estado(models.TextChoices):
+        INCOMPLETO = "incompleto", "Documentación incompleta"
+        LISTO = "listo", "Listo para presentar"
+        PRESENTADO = "presentado", "Presentado"
+        ACEPTADO = "aceptado", "Aceptado"
+        OTORGADO = "otorgado", "Recupero otorgado"
+        RECHAZADO_TOTAL = "rechazado_total", "Rechazado total"
+        VENCIDO = "vencido", "Vencido"
+
+    caso = models.OneToOneField(CasoCompra, related_name="legajo_surge", on_delete=models.PROTECT)
+    estado = models.CharField(max_length=16, choices=Estado.choices, default=Estado.INCOMPLETO)
+    cronico = models.BooleanField(default=False)
+    ultimo_mes_tratamiento = models.DateField(null=True, blank=True)
+    requiere_subsanar = models.BooleanField(default=False)
+    numero_surge = models.CharField(max_length=120, blank=True)
+    presentado_en = models.DateField(null=True)
+    fecha_otorgado = models.DateField(null=True)
+    importe_otorgado = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    motivo = models.CharField(max_length=500, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+
+class DocumentoLegajoSurge(models.Model):
+    legajo = models.ForeignKey(LegajoSurge, related_name="documentos", on_delete=models.PROTECT)
+    clave = models.SlugField(max_length=60)
+    ruta = models.CharField(max_length=255)
+    subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+
+class EventoLegajoSurge(models.Model):
+    legajo = models.ForeignKey(LegajoSurge, related_name="eventos", on_delete=models.PROTECT)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    accion = models.CharField(max_length=32)
+    datos = models.JSONField(default=dict)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]

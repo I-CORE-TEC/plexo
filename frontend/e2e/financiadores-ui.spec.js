@@ -1881,6 +1881,9 @@ test("compras muestra el amparo, la marca de Auditoría y el historial de anulac
   };
   await page.route("**/api/financiadores/21/compras/?**", (route) => route.fulfill({ json: lista([compra]) }));
   await page.route("**/api/financiadores/21/compras/27/", (route) => route.fulfill({ json: compra }));
+  await page.route("**/api/financiadores/21/compras/27/surge/", (route) => route.fulfill({
+    json: { estado: "incompleto", avisos: [], historial: [], checklist: [], vence: "2027-12-31" },
+  }));
   await page.route("**/api/financiadores/21/compras/27/anular/", (route) => {
     expect(route.request().postDataJSON()).toEqual({ motivo: "desistimiento" });
     compra.historial.push({ id: 1, usuario: "Operador de prueba", creado: compra.creado,
@@ -2035,4 +2038,37 @@ test("una diferencia de factura exige decisión de Jefatura antes del pase a Tes
   await dialogo.getByLabel("Motivo de la revisión").fill("Ajuste autorizado");
   await dialogo.getByRole("button", { name: "Registrar revisión" }).click();
   await expect(dialogo.getByRole("button", { name: "Enviar a Tesorería" })).toBeVisible();
+});
+
+test("Seguimiento SURGE abre el legajo y habilita registrar una presentación manual", async ({ page }) => {
+  await escenario(page);
+  const caso = { id: 73, afiliado: "Afiliado de prueba", producto: "Producto de prueba", estado: "pagado",
+    con_recupero: true, resolucion_recupero: "Resolución ficticia", historial: [] };
+  const fila = { caso: 73, afiliado: caso.afiliado, numero_afiliado: "FIC-73", estado: "listo",
+    vence: "2027-09-30", pagado: "512000.00", esperado: "498300.00", otorgado: null, no_recuperado: "512000.00",
+    avisos: [{ tipo: "vencimiento", dias: 30 }] };
+  const ficha = { ...fila, historial: [], checklist: [{ clave: "constancia_pago", titulo: "Constancia de pago",
+    completo: true, fuente: "Caso de compra", obligatorio: true, editable: false }], puede_presentar: true, puede_descargar: true };
+  await page.route("**/api/financiadores/21/recuperos-surge/?**", (route) => route.fulfill({ json: {
+    ...lista([fila]), resumen: { listo: { cantidad: 1, pagado: fila.pagado, esperado: fila.esperado, otorgado: "0.00", no_recuperado: fila.no_recuperado } },
+    proximos_vencimientos: [fila],
+  } }));
+  await page.route("**/api/financiadores/21/compras/73/", (route) => route.fulfill({ json: caso }));
+  await page.route("**/api/financiadores/21/compras/73/surge/", (route) => route.fulfill({ json: ficha }));
+  await page.route("**/api/financiadores/21/compras/73/surge/estado/", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ accion: "presentar", numero: "SOL-FICTICIA", fecha: "2027-09-01" });
+    Object.assign(ficha, { estado: "presentado", numero_surge: "SOL-FICTICIA", presentado_en: "2027-09-01", puede_presentar: false });
+    return route.fulfill({ json: ficha });
+  });
+  await page.goto("/financiadores/recuperos-surge?financiador=21");
+  await expect(page.getByRole("heading", { name: "Próximos vencimientos" })).toBeVisible();
+  await expect(page.getByText("Vence en 30 días")).toBeVisible();
+  await page.getByRole("table").getByRole("link", { name: "CC-0073" }).click();
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo.getByText("Constancia de pago")).toBeVisible();
+  await dialogo.getByRole("button", { name: "Registrar presentación manual" }).click();
+  await dialogo.getByLabel("Número de solicitud SURGE").fill("SOL-FICTICIA");
+  await dialogo.getByLabel("Fecha de presentación").fill("2027-09-01");
+  await dialogo.getByRole("button", { name: "Registrar presentación", exact: true }).click();
+  await expect(dialogo.getByText("SOL-FICTICIA", { exact: false })).toBeVisible();
 });

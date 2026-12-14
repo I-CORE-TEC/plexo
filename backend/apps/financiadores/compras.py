@@ -144,6 +144,8 @@ def crear_casos(obj, usuario, pedido, periodos, carga):
     for numero, periodo in enumerate(periodos, 1):
         caso = m.CasoCompra.objects.create(pedido=pedido, periodo=numero, **periodo)
         registrar_evento(caso, usuario, "")
+        if pedido.tiene_recupero:
+            m.LegajoSurge.objects.create(caso=caso, cronico=len(periodos) > 1)
 
 
 def registrar_evento(caso, usuario, anterior, motivo="", *, accion=""):

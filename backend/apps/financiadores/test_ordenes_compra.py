@@ -17,6 +17,8 @@ from .test_proveedores import cuit
 
 
 class OrdenesCompraSetup(AutorizacionSetup):
+    datos_pedido_extra = {}
+
     def setUp(self):
         super().setUp()
         self.membresia.rol = "admin"
@@ -35,6 +37,7 @@ class OrdenesCompraSetup(AutorizacionSetup):
             "tipo_producto": "medicamento", "droga": "Droga de prueba", "nombre_comercial": "Medicamento de prueba",
             "matricula_numero": "123", "matricula_tipo": "nacional", "cuir": "FICTICIO", "tiene_recupero": False,
             "periodos": [{"fecha_retiro": (self.hoy + timedelta(days=i)).isoformat(), "cantidad": 1} for i in range(3)],
+            **self.datos_pedido_extra,
         }))
         self.casos = list(aprobada.pedido_compra.casos_compra.order_by("periodo"))
         self.caso_compra = self.casos[0]

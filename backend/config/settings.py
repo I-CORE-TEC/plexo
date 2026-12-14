@@ -377,6 +377,8 @@ devuelve el CapabilityStatement y se sirve sin credenciales.
         "EstadoCasoCompraEnum": "apps.financiadores.models.CasoCompra.Estado",
         "ModalidadPagoCompraEnum": "apps.financiadores.models.Proveedor.Modalidad",
         "DecisionFacturaProveedorEnum": "apps.financiadores.models.RevisionFacturaProveedorCompra.Decision",
+        "TipoProductoCompraEnum": "apps.financiadores.models.TipoProductoCompra",
+        "SistemaDiagnosticoSurgeEnum": ["CIE-10", "SNOMED CT"],
         "PrioridadTicketEnum": "apps.ticketera.models.Ticket.Prioridad",
         "CanalTicketEnum": "apps.ticketera.models.Ticket.Canal",
         "TipoEventoTicketEnum": "apps.ticketera.models.EventoTicket.Tipo",

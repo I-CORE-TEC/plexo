@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { errorFinanciador } from "@/api/financiadores";
@@ -9,6 +10,7 @@ import CotizacionCompra from "./CotizacionCompra";
 import ParametrosCompras from "./ParametrosCompras";
 import EntregaCompra from "./EntregaCompra";
 import FacturaPagoCompra from "./FacturaPagoCompra";
+import LegajoSurge from "./LegajoSurge";
 
 const ESTADOS = {
   por_cotizar: "Por cotizar", en_aprobacion: "En aprobación", orden_emitida: "Orden emitida",
@@ -49,7 +51,17 @@ export default function Compras({ organizacion, usuarioId }) {
   const ruta = `/financiadores/${organizacion.id}/compras/`;
   const scope = ["financiadores", usuarioId, organizacion.id, "compras"];
   const [filtros, setFiltros] = useState({ search: "", estado: "", tipo: "", recupero: false, page: 1 });
-  const [id, setId] = useState(null);
+  const [paramsUrl, setParamsUrl] = useSearchParams();
+  const idDesdeUrl = paramsUrl.get("caso");
+  const [id, setId] = useState(/^\d+$/.test(idDesdeUrl || "") ? Number(idDesdeUrl) : null);
+  function cerrarCaso() {
+    setId(null);
+    if (paramsUrl.has("caso")) {
+      const params = new URLSearchParams(paramsUrl);
+      params.delete("caso");
+      setParamsUrl(params, { replace: true });
+    }
+  }
   const [configurar, setConfigurar] = useState(false);
   const [errorExportar, setErrorExportar] = useState(null);
   const cambiar = (campo, valor) => setFiltros((anteriores) => ({ ...anteriores, page: 1, [campo]: valor }));
@@ -101,12 +113,12 @@ export default function Compras({ organizacion, usuarioId }) {
     </Card>}
     {configurar && <ParametrosCompras ruta={`${ruta}parametros/`} scope={scope} onClose={() => setConfigurar(false)} />}
     {id && <FichaCompra ruta={`${ruta}${id}/`} scope={scope} id={id}
-      onClose={() => setId(null)} actualizarBandeja={consulta.refetch} />}
+      seccionInicial={idDesdeUrl ? "Recupero" : "Pedido"} onClose={cerrarCaso} actualizarBandeja={consulta.refetch} />}
   </section>;
 }
 
-function FichaCompra({ ruta, scope, id, onClose, actualizarBandeja }) {
-  const [seccion, setSeccion] = useState("Pedido");
+function FichaCompra({ ruta, scope, id, seccionInicial, onClose, actualizarBandeja }) {
+  const [seccion, setSeccion] = useState(seccionInicial);
   const [anular, setAnular] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [error, setError] = useState(null);
@@ -154,7 +166,10 @@ function FichaCompra({ ruta, scope, id, onClose, actualizarBandeja }) {
           </dl>
           {c.tiene_oficio && c.puede_descargar_oficio && <Button variant="secondary" onClick={descargarOficio}>Descargar oficio judicial</Button>}
         </>}
-        {seccion === "Recupero" && <p>{c.con_recupero ? `Con recupero · ${c.resolucion_recupero}` : "Sin recupero"} · Determinado por Auditoría.</p>}
+        {seccion === "Recupero" && <>
+          <p>{c.con_recupero ? `Con recupero · ${c.resolucion_recupero}` : "Sin recupero"} · Determinado por Auditoría.</p>
+          {c.con_recupero && <LegajoSurge ruta={`${ruta}surge/`} scope={[...scope, id]} />}
+        </>}
         {seccion === "Historial" && <ol className="space-y-2">{c.historial.map((e) => <li key={e.id}>
           {fechaHora(e.creado)} · {e.usuario} · {e.anterior ? `${ESTADOS[e.anterior]} → ` : ""}{ESTADOS[e.nuevo]}
           {ACCIONES[e.accion] && ` · ${ACCIONES[e.accion]}`}{e.motivo && ` · ${MOTIVOS[e.motivo] || e.motivo}`}
