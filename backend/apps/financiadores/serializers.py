@@ -209,10 +209,15 @@ class AfiliadoSerializer(serializers.ModelSerializer):
 
     def get_fin_cobertura(self, obj) -> dict | None:
         from .vigencias import descripciones_motivos, fin_cobertura_visible
-        cache = self.__dict__.setdefault("_motivos_baja", {})
-        if obj.financiador_id not in cache:
-            cache[obj.financiador_id] = descripciones_motivos(obj.financiador_id)
-        return fin_cobertura_visible(self._con_financiador(obj), descripciones=cache[obj.financiador_id])
+        fin = fin_cobertura_visible(self._con_financiador(obj))
+        # Load the tabla 02 descriptions only when a row shows a motivo, once per financiador:
+        # listing affiliates without a coverage end must not add a query (#184).
+        if fin and fin["motivo_baja_codigo"]:
+            cache = self.__dict__.setdefault("_motivos_baja", {})
+            if obj.financiador_id not in cache:
+                cache[obj.financiador_id] = descripciones_motivos(obj.financiador_id)
+            fin["motivo_descripcion"] = cache[obj.financiador_id].get(fin["motivo_baja_codigo"], "")
+        return fin
 
     def get_fin_prestacional_aviso(self, obj) -> str:
         from .fin_cobertura import aviso
