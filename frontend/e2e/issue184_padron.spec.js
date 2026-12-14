@@ -62,21 +62,25 @@ test("issue184: URL con otro orden exporta en el mismo orden de columnas visible
     return route.fulfill({ contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: "xlsx-ficticio" });
   });
   await page.goto("/e2e/fixtures/issue184_padron.html?estado=todos&columnas=numero,nombre,estado_administrativo,derecho&page=2");
-  await expect(page.getByRole("columnheader")).toHaveText(["Afiliado", "N.º de afiliado", "Estado de cobertura", "Estado administrativo"]);
+  await expect(page.getByRole("columnheader")).toHaveText(["Afiliado", "N.º de afiliado", "Estado administrativo", "Estado de cobertura"]);
   const descarga = page.waitForEvent("download");
   await page.getByRole("button", { name: "Exportar XLSX", exact: true }).click();
   await descarga;
-  expect(consultas).toEqual([{ estado: "todos", columnas: "nombre,numero,derecho,estado_administrativo", formato: "xlsx" }]);
+  expect(consultas).toEqual([{ estado: "todos", columnas: "nombre,numero,estado_administrativo,derecho", formato: "xlsx" }]);
   expect(new URL(page.url()).searchParams.get("columnas")).toBe("numero,nombre,estado_administrativo,derecho");
 });
 
 
 test("issue184: vista inicial aprobada distingue números y titular enlazado sin inventar faltantes", async ({ page }) => {
   await page.goto("/e2e/fixtures/issue184_padron.html?estado=todos&search=Ficticio&page=2");
-  await expect(page.getByRole("columnheader")).toHaveText(["Afiliado", "N.º individual", "N.º de afiliado", "Documento", "Plan registrado", "Estado de cobertura", "Estado administrativo", "Alta administrativa", "Baja administrativa efectiva", "Motivo de baja administrativa", "Titular registrado"]);
+  await expect(page.getByRole("columnheader")).toHaveText(["Afiliado", "N.º de afiliado", "Documento", "Plan registrado", "Estado de cobertura", "Estado administrativo", "Alta administrativa", "Baja administrativa efectiva", "Motivo de baja administrativa", "Titular registrado"]);
   const fila = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Registro Ficticio", exact: true }) });
-  await expect(fila.getByRole("cell", { name: "000184", exact: true })).toBeVisible();
   await expect(fila.getByRole("cell", { name: "00002", exact: true })).toBeVisible();
+  await expect(fila.getByRole("cell", { name: "000184", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Columnas visibles/ }).click();
+  await page.getByRole("checkbox", { name: "N.º individual", exact: true }).check();
+  await page.keyboard.press("Escape");
+  await expect(fila.getByRole("cell", { name: "000184", exact: true })).toBeVisible();
   const titular = fila.getByRole("link", { name: "Finalizada Ficticia", exact: true });
   await titular.focus();
   await page.keyboard.press("Enter");

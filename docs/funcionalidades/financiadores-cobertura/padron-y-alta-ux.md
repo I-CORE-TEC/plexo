@@ -18,3 +18,39 @@ La auditoría (H08) propone 6 columnas esenciales, pero la vista inicial de 11 c
 - **Delegación** sigue siendo texto libre: no existe catálogo ni endpoint de valores distintos; derivarlas del listado del padrón (paginado) no es barato ni confiable. Requiere un endpoint o modelo nuevo, fuera de alcance.
 - **H02** (estados en la cabecera de la ficha) bloqueado por la respuesta P2 de diseño: no se tocó.
 - Las acciones de fila del padrón (menú «Más acciones») están en `PortalFinanciadores.jsx`, fuera de esta tarea.
+
+## Vista personal y filtros de OSTEL (#375)
+
+En **Padrón de afiliados**, la búsqueda libre acepta DNI, parte del apellido (con
+o sin tilde), número de afiliado o socio, y carnet. Si varias personas coinciden
+con un número de socio, se muestran todas; buscar no cambia el vínculo familiar.
+
+1. Combine los filtros de la barra y del panel **Filtros**. El total y la
+   exportación usan las mismas condiciones que el listado. Cuando hay espacio,
+   filtros y acciones comparten una fila. Si el panel reduce el ancho, **Columnas**,
+   **Guardar vista**, **Exportar** y **Compacta** pasan juntas a la fila siguiente.
+2. En **Columnas**, elija qué mostrar y use **Orden visible** para moverlas.
+   Afiliado permanece primero. N.º individual se puede agregar, pero no aparece
+   en la vista inicial.
+3. Seleccione **Guardar vista** para recuperar la selección, el orden y los
+   filtros al regresar al padrón. Cada cuenta tiene su propia vista por
+   financiador. Un enlace con criterios explícitos conserva esos criterios.
+   La búsqueda libre, el orden de filas y la página no se guardan.
+
+### Configurar los filtros que ofrece el panel
+
+Un superusuario puede agregar o editar una **Configuración de filtros del
+padrón** por financiador en `/admin/financiadores/configuracionfiltrospadron/`.
+El campo **Campos** usa claves del catálogo administrativo; por ejemplo,
+`["localidad","provincia","estado_administrativo","tipo_familia","categoria_ostel"]`.
+Para sumar un campo ya disponible, agregue su clave al arreglo, guarde y vuelva
+a abrir el padrón. No necesita desplegar código. El formulario lista las claves
+admitidas. Sin una configuración, el panel ofrece todo el catálogo; con `[]`,
+no ofrece controles laterales. Plan y estado de cobertura siguen en la barra.
+Quitar un filtro del panel no invalida vistas guardadas ni enlaces existentes.
+
+**Categoría OSTEL** usa `TIPO` A/P de las filas de padrón aplicadas. No es el
+régimen laboral ni el estado de cobertura. Si no hay una categoría registrada
+(por ejemplo, en una ficha histórica aún no actualizada), el filtro no la
+clasifica como activa ni pasiva. **Titular** significa «sin titular vinculado»;
+**Familiar** exige un titular vinculado dentro del mismo financiador.

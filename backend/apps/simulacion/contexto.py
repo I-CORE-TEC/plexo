@@ -101,6 +101,8 @@ CAMPOS_OPERATIVOS = {
     "financiadores.MembresiaFinanciador": ("usuario",),
     # Titular de la pertenencia de financiador dada de baja: no es autoría.
     "financiadores.BajaMembresiaFinanciador": ("usuario",),
+    # Titular de la preferencia personal, no autoría.
+    "financiadores.VistaPadron": ("usuario",),
     "instituciones.Box": ("ocupado_por",),
     "instituciones.Grupo": ("miembros",),
     "simulacion.CuentaReferencia": ("usuario",),

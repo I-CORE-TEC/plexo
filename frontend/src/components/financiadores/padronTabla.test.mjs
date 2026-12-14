@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { COLUMNAS_PADRON, COLUMNAS_PREDETERMINADAS, GRUPOS_PADRON, controlesFiltroPadron, filtrosActivosPadron, cambiarColumnasPadron, cambiarConsultaPadron, cambiarEstadoPadron, estadoDerechoPadron, obtenerColumnasPadron, ordenarPadron, parametrosConsultaPadron, valorColumnaPadron } from "./padronTablaEstado.js";
+import { COLUMNAS_PADRON, COLUMNAS_PREDETERMINADAS, GRUPOS_PADRON, columnasConfiguradasFiltrosPadron, controlesFiltroPadron, filtrosActivosPadron, cambiarColumnasPadron, cambiarConsultaPadron, cambiarEstadoPadron, estadoDerechoPadron, obtenerColumnasPadron, ordenarPadron, parametrosConsultaPadron, valorColumnaPadron } from "./padronTablaEstado.js";
 
 test("catálogo coincide exactamente con backend; no ofrece datos protegidos", () => {
   const backend = JSON.parse(readFileSync(new URL("../../../../backend/apps/financiadores/padron_columnas.json", import.meta.url), "utf8"));
@@ -19,6 +19,24 @@ test("mostrar/ocultar/restaurar conserva obligatorias y contexto sin mutar entra
   assert.deepEqual(obtenerColumnasPadron(restored), COLUMNAS_PREDETERMINADAS);
   assert.equal(restored.has("columnas"), false);
   assert.equal(restored.get("ordering"), "-nombre");
+  const reordered = cambiarColumnasPadron(original, ["nombre", "numero", "localidad", "plan"]);
+  assert.deepEqual(obtenerColumnasPadron(reordered), ["nombre", "numero", "localidad", "plan"]);
+  assert.equal(parametrosConsultaPadron(reordered).get("columnas"), "nombre,numero,localidad,plan");
+});
+
+test("default excludes individual number; explicit column order survives URL normalization", () => {
+  assert.ok(!obtenerColumnasPadron(new URLSearchParams()).includes("numero_interno"));
+  assert.ok(!COLUMNAS_PREDETERMINADAS.includes("numero_interno"));
+  assert.ok(COLUMNAS_PADRON.some((c) => c.key === "numero_interno"));
+  const original = new URLSearchParams("columnas=nombre,numero,localidad,plan&page=2");
+  const explicit = cambiarColumnasPadron(original, ["plan", "localidad"]);
+  assert.deepEqual(obtenerColumnasPadron(explicit), ["nombre", "numero", "plan", "localidad"]);
+  assert.equal(original.get("columnas"), "nombre,numero,localidad,plan");
+  assert.equal(parametrosConsultaPadron(explicit).get("columnas"), "nombre,numero,plan,localidad");
+  const pinned = cambiarColumnasPadron(original, ["plan", "nombre", "numero", "localidad"]);
+  assert.deepEqual(obtenerColumnasPadron(pinned), ["nombre", "plan", "numero", "localidad"]);
+  const legacy = new URLSearchParams("columnas=nombre,numero_interno,numero,localidad");
+  assert.equal(parametrosConsultaPadron(legacy).get("columnas"), "nombre,numero_interno,numero,localidad");
 });
 
 test("filtro/orden/tamaño reinician página una vez y conservan contexto de ficha", () => {
@@ -91,6 +109,22 @@ test("cada columna está en un único grupo de presentación", () => {
   assert.deepEqual([...claves].sort(), COLUMNAS_PADRON.map((c) => c.key).sort());
 });
 
+test("configuración distingue ausencia, null, lista vacía y orden sin invalidar campos existentes", () => {
+  const especial = { key: "tipo_familia", label: "Categoría OSTEL", type: "choice", options: { titular: "Titular", familiar: "Familiar" } };
+  assert.equal(columnasConfiguradasFiltrosPadron(undefined, [especial]), null);
+  const todas = columnasConfiguradasFiltrosPadron({ campos: null }, [especial]);
+  assert.ok(todas.flatMap((g) => g.columnas).some((c) => c.key === "localidad"));
+  assert.ok(todas.flatMap((g) => g.columnas).some((c) => c.key === "tipo_familia"));
+  assert.deepEqual(todas.map((g) => [g.titulo, g.columnas.map((c) => c.key)]), GRUPOS_PADRON.map((g) => [g.titulo, [...g.columnas.filter((c) => c.key !== "derecho" && controlesFiltroPadron(c).length).map((c) => c.key), ...(g.titulo === "Grupo familiar" ? ["tipo_familia"] : [])]]).filter(([, keys]) => keys.length));
+  assert.deepEqual(columnasConfiguradasFiltrosPadron({ campos: [] }, [especial]), []);
+  const orden = columnasConfiguradasFiltrosPadron({ campos: ["provincia", "telefono", "localidad", "tipo_familia"] }, [especial]);
+  assert.deepEqual(orden.map((g) => g.titulo), ["Domicilio", "Contacto", "Grupo familiar"]);
+  assert.deepEqual(orden[0].columnas.map((c) => c.key), ["provincia", "localidad"]);
+  assert.equal(orden[2].columnas[0].key, "tipo_familia");
+  const futuro = columnasConfiguradasFiltrosPadron({ campos: ["futuro"] }, [{ key: "futuro", label: "Futuro", type: "text" }]);
+  assert.equal(futuro[0].titulo, "Otros filtros");
+});
+
 test("chips usan los parámetros históricos y los flt_ aunque la columna esté oculta", () => {
   const params = new URLSearchParams("columnas=nombre,numero&regimen=pasivo&alta_desde=2026-01-02&flt_localidad=Río&flt_plan_vacio=true&flt_plan=3&estado=todos&search=x");
   assert.deepEqual(filtrosActivosPadron(params, [{ id: 3, nombre: "Base" }]).map((f) => [f.clave, f.etiqueta]), [
@@ -103,6 +137,13 @@ test("chips usan los parámetros históricos y los flt_ aunque la columna esté 
   // Estado y Plan son controles de la barra: no se duplican en el panel.
   assert.deepEqual(controlesFiltroPadron(COLUMNAS_PADRON.find((c) => c.key === "derecho")), []);
   assert.deepEqual(controlesFiltroPadron(COLUMNAS_PADRON.find((c) => c.key === "plan")).map((c) => c.clave), ["flt_plan_vacio"]);
+});
+
+test("chip conserva filtros especiales configurados aunque el campo no se ofrezca", () => {
+  const params = new URLSearchParams("flt_tipo_familia=familiar&flt_localidad=Rosario");
+  const especiales = [{ key: "tipo_familia", label: "Categoría OSTEL", type: "choice", options: { familiar: "Familiar" } }];
+  assert.deepEqual(filtrosActivosPadron(params, [], especiales).map(({ etiqueta }) => etiqueta), ["Localidad: «Rosario»", "Categoría OSTEL: Familiar"]);
+  assert.deepEqual(filtrosActivosPadron(new URLSearchParams("flt_tipo_familia=familiar"), [], []).map(({ etiqueta }) => etiqueta), ["tipo familia: «familiar»"]);
 });
 
 test("derecho enviado por el servidor prevalece; financiador inactivo no se muestra como aún no vigente", async () => {

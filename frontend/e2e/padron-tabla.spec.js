@@ -14,10 +14,223 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/__fixture_padron_consulta?**", (route) => route.fulfill({ json: {} }));
 });
 
+const financiadoresMock = [
+  { id: 21, nombre: "Mutual del Río", tipo: "mutual", rol: "admin" },
+  { id: 22, nombre: "Obra Social del Norte", tipo: "obra_social", rol: "admin" },
+];
+const vistaGuardada = { columnas: ["nombre", "numero", "plan"], filtros: { estado: "todos", plan: "31" } };
+
+async function portalPadronMock(page, { userId = 9, vistas = {}, fallaGuardado = false, filtros = { campos: null, especiales: [] } } = {}) {
+  const preferencias = [];
+  const escrituras = [];
+  const consultas = [];
+  await page.addInitScript(() => {
+    sessionStorage.setItem("salud.access", "token-ficticio-vista");
+    sessionStorage.setItem("salud.refresh", "refresh-ficticio-vista");
+  });
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace(/^\/api/, "");
+    if (path === "/usuarios/me/") return route.fulfill({ json: {
+      id: userId, email: "vista@example.test", nombre_completo: "Persona de prueba", is_superuser: false,
+      capacidades_por_institucion: {}, roles_por_institucion: {}, financiadores: financiadoresMock,
+    } });
+    if (path === "/financiadores/") return route.fulfill({ json: { count: 2, next: null, previous: null, results: financiadoresMock } });
+    const match = path.match(/^\/financiadores\/(\d+)\/(.+)\/$/);
+    if (!match) return route.fulfill({ status: 404, json: { detail: `Ruta inesperada: ${path}` } });
+    const [, id, recurso] = match;
+    if (recurso === "padron/vista" && req.method() === "GET") {
+      preferencias.push({ userId, financiador: id });
+      return route.fulfill({ json: vistas[`${userId}:${id}`] || null });
+    }
+    if (recurso === "padron/vista" && req.method() === "PUT") {
+      const body = req.postDataJSON();
+      escrituras.push({ userId, financiador: id, body });
+      return fallaGuardado
+        ? route.fulfill({ status: 500, json: { detail: "Falla simulada" } })
+        : route.fulfill({ json: body });
+    }
+    if (recurso === "padron/filtros") return route.fulfill({ json: filtros });
+    if (recurso === "planes") return route.fulfill({ json: { count: 1, next: null, previous: null, results: [{ id: 31, nombre: "Plan Río", codigo: "BAS", activo: true }] } });
+    if (recurso === "catalogo") return route.fulfill({ json: { count: 0, next: null, previous: null, results: [] } });
+    if (recurso === "resumen") return route.fulfill({ json: { discrepancias: 0 } });
+    if (recurso === "padron") {
+      consultas.push({ financiador: id, query: Object.fromEntries(url.searchParams) });
+      return route.fulfill({ json: { count: 1, next: null, previous: null, results: [{ id: 45, numero: "00025", documento: "00123456", nombre: "Persona Ficticia", plan: 31, plan_nombre: "Plan Río", desde: "2026-01-01", vigente: true, derecho: "vigentes" }] } });
+    }
+    return route.fulfill({ json: { count: 0, next: null, previous: null, results: [] } });
+  });
+  return { preferencias, escrituras, consultas };
+}
+
+test("filtros: la lista configurada agrega campos especiales y los filtros ocultos siguen aplicándose", async ({ page }) => {
+  const { consultas } = await portalPadronMock(page, { filtros: {
+    campos: ["localidad", "categoria_ostel"],
+    especiales: [{ key: "categoria_ostel", label: "Categoría OSTEL", type: "choice", options: { activo: "Activo", pasivo: "Pasivo" } }],
+  } });
+  await page.goto("/financiadores/padron?financiador=21&flt_estado_administrativo=activo");
+  await page.getByRole("button", { name: /^Filtros/ }).click();
+  await expect(grupo(page, "Domicilio")).toBeVisible();
+  await expect(grupo(page, "Identidad")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Régimen y trabajo/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Régimen y trabajo/ }).click();
+  await elegirOpcion(page.getByRole("combobox", { name: "Filtrar Categoría OSTEL" }), { label: "Pasivo" });
+  await expect(page.getByRole("button", { name: /Quitar filtro Categoría OSTEL: Pasivo/ })).toBeVisible();
+  await expect.poll(() => consultas.at(-1)?.query.flt_categoria_ostel).toBe("pasivo");
+  await expect.poll(() => consultas.at(-1)?.query.flt_estado_administrativo).toBe("activo");
+});
+
+test("vista: la URL explícita domina y el guardado por teclado persiste sólo columnas y filtros", async ({ page }) => {
+  const { preferencias, escrituras } = await portalPadronMock(page);
+  await page.goto("/financiadores/padron?financiador=21&estado=todos&search=ana&page=3&ordering=-numero&columnas=nombre%2Cnumero%2Cplan");
+  await expect(page.getByRole("button", { name: "Guardar vista" })).toBeVisible();
+  await expect.poll(() => preferencias.length).toBe(0);
+  const guardar = page.getByRole("button", { name: "Guardar vista" });
+  await guardar.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Vista guardada." })).toBeVisible();
+  expect(escrituras).toEqual([{ userId: 9, financiador: "21", body: {
+    columnas: ["nombre", "numero", "plan"], filtros: { estado: "todos" },
+  } }]);
+  expect(escrituras[0].body).not.toHaveProperty("search");
+  expect(escrituras[0].body).not.toHaveProperty("page");
+  expect(escrituras[0].body).not.toHaveProperty("ordering");
+});
+
+test("vista: la entrada nueva hidrata antes de consultar y cambiar filtros no auto-guarda ni repite GET al volver", async ({ page }) => {
+  const { preferencias, escrituras, consultas } = await portalPadronMock(page, { vistas: { "9:21": vistaGuardada } });
+  await page.goto("/financiadores/padron?financiador=21");
+  await expect(page).toHaveURL(/columnas=nombre%2Cnumero%2Cplan/);
+  await expect.poll(() => consultas.length).toBeGreaterThan(0);
+  expect(consultas[0].query).toMatchObject({ estado: "todos", plan: "31", columnas: "nombre,numero,plan" });
+  expect(preferencias).toHaveLength(1);
+
+  await elegirOpcion(page.getByRole("combobox", { name: "Estado", exact: true }), { label: "Sólo registro administrativo" });
+  await page.goBack();
+  await expect.poll(() => escrituras.length).toBe(0);
+  await expect.poll(() => preferencias.length).toBe(1);
+});
+
+test("vista: un borrador de búsqueda prevalece aunque la vista guardada llegue antes del debounce", async ({ page }) => {
+  const { consultas, escrituras } = await portalPadronMock(page);
+  const rutaVista = "**/api/financiadores/21/padron/vista/";
+  let responderVista;
+  const liberarVista = new Promise((resolve) => { responderVista = resolve; });
+  await page.route(rutaVista, async (route) => {
+    await liberarVista;
+    await route.fulfill({ json: { ...vistaGuardada, filtros: { estado: "todos", flt_localidad: "Ciudad guardada" } } });
+  });
+  const inicio = new Date("2026-10-01T12:00:00Z");
+  await page.clock.install({ time: inicio });
+  const pedidoVista = page.waitForRequest(rutaVista);
+  await page.goto("/financiadores/padron?financiador=21");
+  await pedidoVista;
+  await page.clock.pauseAt(new Date(inicio.getTime() + 60_000));
+  const buscar = page.getByRole("searchbox", { name: "Buscar por afiliado, documento o nombre", exact: true });
+  await buscar.fill("Búsqueda propia");
+  await expect(page.getByText("Aplicando filtros…")).toBeVisible();
+  expect(new URL(page.url()).searchParams.has("search")).toBe(false);
+
+  const respuestaVista = page.waitForResponse(rutaVista);
+  responderVista();
+  await respuestaVista;
+  await page.clock.resume();
+  await expect.poll(() => consultas.at(-1)?.query.search).toBe("Búsqueda propia");
+  await expect(buscar).toHaveValue("Búsqueda propia");
+  const rutaAplicada = new URL(page.url()).searchParams;
+  expect(rutaAplicada.get("search")).toBe("Búsqueda propia");
+  expect(rutaAplicada.has("estado")).toBe(false);
+  expect(rutaAplicada.has("flt_localidad")).toBe(false);
+  expect(rutaAplicada.has("columnas")).toBe(false);
+  expect(consultas.at(-1).query).toMatchObject({ estado: "vigentes" });
+  expect(escrituras).toHaveLength(0);
+});
+
+test("vista: otra cuenta o financiador sin preferencia conserva defaults; un PUT fallido se anuncia", async ({ page }) => {
+  const first = await portalPadronMock(page, { userId: 10, vistas: { "10:21": vistaGuardada }, fallaGuardado: true });
+  await page.goto("/financiadores/padron?financiador=21");
+  await expect(page).toHaveURL(/columnas=nombre%2Cnumero%2Cplan/);
+  await page.getByRole("button", { name: "Guardar vista" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "No se pudo guardar la vista" })).toBeVisible();
+
+  await page.goto("/financiadores/padron?financiador=22");
+  await expect.poll(() => first.preferencias.filter((x) => x.financiador === "22").length).toBe(1);
+  await expect(page).not.toHaveURL(/columnas=nombre%2Cnumero%2Cplan/);
+  expect(first.escrituras).toHaveLength(1);
+
+  const otraCuenta = await page.context().newPage();
+  const second = await portalPadronMock(otraCuenta, { userId: 11 });
+  await otraCuenta.goto("/financiadores/padron?financiador=21");
+  await expect.poll(() => second.preferencias.length).toBe(1);
+  await expect(otraCuenta).not.toHaveURL(/columnas=nombre%2Cnumero%2Cplan/);
+  expect(second.escrituras).toHaveLength(0);
+  await otraCuenta.close();
+});
+
+test("vista: toolbar wraps at 320px without horizontal page overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await portalPadronMock(page);
+  await page.goto("/financiadores/padron?financiador=21&estado=todos");
+  await expect(page.getByRole("button", { name: "Guardar vista" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("toolbar del padrón agrupa acciones al envolver y mantiene Compacta accesible en móvil", async ({ page }) => {
+  await portalPadronMock(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/financiadores/padron?financiador=21&estado=todos&flt_localidad=Rosario&columnas=nombre%2Cnumero%2Cplan");
+  const boton = (name) => page.getByRole("button", { name: new RegExp(`^${name}`) });
+  const controles = [page.getByRole("searchbox", { name: "Buscar por afiliado, documento o nombre" }), page.getByRole("combobox", { name: "Estado" }), page.getByRole("combobox", { name: "Plan" }), boton("Filtros"), boton("Columnas visibles"), boton("Guardar vista"), boton("Exportar"), boton("Compacta")];
+  for (const control of controles) await expect(control).toBeVisible();
+  await expect(page.getByRole("button", { name: "Quitar filtro Localidad: «Rosario»" })).toBeVisible();
+  const centro = async (locator) => locator.evaluate((el) => {
+    const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height };
+  });
+  const desktop = await Promise.all(controles.map(centro));
+  const centros = desktop.map((r) => r.y + r.height / 2);
+  expect(Math.max(...centros) - Math.min(...centros)).toBeLessThan(4);
+
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await boton("Filtros").click();
+  await expect.poll(async () => {
+    const filters = await Promise.all(controles.slice(0, 4).map(centro));
+    const actions = await Promise.all(controles.slice(4).map(centro));
+    const filtersTop = Math.min(...filters.map((r) => r.y));
+    const filtersBottom = Math.max(...filters.map((r) => r.y + r.height));
+    const filtersOneRow = Math.max(...filters.map((r) => r.y + r.height / 2)) - Math.min(...filters.map((r) => r.y + r.height / 2)) < 4;
+    const actionsOneRow = Math.max(...actions.map((r) => r.y + r.height / 2)) - Math.min(...actions.map((r) => r.y + r.height / 2)) < 4;
+    return filtersOneRow && actionsOneRow && Math.min(...actions.map((r) => r.y)) > filtersBottom + 4 && Math.abs(actions[0].x - filters[0].x) < 8 && filtersTop >= 0;
+  }).toBe(true);
+  await boton("Filtros").click();
+  await expect(boton("Filtros")).toHaveAttribute("aria-expanded", "false");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const compacta = boton("Compacta");
+  const accionesMovil = controles.slice(4, 7).concat(boton("Compacta"));
+  for (const control of accionesMovil) {
+    const rect = await centro(control);
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(390);
+  }
+  await compacta.focus();
+  await page.keyboard.press("Enter");
+  await expect(boton("Cómoda")).toBeVisible();
+  await expect(boton("Guardar vista")).toBeVisible();
+  for (const control of controles.slice(4, 7).concat(boton("Cómoda"))) {
+    const rect = await centro(control);
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(390);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("columnas por teclado, reload y restaurar conservan identidad y acciones", async ({ page }) => {
   await page.goto(`${ruta}?financiador=21&page=2`);
   const columnas = page.getByRole("button", { name: "Columnas visibles" });
-  await expect(columnas).toContainText("11");
+  await expect(columnas).toContainText("10");
   await columnas.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("searchbox", { name: "Buscar columna" })).toBeFocused();
@@ -30,7 +243,7 @@ test("columnas por teclado, reload y restaurar conservan identidad y acciones", 
   await expect(page).toHaveURL(/columnas=/);
   await page.reload();
   await expect(columna(page, "Localidad")).toBeVisible();
-  await expect(columnas).toContainText("12");
+  await expect(columnas).toContainText("11");
   await columnas.click();
   await page.getByRole("checkbox", { name: "Plan registrado", exact: true }).uncheck();
   await expect(columna(page, "Plan")).toHaveCount(0);
@@ -44,6 +257,19 @@ test("columnas por teclado, reload y restaurar conservan identidad y acciones", 
   await expect(columna(page, "Localidad")).toHaveCount(0);
   await expect(columna(page, "Plan")).toBeVisible();
   await expect(page).toHaveURL(/page=2/);
+});
+
+test("reordenar columnas por teclado conserva foco y URL, con nombre fijado primero", async ({ page }) => {
+  await page.goto(`${ruta}?columnas=nombre,numero,localidad,plan`);
+  await page.getByRole("button", { name: "Columnas visibles" }).click();
+  await page.getByText("Orden visible", { exact: true }).click();
+  const mover = page.getByRole("button", { name: "Mover Plan registrado hacia arriba" });
+  await mover.focus();
+  await page.keyboard.press("Space");
+  await expect(mover).toBeFocused();
+  await expect(page).toHaveURL(/columnas=nombre%2Cnumero%2Cplan%2Clocalidad/);
+  const encabezados = await page.getByRole("columnheader").allTextContents();
+  expect(encabezados.slice(0, 4)).toEqual(["Afiliado", "N.º de afiliado", "Plan registrado", "Localidad"]);
 });
 
 test("orden asc/desc y filtros se comunican al servidor, página1 en URL", async ({ page }) => {
@@ -219,7 +445,7 @@ test("fecha y select se aplican inmediatamente sin borrar texto pendiente", asyn
 test("vacío, carga y error accesible conservan controles y reintento", async ({ page }) => {
   await page.goto(`${ruta}?modo=vacio`);
   await expect(page.getByText("Sin afiliados para estos filtros")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Columnas visibles" })).toContainText("11");
+  await expect(page.getByRole("button", { name: "Columnas visibles" })).toContainText("10");
   await page.goto(`${ruta}?modo=cargando`);
   await expect(page.getByRole("status", { name: "Cargando…" })).toBeVisible();
   await page.goto(`${ruta}?modo=error`);
@@ -290,7 +516,7 @@ test("cerrar el panel no le saca el foco a lo que se tocó después", async ({ p
 
 test("el botón de columnas anuncia cuántas hay visibles", async ({ page }) => {
   await page.goto(ruta);
-  await expect(page.getByRole("button", { name: /^Columnas visibles/ })).toHaveAccessibleName("Columnas visibles (11)");
+  await expect(page.getByRole("button", { name: /^Columnas visibles/ })).toHaveAccessibleName("Columnas visibles (10)");
 });
 
 test("el panel abre plegado y «Sin cargar» filtra datos vacíos", async ({ page }) => {
