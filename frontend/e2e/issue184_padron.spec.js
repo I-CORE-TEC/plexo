@@ -75,12 +75,12 @@ test("issue184: vista inicial aprobada distingue números y titular enlazado sin
   await page.goto("/e2e/fixtures/issue184_padron.html?estado=todos&search=Ficticio&page=2");
   await expect(page.getByRole("columnheader")).toHaveText(["Afiliado", "N.º de afiliado", "Documento", "Plan registrado", "Estado de cobertura", "Estado administrativo", "Alta administrativa", "Baja administrativa efectiva", "Motivo de baja administrativa", "Titular registrado"]);
   const fila = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Registro Ficticio", exact: true }) });
-  await expect(fila.getByRole("cell", { name: "000184", exact: true })).toBeVisible();
-  await expect(fila.getByRole("cell", { name: "00002", exact: true })).toHaveCount(0);
+  await expect(fila.getByRole("cell", { name: "00002", exact: true })).toBeVisible();
+  await expect(fila.getByRole("cell", { name: "000184", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: /^Columnas visibles/ }).click();
   await page.getByRole("checkbox", { name: "N.º individual", exact: true }).check();
   await page.keyboard.press("Escape");
-  await expect(fila.getByRole("cell", { name: "00002", exact: true })).toBeVisible();
+  await expect(fila.getByRole("cell", { name: "000184", exact: true })).toBeVisible();
   const titular = fila.getByRole("link", { name: "Finalizada Ficticia", exact: true });
   await titular.focus();
   await page.keyboard.press("Enter");
