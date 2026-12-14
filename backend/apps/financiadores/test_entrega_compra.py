@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -10,11 +11,10 @@ from apps.accounts import credenciales
 from apps.accounts.models import CorreoInstitucionalOutbox, Usuario
 from . import models as m
 from .test_ordenes_compra import OrdenesCompraSetup
-from .test_prescripciones_autorizacion import ALMACENAMIENTOS_CLINICOS
+from .test_prescripciones_autorizacion import ALMACENAMIENTOS_CLINICOS, PDF
 
 
-@override_settings(STORAGES=ALMACENAMIENTOS_CLINICOS)
-class EntregaCompraTests(OrdenesCompraSetup, APITestCase):
+class EntregaCompraSetup(OrdenesCompraSetup):
     def setUp(self):
         super().setUp()
         politica = patch("apps.accounts.correo_outbox.politica", return_value={})
@@ -37,6 +37,25 @@ class EntregaCompraTests(OrdenesCompraSetup, APITestCase):
         self.assertEqual(orden.status_code, 200, orden.data)
         return orden.data["id"]
 
+    def facturar(self, usuario=None, **extra):
+        orden = self.caso_compra.ordenes.get(anulada_en__isnull=True)
+        datos = {
+            "cuit_proveedor": orden.datos_emitidos["cuit"], "producto": orden.datos_emitidos["producto"],
+            "cantidad": orden.datos_emitidos["cantidad"], "fecha": self.hoy.isoformat(), "trazable": "false",
+            "tipo": "factura", "letra": "B", "punto_venta": "1", "numero": "12", "importe": orden.total,
+            "cae": "12345678901234", "pdf": SimpleUploadedFile("factura.pdf", PDF, content_type="application/pdf"),
+        }
+        return self.post("factura-proveedor", {**datos, **extra}, usuario=usuario or self.cargador, formato="multipart")
+
+    def constancia(self, factura_id, usuario=None, numero="PAGO-FICTICIO-1"):
+        return self.post("registrar-pago", {
+            "factura_id": factura_id, "fecha": self.hoy.isoformat(), "numero_orden_pago": numero,
+            "comprobante": SimpleUploadedFile("comprobante.pdf", PDF, content_type="application/pdf"),
+        }, usuario=usuario or self.tesorero, formato="multipart")
+
+
+@override_settings(STORAGES=ALMACENAMIENTOS_CLINICOS)
+class EntregaCompraTests(EntregaCompraSetup, APITestCase):
     def test_entrega_enviada_con_pdf_y_aviso_con_punto_de_retiro(self):
         self.afiliado.email = "afiliado@example.test"
         self.afiliado.save(update_fields=["email"])
@@ -75,8 +94,13 @@ class EntregaCompraTests(OrdenesCompraSetup, APITestCase):
         self.assertFalse(CorreoInstitucionalOutbox.objects.exists())
         pago = {"orden_id": orden, "fecha": self.hoy.isoformat()}
         self.assertEqual(self.post("pago-anticipado", pago).status_code, 403)
-        self.assertEqual(self.post("pago-anticipado", pago, usuario=self.tesorero).status_code, 200)
-        self.assertEqual(self.post("pago-anticipado", pago, usuario=self.tesorero).status_code, 200)
+        self.assertEqual(self.post("pago-anticipado", pago, usuario=self.tesorero).status_code, 400)
+        factura = self.facturar()
+        self.assertEqual(factura.status_code, 200, factura.data)
+        self.assertEqual(self.post("enviar-a-pago", {"factura_id": factura.data["id"]}).status_code, 200)
+        constancia = self.constancia(factura.data["id"])
+        self.assertEqual(constancia.status_code, 200, constancia.data)
+        self.assertEqual(self.constancia(factura.data["id"]).data["id"], constancia.data["id"])
         entrega.refresh_from_db()
         self.assertEqual(entrega.retiro_desde, self.hoy)
         self.assertEqual(entrega.orden.caso.estado, "para_retirar")

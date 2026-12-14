@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { errorFinanciador } from "@/api/financiadores";
-import { Badge, Button, Card, Field, Input, Select, Spinner } from "@/components/ui";
+import { Badge, Button, Card, Field, Select, Spinner } from "@/components/ui";
 import { fechaHora } from "@/lib/format";
 
 const ESTADOS_CORREO = {
@@ -16,7 +16,6 @@ export default function EntregaCompra({ ruta, scope, alCambiar }) {
   const consulta = useQuery({ queryKey: [...scope, "entrega"], queryFn: () => api.get(`${ruta}entrega/`), gcTime: 0 });
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState(null);
-  const [fechaPago, setFechaPago] = useState("");
   const [medio, setMedio] = useState("");
   const ficha = consulta.data;
   const entrega = ficha?.entrega;
@@ -73,13 +72,9 @@ export default function EntregaCompra({ ruta, scope, alCambiar }) {
           })}>Renovar autorización de entrega</Button>}
         </div>
       </Card>}
-      {ficha.puede_informar_pago && <form className="space-y-2" onSubmit={(e) => {
-        e.preventDefault();
-        enviar("pago-anticipado", { orden_id: ficha.orden_id, fecha: fechaPago });
-      }}>
-        <Field label="Fecha del pago anticipado"><Input type="date" required disabled={ocupado} value={fechaPago} onChange={(e) => setFechaPago(e.target.value)} /></Field>
-        <Button disabled={!fechaPago || ocupado}>Confirmar pago anticipado</Button>
-      </form>}
+      {entrega && !entrega.retiro_desde && ficha.pago_anticipado && !ficha.fecha_pago && <p className="text-sm text-texto-debil">
+        Tesorería registra el pago y el comprobante en «Factura y pago» para habilitar el retiro.
+      </p>}
       {entrega?.tarea_aviso && <Card className="space-y-2 p-4">
         <h3 className="font-semibold">Avisar al afiliado</h3>
         {entrega.tarea_aviso.avisado_en ? <p>Aviso registrado por {entrega.tarea_aviso.avisado_por} · {fechaHora(entrega.tarea_aviso.avisado_en)} · {MEDIOS[entrega.tarea_aviso.medio]}</p>

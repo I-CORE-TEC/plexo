@@ -30,6 +30,7 @@
       "backend/apps/financiadores/test_autorizaciones_manuales.py",
       "backend/apps/financiadores/test_compras.py",
       "backend/apps/financiadores/test_entrega_compra.py",
+      "backend/apps/financiadores/test_factura_compra.py",
       "backend/apps/portal/tests_cobertura.py"
     ],
     "paths": [

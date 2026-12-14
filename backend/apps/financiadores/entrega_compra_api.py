@@ -10,7 +10,6 @@ from rest_framework.response import Response
 from . import entrega_compra as servicio, models as m
 from .ordenes_compra import bloquear_operacion, perfil_compras
 from .permisos import requerir_financiador
-from .proveedores import puede_tesoreria
 
 
 class EmitirEntregaSerializer(serializers.Serializer):
@@ -70,6 +69,7 @@ class EntregaCompraMixin:
         jefe = perfil == m.PerfilCompras.JEFE
         espera = caso.estado == m.CasoCompra.Estado.ESPERANDO_PAGO
         para_retirar = caso.estado == m.CasoCompra.Estado.PARA_RETIRAR
+        puede_renovar_pagada = bool(orden and caso.estado == m.CasoCompra.Estado.PAGADO and not hasattr(orden, "remito"))
         tarea = getattr(entrega, "tarea_aviso", None)
         ordenes = caso.ordenes.values_list("pk", flat=True)
         historial = m.AutorizacionEntregaCompra.objects.filter(orden_id__in=ordenes, cerrada_en__isnull=False).select_related(
@@ -82,8 +82,7 @@ class EntregaCompraMixin:
             "entrega": EntregaSerializer(entrega).data if entrega else None,
             "historial": EntregaSerializer(historial, many=True).data,
             "puede_emitir": bool(jefe and orden and not entrega and caso.estado == m.CasoCompra.Estado.ORDEN_EMITIDA),
-            "puede_renovar": bool(jefe and entrega and (espera or para_retirar) and servicio.vencida(entrega)),
-            "puede_informar_pago": bool(espera and orden and not orden.pago_anticipado_fecha and puede_tesoreria(request.user, org.pk)),
+            "puede_renovar": bool(jefe and entrega and (espera or para_retirar or puede_renovar_pagada) and servicio.vencida(entrega)),
             "puede_avisar": bool(
                 tarea and not tarea.avisado_en and para_retirar and not servicio.vencida(entrega)
                 and perfil in (m.PerfilCompras.OPERADOR, m.PerfilCompras.JEFE)

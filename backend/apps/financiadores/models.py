@@ -924,3 +924,91 @@ class TareaAvisoEntregaCompra(models.Model):
     avisado_en = models.DateTimeField(null=True)
     avisado_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
     medio = models.CharField(max_length=12, choices=Medio.choices, blank=True)
+
+
+class RemitoCompra(models.Model):
+    orden = models.OneToOneField(OrdenCompra, related_name="remito", on_delete=models.PROTECT)
+    entrega = models.ForeignKey(AutorizacionEntregaCompra, on_delete=models.PROTECT)
+    numero = models.CharField(max_length=80)
+    fecha = models.DateField()
+    cuit_proveedor = models.CharField(max_length=11)
+    producto = models.CharField(max_length=500)
+    cantidad = models.PositiveIntegerField()
+    implantable = models.BooleanField(default=False)
+    trazable = models.BooleanField(default=False)
+    trazabilidad = models.JSONField(default=list)
+    pdf_ruta = models.CharField(max_length=255)
+    certificado_ruta = models.CharField(max_length=255, blank=True)
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+
+class FacturaProveedorCompra(models.Model):
+    class Tipo(models.TextChoices):
+        FACTURA = "factura", "Factura"
+        FACTURA_CREDITO = "factura_credito", "Factura de crédito"
+
+    orden = models.ForeignKey(OrdenCompra, related_name="facturas_proveedor", on_delete=models.PROTECT)
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    cuit_proveedor = models.CharField(max_length=11)
+    tipo = models.CharField(max_length=16, choices=Tipo.choices)
+    letra = models.CharField(max_length=1, choices=[(letra, letra) for letra in ("A", "B", "C", "M")])
+    punto_venta = models.CharField(max_length=5)
+    numero = models.CharField(max_length=8)
+    fecha = models.DateField()
+    producto = models.CharField(max_length=500)
+    cantidad = models.PositiveIntegerField()
+    importe = models.DecimalField(max_digits=14, decimal_places=2)
+    cae = models.CharField(max_length=14)
+    identificacion_afiliado = models.CharField(max_length=80, blank=True)
+    trazable = models.BooleanField(default=False)
+    trazabilidad = models.JSONField(default=list)
+    pdf_ruta = models.CharField(max_length=255)
+    cargada_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
+    creada = models.DateTimeField(auto_now_add=True)
+    enviada_en = models.DateTimeField(null=True)
+    enviada_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    rechazada_en = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["orden"], condition=Q(rechazada_en__isnull=True),
+                                    name="fin_factura_proveedor_activa"),
+            models.UniqueConstraint(
+                fields=["financiador", "cuit_proveedor", "tipo", "letra", "punto_venta", "numero"],
+                condition=Q(rechazada_en__isnull=True), name="fin_factura_proveedor_duplicada",
+            ),
+            models.CheckConstraint(condition=Q(cantidad__gt=0, importe__gt=0), name="fin_factura_proveedor_valores"),
+        ]
+
+    def referencia(self):
+        return f"{self.get_tipo_display()} {self.letra} {self.punto_venta}-{self.numero}"
+
+
+class RevisionFacturaProveedorCompra(models.Model):
+    class Decision(models.TextChoices):
+        NOTA_CREDITO = "nota_credito", "Pedir nota de crédito"
+        ACEPTAR = "aceptar", "Aceptar diferencia o advertencia"
+        RECHAZAR = "rechazar", "Rechazar factura"
+
+    factura = models.ForeignKey(FacturaProveedorCompra, related_name="revisiones", on_delete=models.PROTECT)
+    decision = models.CharField(max_length=16, choices=Decision.choices)
+    motivo = models.CharField(max_length=500)
+    control = models.JSONField()
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+
+class PagoFacturaProveedorCompra(models.Model):
+    factura = models.OneToOneField(FacturaProveedorCompra, related_name="pago", on_delete=models.PROTECT)
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    fecha = models.DateField()
+    numero_orden_pago = models.CharField(max_length=120)
+    comprobante_ruta = models.CharField(max_length=255)
+    comprobante_sha256 = models.CharField(max_length=64)
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)

@@ -64,7 +64,8 @@ def emitir_entrega(org, caso, usuario, orden_id, anterior_id=None):
         if actual or caso.estado != m.CasoCompra.Estado.ORDEN_EMITIDA:
             raise ValidationError("El caso requiere una orden emitida y una autorización pendiente.")
     elif (actual is None or actual.pk != anterior_id or not vencida(actual)
-          or caso.estado not in (m.CasoCompra.Estado.PARA_RETIRAR, m.CasoCompra.Estado.ESPERANDO_PAGO)):
+          or caso.estado not in (m.CasoCompra.Estado.PARA_RETIRAR, m.CasoCompra.Estado.ESPERANDO_PAGO, m.CasoCompra.Estado.PAGADO)
+          or hasattr(orden, "remito")):
         raise ValidationError("Solo se puede renovar una autorización vencida sin retiro.")
     hoy = timezone.localdate()
     vence = hoy + timedelta(days=parametros(org).vigencia_entrega_dias)
@@ -105,19 +106,9 @@ def informar_pago(org, caso, usuario, orden_id, fecha):
     entrega = entrega_vigente(orden)
     if orden is None or orden.pk != orden_id or orden.modalidad != m.Proveedor.Modalidad.ANTICIPADO:
         raise ValidationError("El caso no tiene una orden vigente de pago anticipado.")
-    if orden.pago_anticipado_fecha:
-        if orden.pago_anticipado_fecha == fecha and entrega:
-            return entrega
-        raise ValidationError("Ya se informó la fecha del pago anticipado.")
-    if entrega is None or caso.estado != m.CasoCompra.Estado.ESPERANDO_PAGO:
-        raise ValidationError("El caso no está esperando un pago anticipado.")
-    if not orden.fecha <= fecha <= timezone.localdate():
-        raise ValidationError("La fecha debe corresponder a un pago realizado desde la emisión de la orden.")
-    orden.pago_anticipado_fecha, orden.pago_anticipado_por = fecha, usuario
-    orden.save(update_fields=["pago_anticipado_fecha", "pago_anticipado_por"])
-    registrar_evento(caso, usuario, caso.estado, fecha.isoformat(), accion="pago_anticipado_informado")
-    poner_para_retirar(entrega, usuario)
-    return entrega
+    if orden.pago_anticipado_fecha == fecha and entrega:
+        return entrega
+    raise ValidationError("Registrá la orden de pago y su comprobante en Factura y pago para habilitar el retiro.")
 
 
 def registrar_aviso_manual(org, caso, usuario, entrega_id, medio):
@@ -190,7 +181,7 @@ def procesar_correo_entrega(tipo, entrega_id, enviar):
         return "descartado"
     entrega = m.AutorizacionEntregaCompra.objects.select_related(
         "orden__caso__pedido__solicitud__afiliado",
-    ).filter(pk=entrega_id, cerrada_en__isnull=True, orden__anulada_en__isnull=True,
+    ).filter(pk=entrega_id, cerrada_en__isnull=True, orden__anulada_en__isnull=True, orden__caso__estado=m.CasoCompra.Estado.PARA_RETIRAR,
             aviso_publicado_en__isnull=False, financiador__activo=True).first()
     if not entrega or vencida(entrega):
         return "descartado"

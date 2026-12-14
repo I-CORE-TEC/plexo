@@ -8,6 +8,7 @@ import { TIPOS_COMPRA } from "./DatosPedidoCompra";
 import CotizacionCompra from "./CotizacionCompra";
 import ParametrosCompras from "./ParametrosCompras";
 import EntregaCompra from "./EntregaCompra";
+import FacturaPagoCompra from "./FacturaPagoCompra";
 
 const ESTADOS = {
   por_cotizar: "Por cotizar", en_aprobacion: "En aprobación", orden_emitida: "Orden emitida",
@@ -25,6 +26,10 @@ const ACCIONES = {
   entrega_renovada: "Autorización de entrega renovada", entrega_emitida: "Autorización de entrega emitida",
   entrega_espera_pago: "Esperando pago anticipado", entrega_enviada: "Entrega habilitada para retiro",
   pago_anticipado_informado: "Pago anticipado informado", afiliado_avisado: "Afiliado avisado",
+  remito_registrado: "Remito registrado", factura_proveedor_cargada: "Factura cargada",
+  factura_nota_credito: "Nota de crédito solicitada", factura_aceptar: "Diferencia aceptada",
+  factura_rechazar: "Factura rechazada", factura_enviada_a_pago: "Factura enviada a Tesorería",
+  pago_proveedor_registrado: "Pago registrado", entrega_pendiente_tras_pago: "Pendiente emitir la autorización de entrega",
 };
 const SECCIONES = ["Pedido", "Presupuestos", "Orden", "Entrega", "Factura y pago", "Recupero", "Historial"];
 const numCaso = (id) => `CC-${String(id).padStart(4, "0")}`;
@@ -46,14 +51,23 @@ export default function Compras({ organizacion, usuarioId }) {
   const [filtros, setFiltros] = useState({ search: "", estado: "", tipo: "", recupero: false, page: 1 });
   const [id, setId] = useState(null);
   const [configurar, setConfigurar] = useState(false);
+  const [errorExportar, setErrorExportar] = useState(null);
   const cambiar = (campo, valor) => setFiltros((anteriores) => ({ ...anteriores, page: 1, [campo]: valor }));
   const params = new URLSearchParams(Object.entries(filtros).filter(([, valor]) => valor !== "" && valor !== false));
   const consulta = useQuery({ queryKey: [...scope, "bandeja", filtros], queryFn: () => api.get(`${ruta}?${params}`), gcTime: 0 });
   const filas = consulta.data?.results || [];
+  async function exportarPagos() {
+    setErrorExportar(null);
+    try { await api.download(`${ruta}archivo-pagos/`, "pagos-proveedores.xlsx"); }
+    catch (err) { setErrorExportar(err); }
+  }
   return <section className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-cifra font-bold">Bandeja de Compras</h1>
-      {organizacion.gestiona_permisos_padron === true && <Button variant="secondary" onClick={() => setConfigurar(true)}>Parámetros de Compras</Button>}
+      <div className="flex flex-wrap gap-2">
+        {consulta.data?.puede_exportar_pagos && <Button variant="secondary" onClick={exportarPagos}>Descargar archivo de pagos</Button>}
+        {organizacion.gestiona_permisos_padron === true && <Button variant="secondary" onClick={() => setConfigurar(true)}>Parámetros de Compras</Button>}
+      </div>
     </div>
     <Card className="grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
       <Field label="Buscar afiliado, caso u orden"><Input value={filtros.search} onChange={(e) => cambiar("search", e.target.value)} /></Field>
@@ -65,7 +79,7 @@ export default function Compras({ organizacion, usuarioId }) {
       </Select></Field>
       <Checkbox label="Solo con recupero" checked={filtros.recupero} onChange={(e) => cambiar("recupero", e.target.checked)} />
     </Card>
-    <ErrorCompra error={consulta.error} />
+    <ErrorCompra error={consulta.error || errorExportar} />
     {consulta.isLoading && <Spinner label="Cargando casos de compra…" />}
     {consulta.isSuccess && <Card className="overflow-x-auto">
       {!filas.length ? <p className="p-4 text-texto-debil">No hay casos de compra para estos filtros.</p> : <table className="w-full text-left text-sm">
@@ -149,7 +163,9 @@ function FichaCompra({ ruta, scope, id, onClose, actualizarBandeja }) {
           alCambiar={() => Promise.all([consulta.refetch(), actualizarBandeja()])} />}
         {seccion === "Entrega" && <EntregaCompra ruta={ruta} scope={[...scope, id]}
           alCambiar={() => Promise.all([consulta.refetch(), actualizarBandeja()])} />}
-        {!["Pedido", "Recupero", "Historial", "Presupuestos", "Orden", "Entrega"].includes(seccion) && <p className="text-texto-debil">Esta etapa todavía no está disponible.</p>}
+        {seccion === "Factura y pago" && <FacturaPagoCompra ruta={ruta} scope={[...scope, id]} tipoProducto={c.tipo_producto}
+          alCambiar={() => Promise.all([consulta.refetch(), actualizarBandeja()])} />}
+        {!["Pedido", "Recupero", "Historial", "Presupuestos", "Orden", "Entrega", "Factura y pago"].includes(seccion) && <p className="text-texto-debil">Esta etapa todavía no está disponible.</p>}
         {c.puede_anular && (anular ? <form onSubmit={confirmar} className="space-y-3">
           <Field label="Motivo de anulación"><Select required value={motivo} disabled={guardando} onChange={(e) => setMotivo(e.target.value)}>
             <option value="">Seleccioná un motivo</option>

@@ -1947,26 +1947,34 @@ test("Jefatura elige un presupuesto habilitado y emite una orden desde Compras",
   await expect(ficha.getByRole("heading", { name: "OC-2026-0001 · Emitida" })).toBeVisible();
 });
 
-test("Entrega espera el pago anticipado y muestra la tarea de aviso manual", async ({ page }) => {
+test("Factura y pago registra la constancia antes de habilitar el retiro y la tarea de aviso", async ({ page }) => {
   await escenario(page);
   const caso = {
     id: 66, afiliado: "Afiliado de prueba", numero_afiliado: "FIC-66", autorizacion: 96,
-    producto: "Producto de prueba", estado: "esperando_pago", historial: [], con_recupero: false,
+    producto: "Producto de prueba", estado: "enviado_a_pago", historial: [], con_recupero: false,
     periodo: 1, cantidad: 1, fecha_retiro: "2026-12-18", creado: "2026-12-14T12:00:00Z",
   };
   const entrega = { id: 9, numero: "AE-2026-0001", orden_numero: "OC-2026-0001", vence: "2027-01-13",
     producto: caso.producto, lugar: "Farmacia de prueba · Calle 123", retiro_desde: null };
+  const factura = { id: 88, referencia: "Factura B 00001-00000012", importe: "100.00", cargada_por: "Operador de prueba",
+    vencimiento: "2026-12-14", revisiones: [] };
+  const pagos = { orden: { numero: "OC-2026-0001" }, factura, puede_pagar: true, puede_descargar: true, facturas_rechazadas: [] };
   const ficha = { orden_id: 8, pago_anticipado: true, fecha_pago: null, entrega, historial: [],
-    puede_informar_pago: true, puede_avisar: false, puede_descargar: true };
+    puede_avisar: false, puede_descargar: true };
   await page.route("**/api/financiadores/21/compras/?**", (route) => route.fulfill({ json: lista([caso]) }));
   await page.route("**/api/financiadores/21/compras/66/", (route) => route.fulfill({ json: caso }));
   await page.route("**/api/financiadores/21/compras/66/entrega/", (route) => route.fulfill({ json: ficha }));
-  await page.route("**/api/financiadores/21/compras/66/pago-anticipado/", (route) => {
-    expect(route.request().postDataJSON()).toEqual({ orden_id: 8, fecha: "2026-12-14" });
-    Object.assign(ficha, { fecha_pago: "2026-12-14", puede_informar_pago: false, puede_avisar: true });
+  await page.route("**/api/financiadores/21/compras/66/factura-pago/", (route) => route.fulfill({ json: pagos }));
+  await page.route("**/api/financiadores/21/compras/66/registrar-pago/", (route) => {
+    const body = route.request().postData();
+    expect(body).toContain("comprobante.pdf");
+    expect(body).toContain("PAGO-DE-PRUEBA");
+    factura.pago = { id: 2, fecha: "2026-12-14", numero_orden_pago: "PAGO-DE-PRUEBA", registrado_por: "Tesorería de prueba" };
+    pagos.puede_pagar = false;
+    Object.assign(ficha, { fecha_pago: "2026-12-14", puede_avisar: true });
     Object.assign(entrega, { retiro_desde: "2026-12-18", estado_correo_proveedor: "pendiente", tarea_aviso: {} });
     caso.estado = "para_retirar";
-    return route.fulfill({ json: entrega });
+    return route.fulfill({ json: factura.pago });
   });
   await page.route("**/api/financiadores/21/compras/66/aviso-entrega/", (route) => {
     expect(route.request().postDataJSON()).toEqual({ entrega_id: 9, medio: "whatsapp" });
@@ -1978,12 +1986,53 @@ test("Entrega espera el pago anticipado y muestra la tarea de aviso manual", asy
   await page.getByRole("button", { name: "CC-0066" }).click();
   const dialogo = page.getByRole("dialog");
   await dialogo.getByRole("button", { name: "Entrega", exact: true }).click();
-  await expect(dialogo.getByText("Esperando pago anticipado").first()).toBeVisible();
+  await expect(dialogo.getByText("Esperando pago anticipado")).toBeVisible();
   await expect(dialogo.getByRole("heading", { name: "Avisar al afiliado" })).toHaveCount(0);
-  await dialogo.getByLabel("Fecha del pago anticipado").fill("2026-12-14");
-  await dialogo.getByRole("button", { name: "Confirmar pago anticipado" }).click();
+  await dialogo.getByRole("button", { name: "Factura y pago", exact: true }).click();
+  await dialogo.getByLabel("Fecha de pago").fill("2026-12-14");
+  await dialogo.getByLabel("Número de orden de pago").fill("PAGO-DE-PRUEBA");
+  await dialogo.getByLabel("Comprobante de pago en PDF").setInputFiles({
+    name: "comprobante.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 prueba"),
+  });
+  await dialogo.getByRole("button", { name: "Registrar constancia de pago" }).click();
+  await expect(dialogo.getByRole("heading", { name: "Pago registrado" })).toBeVisible();
+  await dialogo.getByRole("button", { name: "Entrega", exact: true }).click();
   await expect(dialogo.getByText("Retiro habilitado")).toBeVisible();
   await elegirOpcion(dialogo.getByRole("combobox", { name: "Medio de contacto" }), "whatsapp");
   await dialogo.getByRole("button", { name: "Registrar aviso" }).click();
   await expect(dialogo.getByText(/Aviso registrado por Operador de prueba.*WhatsApp/)).toBeVisible();
+});
+
+test("una diferencia de factura exige decisión de Jefatura antes del pase a Tesorería", async ({ page }) => {
+  await escenario(page);
+  const caso = {
+    id: 70, afiliado: "Afiliado ficticio", numero_afiliado: "FIC-70", autorizacion: 98,
+    producto: "Prótesis de prueba", estado: "factura_observada", historial: [], con_recupero: true,
+    periodo: 1, cantidad: 1, tipo_producto: "protesis", fecha_retiro: "2026-12-18", creado: "2026-12-14T12:00:00Z",
+  };
+  const factura = { id: 90, referencia: "Factura B 00001-00000001", importe: "132000.00", cargada_por: "Operación",
+    vencimiento: "2026-12-31", revisiones: [] };
+  const ficha = { orden: { numero: "OC-2026-0002" }, factura, puede_revisar: true, facturas_rechazadas: [],
+    control: { advertencias: [], filas: [{ campo: "total", orden: "100000.00", remito: null, factura: "132000.00",
+      coincide: false, diferencia_importe: "32000.00" }] } };
+  await page.route("**/api/financiadores/21/compras/?**", (route) => route.fulfill({ json: lista([caso]) }));
+  await page.route("**/api/financiadores/21/compras/70/", (route) => route.fulfill({ json: caso }));
+  await page.route("**/api/financiadores/21/compras/70/factura-pago/", (route) => route.fulfill({ json: ficha }));
+  await page.route("**/api/financiadores/21/compras/70/revisar-factura/", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ factura_id: 90, decision: "aceptar", motivo: "Ajuste autorizado" });
+    ficha.puede_enviar = true;
+    ficha.puede_revisar = false;
+    factura.revisiones = [{ id: 2, decision: "aceptar", motivo: "Ajuste autorizado", usuario: "Jefatura" }];
+    return route.fulfill({ json: factura.revisiones[0] });
+  });
+  await page.goto("/financiadores/compras?financiador=21");
+  await page.getByRole("button", { name: "CC-0070" }).click();
+  const dialogo = page.getByRole("dialog");
+  await dialogo.getByRole("button", { name: "Factura y pago", exact: true }).click();
+  await expect(dialogo.getByText("Diferencia", { exact: true })).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: "Enviar a Tesorería" })).toHaveCount(0);
+  await elegirOpcion(dialogo.getByRole("combobox", { name: "Acción de Jefatura" }), "aceptar");
+  await dialogo.getByLabel("Motivo de la revisión").fill("Ajuste autorizado");
+  await dialogo.getByRole("button", { name: "Registrar revisión" }).click();
+  await expect(dialogo.getByRole("button", { name: "Enviar a Tesorería" })).toBeVisible();
 });

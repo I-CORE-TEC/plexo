@@ -33,6 +33,7 @@ from .proveedores import ProveedoresMixin
 from .compras_api import ComprasMixin
 from .ordenes_compra_api import OrdenesCompraMixin
 from .entrega_compra_api import EntregaCompraMixin
+from .factura_compra_api import PagoProveedorCompraMixin
 from .permisos import plataforma, rol_financiador, puede_designar_admin_inicial, requerir_consultar_historia_clinica, requerir_financiador
 from .services import auditar, registrar_afiliado, registrar_consumo_externo, corregir_consumo, corregir_identidad
 from . import fin_cobertura, vigencias
@@ -122,7 +123,7 @@ class CoberturaBaseViewSet(viewsets.GenericViewSet):
     resumen=extend_schema(responses=OpenApiTypes.OBJECT),
     plazo_autorizacion=extend_schema(request=OpenApiTypes.OBJECT, responses=s.ConvenioSerializer),
 )
-class FinanciadorViewSet(EntregaCompraMixin, OrdenesCompraMixin, ComprasMixin, ProveedoresMixin, NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
+class FinanciadorViewSet(PagoProveedorCompraMixin, EntregaCompraMixin, OrdenesCompraMixin, ComprasMixin, ProveedoresMixin, NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
     serializer_class = s.FinanciadorSerializer
 
     @extend_schema(methods=["GET"], responses=s.CatalogoSerializer(many=True))

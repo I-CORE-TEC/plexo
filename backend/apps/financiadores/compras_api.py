@@ -14,6 +14,7 @@ from . import models as m
 from .compras import dias_amparo, registrar_evento
 from . import entrega_compra
 from .permisos import requerir_financiador
+from .proveedores import puede_tesoreria
 from .ordenes_compra import perfil_compras, requerir_perfil
 
 
@@ -124,7 +125,9 @@ class ComprasMixin:
             default=Value(2), output_field=IntegerField(),
         )).order_by("prioridad", "creado", "pk")
         pagina = self.paginate_queryset(qs)
-        return self.get_paginated_response(CasoCompraSerializer(pagina, many=True).data)
+        respuesta = self.get_paginated_response(CasoCompraSerializer(pagina, many=True).data)
+        respuesta.data["puede_exportar_pagos"] = puede_tesoreria(request.user, org.pk)
+        return respuesta
 
     @extend_schema(responses=FichaCompraSerializer)
     @action(detail=True, methods=["get"], url_path=r"compras/(?P<compra_id>\d+)")
