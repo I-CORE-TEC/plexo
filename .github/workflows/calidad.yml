@@ -40,6 +40,10 @@ jobs:
       - name: Contratos y estado del padrón
         run: node --test src/lib/padronEdicion.test.mjs src/lib/padronNavigation.test.mjs src/lib/importacionRespuesta.test.mjs src/components/financiadores/padronCampos.test.mjs src/components/financiadores/padronTabla.test.mjs src/components/financiadores/issue184_presentacion.test.mjs scripts/auditar-clases.test.mjs
 
+      - name: Cabeceras de seguridad de la web (#339)
+        working-directory: .
+        run: sh frontend/scripts/verificar-nginx.sh
+
       - name: Seguridad de descargas y credenciales
         run: node --experimental-vm-modules --test src/api/client.test.mjs src/auth/credencialesInstitucionales.test.mjs
 

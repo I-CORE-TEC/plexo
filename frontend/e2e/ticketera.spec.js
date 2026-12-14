@@ -383,7 +383,7 @@ test("solicitante: sólo comenta, no ve acciones ni comentarios internos", async
   await expect(page.getByText("Necesito ayuda")).toBeVisible();
   await page.getByLabel("Nuevo comentario").fill("Adjunto la constancia.");
   await page.getByRole("button", { name: "Enviar comentario" }).click();
-  await expect(page.getByText("Adjunto la constancia.")).toBeVisible();
+  await expect(page.getByRole("paragraph").filter({ hasText: /^Adjunto la constancia\.$/ })).toBeVisible();
   expect(ultimoPost(store, "/comentarios/").body).toEqual({ texto: "Adjunto la constancia." });
 });
 
