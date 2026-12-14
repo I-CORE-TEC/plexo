@@ -17,6 +17,18 @@ class Financiador(models.Model):
         ordering = ["nombre", "id"]
 
 
+class VistaPadron(models.Model):
+    """Preferencia personal; no modifica datos ni permisos del padrón."""
+
+    financiador = models.ForeignKey(Financiador, on_delete=models.CASCADE, related_name="+")
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    columnas = models.JSONField(default=list)
+    filtros = models.JSONField(default=dict)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["usuario", "financiador"], name="fin_vista_padron_usuario_unica")]
+
+
 class MembresiaFinanciadorManager(models.Manager):
     """Oculta al actor sus pertenencias con una baja posterior al inicio de su sesión.
 
