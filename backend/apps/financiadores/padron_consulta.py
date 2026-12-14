@@ -141,7 +141,7 @@ def _consultar_padron(*, financiador, parametros):
         # Cada palabra debe coincidir en algún campo; nombre y apellido pueden
         # estar separados o en distinto orden. El filtrado sigue siendo SQL.
         for palabra in texto.split():
-            condicion = Q(numero_interno__icontains=palabra) | Q(numero__icontains=palabra) | Q(cuil__icontains=palabra)
+            condicion = Q(numero_interno__icontains=palabra) | Q(numero__icontains=palabra) | Q(carnet__icontains=palabra) | Q(cuil__icontains=palabra)
             patron = _patron_nombre(palabra)
             if patron:
                 condicion |= Q(nombre__iregex=patron) | Q(nombres__iregex=patron) | Q(apellidos__iregex=patron)
