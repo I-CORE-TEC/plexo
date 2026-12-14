@@ -360,7 +360,7 @@ test("fecha y select se aplican inmediatamente sin borrar texto pendiente", asyn
 test("vacío, carga y error accesible conservan controles y reintento", async ({ page }) => {
   await page.goto(`${ruta}?modo=vacio`);
   await expect(page.getByText("Sin afiliados para estos filtros")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Columnas visibles" })).toContainText("11");
+  await expect(page.getByRole("button", { name: "Columnas visibles" })).toContainText("10");
   await page.goto(`${ruta}?modo=cargando`);
   await expect(page.getByRole("status", { name: "Cargando…" })).toBeVisible();
   await page.goto(`${ruta}?modo=error`);
