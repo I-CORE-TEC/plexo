@@ -62,7 +62,9 @@ from apps.instituciones.views import (
     InstitucionViewSet, SubareaViewSet,
 )
 from apps.registros.views import (
+    ConsentimientoComunicacionesViewSet,
     ConsentimientoDatosViewSet,
+    ContactoCiudadanoViewSet,
     CiudadanoViewSet,
     EntradaHistoriaViewSet,
     EstudioViewSet,
@@ -141,6 +143,10 @@ router.register("traslados", TrasladoViewSet, basename="traslado")
 # Auditoría de accesos a datos clínicos (Ley 26.529).
 router.register("accesos-clinicos", AccesoClinicoViewSet, basename="acceso-clinico")
 router.register("consentimientos", ConsentimientoDatosViewSet)
+# Canal con el paciente: contactos verificables y consentimiento de comunicaciones.
+router.register("contactos-ciudadano", ContactoCiudadanoViewSet, basename="contacto-ciudadano")
+router.register("consentimientos-comunicaciones", ConsentimientoComunicacionesViewSet,
+                basename="consentimiento-comunicaciones")
 
 # Finanzas: separado de la API clínica porque sus permisos son propios.
 router.register("obligaciones-financieras", ObligacionFinancieraViewSet, basename="obligacion-financiera")
