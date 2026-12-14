@@ -79,7 +79,7 @@ export function parametrosConsultaPadron(parametros) {
 // sin ese campo. No se deducen derechos a partir de fechas o códigos.
 export function derechoAfiliacionPadron(fila) {
   if (fila.derecho) return fila.derecho;
-  if (fila.finalizado_en || fila.estado === "finalizada") return "finalizadas";
+  if ((fila.finalizado_en && fila.fin_cobertura?.cubierto_hoy !== true) || fila.estado === "finalizada") return "finalizadas";
   if (fila.cobertura_habilitada === false) return "administrativas";
   if (fila.vigente === true) return "vigentes";
   if (fila.vigente === false) return "futuras";

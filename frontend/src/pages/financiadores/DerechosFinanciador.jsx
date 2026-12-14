@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import { errorFinanciador, filasDe, opcionesFinanciador, rutaFinanciador } from "@/api/financiadores";
 import { Button, Card, Field, Input, Spinner } from "@/components/ui";
 import { derechoAfiliacionPadron } from "@/components/financiadores/padronTablaEstado";
+import { resumenFinCobertura } from "@/lib/finCobertura";
 import { parseRightsNavigation, updateRightsNavigation } from "@/lib/derechosNavigation";
 import TarjetaFicha from "@/components/financiadores/TarjetaFicha";
 import ConsultaPrestacionModal from "./ConsultaPrestacionModal";
@@ -62,6 +63,7 @@ export default function DerechosFinanciador({ organizacion, usuarioId, afiliadoF
   const personaExacta = persona && String(identidadFicha) === String(afiliadoId) ? persona : null;
   const planId = personaExacta?.plan ?? personaExacta?.plan_id;
   const nombrePlan = planes.data?.find((plan) => String(plan.id) === String(planId))?.nombre || (planId ? `Plan ${planId}` : "Sin plan asignado");
+  const finCobertura = resumenFinCobertura(personaExacta);
   const clasificacion = personaExacta ? derechoAfiliacionPadron(personaExacta) : null;
   const identidadConsulta = `${organizacion.id}:${afiliadoId}`;
 
@@ -134,7 +136,7 @@ export default function DerechosFinanciador({ organizacion, usuarioId, afiliadoF
         accion={<Button variant="secondary" size="sm" onClick={() => setConsultaAbierta(identidadConsulta)}>Consultar prestación y pago</Button>}
         descripcion={<><span className="block">La habilitación requiere una decisión explícita. Fechas, plan, convenio, reglas del servicio, cupos y autorización determinan la cobertura de cada prestación.</span></>}>
         <p className="text-sm">{[personaExacta.apellido, personaExacta.nombre].filter(Boolean).join(", ") || personaExacta.nombre_completo || `Afiliado #${afiliadoId}`} · Afiliado #{afiliadoId}</p>
-        <dl className="grid gap-3 sm:grid-cols-2"><div><dt className="text-sm text-texto-suave">Clasificación</dt><dd>{ETIQUETAS_DERECHO[clasificacion] || "No clasificada"}</dd></div><div><dt className="text-sm text-texto-suave">Plan</dt><dd>{planes.isLoading ? "Consultando…" : nombrePlan}</dd></div><div><dt className="text-sm text-texto-suave">Cobertura habilitada</dt><dd>{personaExacta.cobertura_habilitada === true ? "Habilitada" : personaExacta.cobertura_habilitada === false ? "Deshabilitada" : "No registrado"}</dd></div></dl>
+        <dl className="grid gap-3 sm:grid-cols-2"><div><dt className="text-sm text-texto-suave">Clasificación</dt><dd>{ETIQUETAS_DERECHO[clasificacion] || "No clasificada"}</dd></div>{finCobertura && <div><dt className="text-sm text-texto-suave">Fin de cobertura</dt><dd>{finCobertura.titulo}<span className="block text-sm text-texto-suave">{[finCobertura.motivo, finCobertura.origen].filter(Boolean).join(" · ")}</span></dd></div>}<div><dt className="text-sm text-texto-suave">Plan</dt><dd>{planes.isLoading ? "Consultando…" : nombrePlan}</dd></div><div><dt className="text-sm text-texto-suave">Cobertura habilitada</dt><dd>{personaExacta.cobertura_habilitada === true ? "Habilitada" : personaExacta.cobertura_habilitada === false ? "Deshabilitada" : "No registrado"}</dd></div></dl>
         {planes.error && <p role="status">No se pudo consultar el nombre del plan. La afiliación mantiene su identificador registrado.</p>}
         <div className="flex flex-wrap gap-3">{afiliadoFijo == null && <Link className="font-semibold text-accent hover:underline" to={`/financiadores/padron/${afiliadoId}?financiador=${organizacion.id}`}>Ver ficha actual</Link>}<Link className="font-semibold text-accent hover:underline" to={`/financiadores/reglas?financiador=${organizacion.id}`}>Ver reglas de cobertura</Link>{planId && <Link className="font-semibold text-accent hover:underline" to={`/financiadores/planes?financiador=${organizacion.id}`}>Ver plan</Link>}</div>
       </TarjetaFicha></section>}
