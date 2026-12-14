@@ -17,7 +17,8 @@ class CasosCompraTests(ManualSetup, APITestCase):
         self.comun.save(update_fields=["tipo_producto_compra"])
         self.membresia.auditoria_medica = True
         self.membresia.rol = "admin"
-        self.membresia.save(update_fields=["rol", "auditoria_medica"])
+        self.membresia.perfil_compras = "jefe"
+        self.membresia.save(update_fields=["rol", "auditoria_medica", "perfil_compras"])
         self.client.force_authenticate(self.operador)
         self.compras = f"/api/financiadores/{self.financiador.pk}/compras/"
         self.producto = {

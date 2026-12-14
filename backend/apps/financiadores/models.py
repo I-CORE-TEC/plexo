@@ -31,6 +31,12 @@ class MembresiaFinanciadorManager(models.Manager):
         return aplicar_corte_financiadores(super().get_queryset())
 
 
+class PerfilCompras(models.TextChoices):
+    OPERADOR = "operador", "Operador de Compras"
+    JEFE = "jefe", "Jefe de Compras"
+    GERENCIA = "gerencia", "Gerencia"
+
+
 class MembresiaFinanciador(models.Model):
     financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
@@ -42,6 +48,7 @@ class MembresiaFinanciador(models.Model):
     acceso_padron_salud = models.BooleanField(default=False, db_default=False)
     acceso_padron_cobranza = models.BooleanField(default=False, db_default=False)
     tesoreria_proveedores = models.BooleanField(default=False, db_default=False)
+    perfil_compras = models.CharField(max_length=12, choices=PerfilCompras.choices, blank=True, default="", db_default="")
 
     objects = MembresiaFinanciadorManager()
     objects_sin_corte = models.Manager()
@@ -771,7 +778,100 @@ class EventoCasoCompra(models.Model):
     creado = models.DateTimeField(auto_now_add=True)
     anterior = models.CharField(max_length=24, blank=True)
     nuevo = models.CharField(max_length=24, choices=CasoCompra.Estado.choices)
-    motivo = models.CharField(max_length=30, blank=True)
+    motivo = models.CharField(max_length=500, blank=True)
+    accion = models.CharField(max_length=40, blank=True, default="")
 
     class Meta:
         ordering = ["creado", "pk"]
+
+
+
+def motivos_compra_iniciales():
+    return ["Urgencia", "Amparo", "Proveedor único", "Producto sin alternativa", "Precio acordado"]
+
+
+class ParametrosCompras(models.Model):
+    financiador = models.OneToOneField(Financiador, related_name="parametros_compras", on_delete=models.PROTECT)
+    minimo_presupuestos = models.PositiveSmallIntegerField(default=3)
+    umbral_gerencia = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    motivos_excepcion = models.JSONField(default=motivos_compra_iniciales)
+
+
+class PresupuestoCompra(models.Model):
+    caso = models.ForeignKey(CasoCompra, related_name="presupuestos", on_delete=models.PROTECT)
+    proveedor = models.ForeignKey(Proveedor, on_delete=models.PROTECT)
+    total = models.DecimalField(max_digits=14, decimal_places=2)
+    plazo_entrega = models.PositiveSmallIntegerField()
+    modalidad = models.CharField(max_length=20, choices=Proveedor.Modalidad.choices)
+    plazo_pago = models.PositiveSmallIntegerField(null=True, blank=True)
+    documento_ruta = models.CharField(max_length=255)
+    cargado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["total", "pk"]
+
+
+class SeleccionCompra(models.Model):
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente de Gerencia"
+        HABILITADA = "habilitada", "Habilitada para emitir"
+        RECHAZADA = "rechazada", "Rechazada"
+        RETIRADA = "retirada", "Retirada por Compras"
+        CONSUMIDA = "consumida", "Orden emitida"
+
+    caso = models.ForeignKey(CasoCompra, related_name="selecciones", on_delete=models.PROTECT)
+    presupuesto = models.ForeignKey(PresupuestoCompra, on_delete=models.PROTECT)
+    estado = models.CharField(max_length=12, choices=Estado.choices)
+    motivo_excepcion = models.CharField(max_length=160, blank=True)
+    motivo_otro_precio = models.CharField(max_length=500, blank=True)
+    requiere_por_monto = models.BooleanField()
+    requiere_por_precio = models.BooleanField()
+    elegida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
+    decidida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    motivo_decision = models.CharField(max_length=500, blank=True)
+    preparada_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    preparacion = models.JSONField(default=dict)
+    decidido_en = models.DateTimeField(null=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [models.UniqueConstraint(
+            fields=["caso"], condition=Q(estado__in=["pendiente", "habilitada"]), name="fin_compra_seleccion_abierta",
+        )]
+
+
+class SecuenciaOrdenCompra(models.Model):
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    anio = models.PositiveSmallIntegerField()
+    ultimo = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["financiador", "anio"], name="fin_orden_compra_secuencia")]
+
+
+class OrdenCompra(models.Model):
+    caso = models.ForeignKey(CasoCompra, related_name="ordenes", on_delete=models.PROTECT)
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    seleccion = models.OneToOneField(SeleccionCompra, on_delete=models.PROTECT)
+    proveedor = models.ForeignKey(Proveedor, on_delete=models.PROTECT)
+    punto_retiro = models.ForeignKey(PuntoRetiroProveedor, null=True, blank=True, on_delete=models.PROTECT)
+    numero = models.CharField(max_length=24)
+    fecha = models.DateField()
+    total = models.DecimalField(max_digits=14, decimal_places=2)
+    modalidad = models.CharField(max_length=20, choices=Proveedor.Modalidad.choices)
+    plazo_pago = models.PositiveSmallIntegerField(null=True, blank=True)
+    entrega = models.CharField(max_length=420)
+    datos_emitidos = models.JSONField()
+    emitida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
+    anulada_en = models.DateTimeField(null=True)
+    anulada_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
+    motivo_anulacion = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "numero"], name="fin_orden_compra_numero"),
+            models.UniqueConstraint(fields=["caso"], condition=Q(anulada_en__isnull=True), name="fin_orden_compra_activa"),
+        ]

@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from . import models as m
 from .compras import dias_amparo, registrar_evento
 from .permisos import requerir_financiador
+from .ordenes_compra import perfil_compras, requerir_perfil
 
 
 class CasoCompraSerializer(serializers.ModelSerializer):
@@ -51,7 +52,7 @@ class EventoCompraSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = m.EventoCasoCompra
-        fields = ("id", "usuario", "creado", "anterior", "nuevo", "motivo")
+        fields = ("id", "usuario", "creado", "anterior", "nuevo", "motivo", "accion")
 
 
 class FichaCompraSerializer(CasoCompraSerializer):
@@ -104,11 +105,11 @@ class ComprasMixin:
         if "recupero" in filtros:
             qs = qs.filter(pedido__tiene_recupero=filtros["recupero"])
         if texto := filtros.get("search"):
-            condicion = Q(pedido__solicitud__afiliado__nombre__icontains=texto) | Q(pedido__solicitud__afiliado__numero__icontains=texto)
+            condicion = Q(pedido__solicitud__afiliado__nombre__icontains=texto) | Q(pedido__solicitud__afiliado__numero__icontains=texto) | Q(ordenes__numero__icontains=texto)
             numero = texto.upper().removeprefix("CC-")
             if numero.isascii() and numero.isdecimal() and len(numero) <= 18:
                 condicion |= Q(pk=int(numero)) | Q(pedido__solicitud__caso_id=int(numero))
-            qs = qs.filter(condicion)
+            qs = qs.filter(condicion).distinct()
         qs = qs.annotate(prioridad=Case(
             When(pedido__amparo_limite__isnull=False, then=Value(0)),
             When(pedido__urgente=True, then=Value(1)),
@@ -126,7 +127,9 @@ class ComprasMixin:
         caso = get_object_or_404(qs, pk=compra_id)
         return Response({
             **FichaCompraSerializer(caso).data,
-            "puede_anular": rol == "admin" and caso.estado == m.CasoCompra.Estado.POR_COTIZAR,
+            "puede_anular": perfil_compras(request.user, org) == m.PerfilCompras.JEFE
+                and caso.estado == m.CasoCompra.Estado.POR_COTIZAR
+                and not caso.selecciones.filter(estado__in=["pendiente", "habilitada"]).exists(),
             "puede_descargar_oficio": rol in ("admin", "operador"),
         })
 
@@ -135,7 +138,8 @@ class ComprasMixin:
     @transaction.atomic
     def anular_compra(self, request, pk=None, compra_id=None):
         org = self.get_object()
-        requerir_financiador(request.user, org.pk, admin=True)
+        m.Financiador.objects.select_for_update().get(pk=org.pk)
+        requerir_perfil(request.user, org, m.PerfilCompras.JEFE)
         entrada = AnularCasoCompraSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
         motivo = entrada.validated_data["motivo"]
@@ -143,7 +147,7 @@ class ComprasMixin:
         if caso.estado == m.CasoCompra.Estado.ANULADO and caso.motivo_anulacion == motivo:
             return Response(FichaCompraSerializer(caso).data)
         anterior = caso.estado
-        if anterior != m.CasoCompra.Estado.POR_COTIZAR:
+        if anterior != m.CasoCompra.Estado.POR_COTIZAR or caso.selecciones.filter(estado__in=["pendiente", "habilitada"]).exists():
             raise ValidationError("Solo se puede anular un caso que todavía está por cotizar.")
         caso.estado = m.CasoCompra.Estado.ANULADO
         caso.motivo_anulacion = motivo

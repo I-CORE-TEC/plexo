@@ -5,6 +5,8 @@ import { errorFinanciador } from "@/api/financiadores";
 import { Badge, Button, Card, Checkbox, Field, Input, Modal, Select, Spinner } from "@/components/ui";
 import { fechaHora } from "@/lib/format";
 import { TIPOS_COMPRA } from "./DatosPedidoCompra";
+import CotizacionCompra from "./CotizacionCompra";
+import ParametrosCompras from "./ParametrosCompras";
 
 const ESTADOS = {
   por_cotizar: "Por cotizar", en_aprobacion: "En aprobación", orden_emitida: "Orden emitida",
@@ -14,6 +16,11 @@ const ESTADOS = {
 const MOTIVOS = {
   desistimiento: "Desistimiento", baja_afiliado: "Baja del afiliado", fallecimiento: "Fallecimiento",
   cambio_indicacion: "Cambio de indicación", proveedor_sin_producto: "Proveedor sin producto",
+};
+const ACCIONES = {
+  presupuesto_cargado: "Presupuesto cargado", presupuesto_elegido: "Proveedor elegido",
+  gerencia_aprobo: "Gerencia aprobó la selección", gerencia_rechazo: "Gerencia rechazó la selección",
+  seleccion_retirada: "Selección retirada", orden_preparada: "Orden preparada", orden_emitida: "Orden emitida", orden_anulada: "Orden anulada",
 };
 const SECCIONES = ["Pedido", "Presupuestos", "Orden", "Entrega", "Factura y pago", "Recupero", "Historial"];
 const numCaso = (id) => `CC-${String(id).padStart(4, "0")}`;
@@ -34,14 +41,18 @@ export default function Compras({ organizacion, usuarioId }) {
   const scope = ["financiadores", usuarioId, organizacion.id, "compras"];
   const [filtros, setFiltros] = useState({ search: "", estado: "", tipo: "", recupero: false, page: 1 });
   const [id, setId] = useState(null);
+  const [configurar, setConfigurar] = useState(false);
   const cambiar = (campo, valor) => setFiltros((anteriores) => ({ ...anteriores, page: 1, [campo]: valor }));
   const params = new URLSearchParams(Object.entries(filtros).filter(([, valor]) => valor !== "" && valor !== false));
   const consulta = useQuery({ queryKey: [...scope, "bandeja", filtros], queryFn: () => api.get(`${ruta}?${params}`), gcTime: 0 });
   const filas = consulta.data?.results || [];
   return <section className="space-y-4">
-    <h1 className="text-cifra font-bold">Bandeja de Compras</h1>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-cifra font-bold">Bandeja de Compras</h1>
+      {organizacion.gestiona_permisos_padron === true && <Button variant="secondary" onClick={() => setConfigurar(true)}>Parámetros de Compras</Button>}
+    </div>
     <Card className="grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
-      <Field label="Buscar afiliado o caso"><Input value={filtros.search} onChange={(e) => cambiar("search", e.target.value)} /></Field>
+      <Field label="Buscar afiliado, caso u orden"><Input value={filtros.search} onChange={(e) => cambiar("search", e.target.value)} /></Field>
       <Field label="Estado"><Select value={filtros.estado} onChange={(e) => cambiar("estado", e.target.value)}>
         <option value="">Todos</option>{Object.entries(ESTADOS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </Select></Field>
@@ -70,6 +81,7 @@ export default function Compras({ organizacion, usuarioId }) {
         <Button variant="secondary" size="sm" disabled={!consulta.data.next} onClick={() => cambiar("page", filtros.page + 1)}>Siguiente</Button>
       </div>}
     </Card>}
+    {configurar && <ParametrosCompras ruta={`${ruta}parametros/`} scope={scope} onClose={() => setConfigurar(false)} />}
     {id && <FichaCompra ruta={`${ruta}${id}/`} scope={scope} id={id}
       onClose={() => setId(null)} actualizarBandeja={consulta.refetch} />}
   </section>;
@@ -127,9 +139,11 @@ function FichaCompra({ ruta, scope, id, onClose, actualizarBandeja }) {
         {seccion === "Recupero" && <p>{c.con_recupero ? `Con recupero · ${c.resolucion_recupero}` : "Sin recupero"} · Determinado por Auditoría.</p>}
         {seccion === "Historial" && <ol className="space-y-2">{c.historial.map((e) => <li key={e.id}>
           {fechaHora(e.creado)} · {e.usuario} · {e.anterior ? `${ESTADOS[e.anterior]} → ` : ""}{ESTADOS[e.nuevo]}
-          {e.motivo && ` · ${MOTIVOS[e.motivo]}`}
+          {ACCIONES[e.accion] && ` · ${ACCIONES[e.accion]}`}{e.motivo && ` · ${MOTIVOS[e.motivo] || e.motivo}`}
         </li>)}</ol>}
-        {!["Pedido", "Recupero", "Historial"].includes(seccion) && <p className="text-texto-debil">Esta etapa todavía no está disponible.</p>}
+        {["Presupuestos", "Orden"].includes(seccion) && <CotizacionCompra key={seccion} ruta={ruta} scope={[...scope, id]} seccion={seccion}
+          alCambiar={() => Promise.all([consulta.refetch(), actualizarBandeja()])} />}
+        {!["Pedido", "Recupero", "Historial", "Presupuestos", "Orden"].includes(seccion) && <p className="text-texto-debil">Esta etapa todavía no está disponible.</p>}
         {c.puede_anular && (anular ? <form onSubmit={confirmar} className="space-y-3">
           <Field label="Motivo de anulación"><Select required value={motivo} disabled={guardando} onChange={(e) => setMotivo(e.target.value)}>
             <option value="">Seleccioná un motivo</option>

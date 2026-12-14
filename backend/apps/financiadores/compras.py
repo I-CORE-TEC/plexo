@@ -146,9 +146,9 @@ def crear_casos(obj, usuario, pedido, periodos, carga):
         registrar_evento(caso, usuario, "")
 
 
-def registrar_evento(caso, usuario, anterior, motivo=""):
+def registrar_evento(caso, usuario, anterior, motivo="", *, accion=""):
     return m.EventoCasoCompra.objects.create(
-        caso=caso, usuario=autor_real(usuario), anterior=anterior, nuevo=caso.estado, motivo=motivo,
+        caso=caso, usuario=autor_real(usuario), anterior=anterior, nuevo=caso.estado, motivo=motivo, accion=accion,
     )
 
 
