@@ -5,7 +5,7 @@ import { errorFinanciador, rutaFinanciador } from "@/api/financiadores";
 import { Badge, Button, Card, Field, Input, Modal, Select, Spinner } from "@/components/ui";
 import { EstadoVacio } from "@/components/ui/estados";
 import { fechaHora } from "@/lib/format";
-import { cuerpoRegla, etiquetaCalculo, etiquetaMotivo, etiquetaRegimen, separarReglas, validarRegla } from "@/lib/finCobertura";
+import { cuerpoRegla, etiquetaCalculo, etiquetaMotivo, etiquetaRegimen, separarReglas, textoSinReglas, validarRegla } from "@/lib/finCobertura";
 
 const fecha = (valor) => valor ? String(valor).slice(0, 10).split("-").reverse().join("/") : "—";
 const hoy = () => new Date().toLocaleDateString("en-CA");
@@ -138,13 +138,13 @@ export default function FinCoberturaFinanciador({ organizacion, scope }) {
     {errorAccion && <ErrorFin error={errorAccion} />}
     <Card className="p-5">
       <p className="text-sm">El fin de cobertura de un afiliado dado de baja se calcula desde la fecha de baja según su motivo y régimen. Se aplica la regla más específica: motivo y régimen, luego sólo motivo, luego sólo régimen.</p>
-      <p className="mt-2 text-sm text-texto-suave">Un motivo sin regla cargada → fin de cobertura = último día del mes de la baja, con aviso «motivo sin regla configurada».</p>
+      <p className="mt-2 text-sm text-texto-suave">{textoSinReglas(datos.reglas.length)}</p>
     </Card>
     <section aria-label="Reglas vigentes" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-md font-semibold">Reglas vigentes</h2>
         {puedeEditar && <div className="flex flex-wrap gap-2">{datos.reglas.length === 0 && <Button variant="secondary" disabled={precargando} onClick={precargar}>{precargando ? "Precargando…" : "Precargar reglas OSTEL"}</Button>}<Button onClick={() => setModal({ tipo: "nueva" })}>Nueva regla</Button></div>}
       </div>
-      {vigentes.length === 0 ? <Card><EstadoVacio titulo="Todavía no hay reglas de fin de cobertura" detalle="Sin reglas, una baja termina la cobertura de inmediato. Cargá reglas para extenderla según el motivo." /></Card>
+      {vigentes.length === 0 ? <Card><EstadoVacio titulo="Todavía no hay reglas de fin de cobertura" detalle={datos.reglas.length === 0 ? "Cargá reglas para extender la cobertura según el motivo de baja." : "Todas las reglas fueron retiradas: una baja termina la cobertura el último día del mes de la baja."} /></Card>
         : <Card className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Reglas de fin de cobertura vigentes</caption>
           <thead className="bg-superficie-2"><tr><th scope="col" className={th}>Motivo</th><th scope="col" className={th}>Régimen</th><th scope="col" className={th}>Fin de cobertura</th><th scope="col" className={th}>Vigente desde</th>{puedeEditar && <th scope="col" className={th}>Acciones</th>}</tr></thead>
           <tbody>{vigentes.map((regla) => <tr key={regla.id} className="border-t border-division">

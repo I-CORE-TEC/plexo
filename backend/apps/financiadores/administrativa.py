@@ -43,7 +43,7 @@ def resumenes_administrativos(ciudadanos):
     financiadores = set().union(*convenios.values()) if convenios else set()
     for afiliado in afiliados_vigentes().filter(
         documento__in=documentos, financiador_id__in=financiadores,
-    ).select_related("financiador", "plan").order_by("financiador__nombre", "pk"):
+    ).select_related("financiador", "plan", "titular").order_by("financiador__nombre", "pk"):
         por_documento[afiliado.documento].append(afiliado)
 
     resultado = {}

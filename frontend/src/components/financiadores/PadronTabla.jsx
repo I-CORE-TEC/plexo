@@ -10,6 +10,7 @@ import ColumnasPadron from "./ColumnasPadron";
 import { avisoCambioTitular, avisoVencimientoEdad } from "./vencimientoEdad";
 import { BuscadorPadron, ChipsFiltrosPadron, PanelFiltrosPadron, useBorradoresPadron } from "./FiltrosPadron";
 import "./PadronTabla.css";
+import { resumenFinCobertura } from "@/lib/finCobertura";
 import { COLUMNAS_PADRON, cambiarConsultaPadron, cambiarEstadoPadron, estadoDerechoPadron, filtrosActivosPadron, obtenerColumnasPadron, ordenarPadron, tamanoPadron, valorColumnaPadron } from "./padronTablaEstado";
 
 const VACIO = [];
@@ -56,6 +57,8 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
       const destino = fichaHref && (col.key === "nombre" ? fichaHref(fila) : titular ? fichaHref({ ...fila, id: fila.titular }) : null);
       const texto = valorColumnaPadron(fila, col, planes);
       const contenido = destino ? <Link className="font-medium text-accent hover:underline" to={destino}>{texto}</Link> : texto;
+      const fin = col.key === "derecho" ? resumenFinCobertura(fila) : null;
+      if (fin) return <div className="min-w-[10rem]">{contenido}<span className="mt-1 block text-xs text-texto-debil">{fin.titulo}{fin.heredado ? " · hereda el fin del titular" : ""}</span></div>;
       const avisos = col.key === "nombre" ? [avisoVencimientoEdad(fila.vencimiento_edad), avisoCambioTitular(fila.vence_cambio_titular)].filter(Boolean) : [];
       return avisos.length ? <div className="flex flex-wrap items-center gap-2">{contenido}{avisos.map((aviso) => <Badge key={aviso.titulo} tone={aviso.tono} className="max-sm:h-auto max-sm:whitespace-normal max-sm:py-0.5">{aviso.texto}</Badge>)}</div> : contenido;
     },
