@@ -41,6 +41,7 @@ class MembresiaFinanciador(models.Model):
     auditoria_medica = models.BooleanField(default=False, db_default=False)
     acceso_padron_salud = models.BooleanField(default=False, db_default=False)
     acceso_padron_cobranza = models.BooleanField(default=False, db_default=False)
+    tesoreria_proveedores = models.BooleanField(default=False, db_default=False)
 
     objects = MembresiaFinanciadorManager()
     objects_sin_corte = models.Manager()
@@ -641,3 +642,60 @@ class UsoAutorizacion(models.Model):
 
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(cantidad__gt=0), name="fin_uso_autorizacion_positivo")]
+
+
+class Proveedor(models.Model):
+    class Rubro(models.TextChoices):
+        MEDICAMENTOS = "medicamentos", "Medicamentos"
+        PROTESIS = "protesis", "Prótesis"
+        ORTESIS = "ortesis", "Órtesis"
+
+    class Modalidad(models.TextChoices):
+        ANTICIPADO = "anticipado", "Pago anticipado"
+        CUENTA_CORRIENTE = "cuenta_corriente", "Cuenta corriente"
+
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    razon_social = models.CharField(max_length=200)
+    cuit = models.CharField(max_length=11)
+    condicion_iva = models.CharField(max_length=80)
+    rubros = models.JSONField(default=list)
+    contacto = models.CharField(max_length=160, blank=True)
+    correo_ordenes = models.EmailField()
+    modalidad = models.CharField(max_length=20, choices=Modalidad.choices)
+    plazo_dias = models.PositiveSmallIntegerField(null=True, blank=True)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["razon_social", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "cuit"], name="fin_proveedor_cuit_unico"),
+        ]
+
+
+class PuntoRetiroProveedor(models.Model):
+    proveedor = models.ForeignKey(Proveedor, related_name="puntos_retiro", on_delete=models.PROTECT)
+    nombre = models.CharField(max_length=160)
+    direccion = models.CharField(max_length=255)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["pk"]
+
+
+class DatosBancariosProveedor(models.Model):
+    proveedor = models.OneToOneField(Proveedor, related_name="datos_bancarios", on_delete=models.PROTECT)
+    banco = models.CharField(max_length=120)
+    titular = models.CharField(max_length=200)
+    cbu = models.CharField(max_length=22)
+
+
+class CambioProveedor(models.Model):
+    proveedor = models.ForeignKey(Proveedor, related_name="cambios", on_delete=models.PROTECT)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+    anterior = models.JSONField()
+    nuevo = models.JSONField()
+    bancario = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-creado", "-pk"]

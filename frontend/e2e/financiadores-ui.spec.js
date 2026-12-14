@@ -1838,3 +1838,33 @@ for (const formato of ["sistema", "ostel"]) {
     await expect(page.getByRole("status").filter({ hasText: "Personas nuevas: sólo registro administrativo" })).toBeVisible();
   });
 }
+
+test("proveedores registra el punto de retiro y oculta los datos bancarios sin Tesorería", async ({ page }) => {
+  await escenario(page);
+  const proveedores = [];
+  await page.route("**/api/financiadores/21/proveedores/?**", (route) => route.fulfill({ json: lista(proveedores) }));
+  await page.route("**/api/financiadores/21/proveedores/", (route) => {
+    const proveedor = { id: 55, ...route.request().postDataJSON() };
+    proveedores.push(proveedor);
+    return route.fulfill({ status: 201, json: proveedor });
+  });
+  await page.route("**/api/financiadores/21/proveedores/55/", (route) =>
+    route.fulfill({ json: { ...proveedores[0], puede_tesoreria: false } }));
+  await page.goto("/financiadores/proveedores?financiador=21");
+  await page.getByRole("button", { name: "Nuevo proveedor" }).click();
+  const modal = page.getByRole("dialog");
+  await modal.getByLabel("Razón social").fill("Farmacia Ficticia");
+  await modal.getByLabel("CUIT").fill("30000000023");
+  await modal.getByLabel("Condición frente al IVA").fill("Monotributo");
+  await modal.getByLabel("Correo para órdenes").fill("ordenes@example.test");
+  await modal.getByRole("checkbox", { name: "Medicamentos" }).check();
+  await modal.getByRole("button", { name: "Agregar punto de retiro" }).click();
+  await modal.getByLabel("Nombre del punto 1").fill("Sucursal Centro");
+  await modal.getByLabel("Dirección del punto 1").fill("Calle Ficticia 100");
+  await modal.getByRole("button", { name: "Guardar proveedor" }).click();
+
+  await page.getByRole("button", { name: "Ver ficha de Farmacia Ficticia" }).click();
+  await expect(modal.getByLabel("Nombre del punto 1")).toHaveValue("Sucursal Centro");
+  await expect(modal.getByRole("button", { name: "Datos bancarios" })).toHaveCount(0);
+  expect(proveedores[0].puntos_retiro).toEqual([{ nombre: "Sucursal Centro", direccion: "Calle Ficticia 100", activo: true }]);
+});

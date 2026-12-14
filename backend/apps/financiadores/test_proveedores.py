@@ -1,0 +1,102 @@
+from io import BytesIO
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from openpyxl import Workbook
+from rest_framework.test import APITestCase
+
+from apps.accounts.models import Usuario
+from .models import CambioProveedor, Financiador, MembresiaFinanciador, Proveedor
+from .proveedores import CAMPOS
+
+
+def cuit(numero):
+    base = f"30{numero:08d}"
+    digito = (11 - sum(int(n) * p for n, p in zip(base, (5, 4, 3, 2, 7, 6, 5, 4, 3, 2))) % 11) % 11
+    return f"{base}{digito}" if digito < 10 else None
+
+
+class ProveedoresTests(APITestCase):
+    def setUp(self):
+        self.org = Financiador.objects.create(nombre="Financiador de prueba", tipo="mutual")
+        self.otra = Financiador.objects.create(nombre="Otra organización", tipo="mutual")
+        self.usuario = Usuario.objects.create_user("compras@example.test", "clave", nombre="Compras")
+        self.tesorero = Usuario.objects.create_user("tesoreria@example.test", "clave", nombre="Tesorería")
+        MembresiaFinanciador.objects.create(financiador=self.org, usuario=self.usuario, rol="admin")
+        MembresiaFinanciador.objects.create(
+            financiador=self.org, usuario=self.tesorero, rol="operador", tesoreria_proveedores=True,
+        )
+        MembresiaFinanciador.objects.create(financiador=self.otra, usuario=self.tesorero, rol="operador")
+        self.client.force_authenticate(self.usuario)
+        self.url = f"/api/financiadores/{self.org.pk}/proveedores/"
+        self.payload = {
+            "razon_social": "Farmacia de prueba", "cuit": cuit(2), "condicion_iva": "Responsable inscripto",
+            "rubros": ["medicamentos"], "correo_ordenes": "ordenes@example.test", "modalidad": "anticipado",
+        }
+
+    def crear(self):
+        respuesta = self.client.post(self.url, self.payload, format="json")
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        return respuesta.data["id"]
+
+    def test_abm_cuit_punto_retiro_y_baja_logica(self):
+        invalido = {**self.payload, "cuit": "30000000000"}
+        self.assertEqual(self.client.post(self.url, invalido, format="json").status_code, 400)
+        pk = self.crear()
+        self.assertEqual(self.client.post(self.url, self.payload, format="json").status_code, 400)
+        detalle = f"{self.url}{pk}/"
+        cambio = self.client.patch(detalle, {
+            "puntos_retiro": [{"nombre": "Sucursal Centro", "direccion": "Calle de prueba 100"}],
+            "activo": False,
+        }, format="json")
+        self.assertEqual(cambio.status_code, 200, cambio.data)
+        self.assertEqual(cambio.data["puntos_retiro"][0]["nombre"], "Sucursal Centro")
+        self.assertEqual(self.client.get(self.url, {"activos": "true"}).data["count"], 0)
+        self.assertEqual(self.client.get(detalle).status_code, 200)
+        historial = self.client.get(f"{detalle}historial/").data["results"]
+        self.assertTrue(any(f["anterior"].get("activo") is True and f["nuevo"]["activo"] is False for f in historial))
+
+    def test_banco_aislado_por_permiso_financiador_y_en_historial(self):
+        pk = self.crear()
+        detalle = f"{self.url}{pk}/"
+        banco = f"{detalle}datos-bancarios/"
+        datos = {"banco": "Banco ficticio", "titular": "Farmacia de prueba", "cbu": "2850590940090418135201"}
+        self.assertEqual(self.client.get(banco).status_code, 403)
+        self.assertEqual(self.client.put(banco, datos, format="json").status_code, 403)
+        self.client.force_authenticate(self.tesorero)
+        respuesta = self.client.put(banco, datos, format="json")
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.assertEqual(self.client.get(banco).data["cbu"], datos["cbu"])
+        externo = Proveedor.objects.create(financiador=self.otra, **self.payload)
+        otra_url = f"/api/financiadores/{self.otra.pk}/proveedores/{externo.pk}/datos-bancarios/"
+        self.assertEqual(self.client.get(otra_url).status_code, 403)
+        self.client.force_authenticate(self.usuario)
+        self.assertNotIn("datos_bancarios", self.client.get(detalle).data)
+        self.assertEqual(self.client.get(f"{detalle}historial/").data["count"], 1)
+        self.assertEqual(CambioProveedor.objects.filter(proveedor_id=pk, bancario=True).count(), 1)
+
+    def test_excel_vista_previa_y_confirmacion_de_filas_validas(self):
+        libro = Workbook()
+        libro.active.title = "Proveedores"
+        libro.active.append(CAMPOS)
+        cuits = [v for n in range(20) if (v := cuit(n))][:9]
+        for numero, codigo in enumerate([*cuits, cuits[0]]):
+            libro.active.append([f"Farmacia {numero}", codigo, "Monotributo", "medicamentos", None,
+                                 "compras@example.test", "anticipado", None])
+        salida = BytesIO()
+        libro.save(salida)
+        contenido = salida.getvalue()
+        url = f"{self.url}importacion/"
+
+        def enviar(**extra):
+            archivo = SimpleUploadedFile("proveedores.xlsx", contenido)
+            return self.client.post(url, {"archivo": archivo, **extra}, format="multipart")
+
+        vista = enviar()
+        self.assertEqual(vista.status_code, 200, vista.data)
+        self.assertEqual(Proveedor.objects.count(), 0)
+        self.assertEqual(sum(not fila["error"] for fila in vista.data["filas"]), 9)
+        resultado = enviar(confirmacion=vista.data["confirmacion"])
+        self.assertEqual(resultado.status_code, 200, resultado.data)
+        self.assertEqual(resultado.data["creados"], 9)
+        self.assertEqual(resultado.data["errores"][0]["fila"], 11)
+        self.assertEqual(CambioProveedor.objects.count(), 9)
