@@ -43,6 +43,7 @@ from .facturas import almacenamiento_privado, validar_adjunto
 from .padron_api import PadronMixin
 from .padron_consulta import consultar_padron
 from .padron_exportacion import exportar_padron, parametros_padron
+from .padron_filtros import FiltrosPadronSerializer, configuracion_filtros
 from .padron_vista import VistaPadronSerializer
 from .novedades_api import NovedadesMixin
 
@@ -434,6 +435,11 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
     @action(detail=True, methods=["get"], url_path="padron/exportar")
     def padron_exportar(self, request, pk=None):
         return exportar_padron(request, self.organizacion())
+
+    @extend_schema(responses=FiltrosPadronSerializer)
+    @action(detail=True, methods=["get"], url_path="padron/filtros")
+    def padron_filtros(self, request, pk=None):
+        return Response(configuracion_filtros(self.organizacion()))
 
     @extend_schema(methods=["GET"], responses={200: OpenApiResponse(
         response={"oneOf": [

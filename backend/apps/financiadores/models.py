@@ -29,6 +29,26 @@ class VistaPadron(models.Model):
         constraints = [models.UniqueConstraint(fields=["usuario", "financiador"], name="fin_vista_padron_usuario_unica")]
 
 
+class ConfiguracionFiltrosPadron(models.Model):
+    """Campos ofrecidos en el panel de filtros de un financiador."""
+
+    financiador = models.OneToOneField(Financiador, on_delete=models.CASCADE, related_name="+")
+    campos = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        verbose_name = "configuración de filtros del padrón"
+        verbose_name_plural = "configuraciones de filtros del padrón"
+
+    def clean(self):
+        from .padron_filtros import validar_campos
+
+        super().clean()
+        validar_campos(self.campos)
+
+    def __str__(self):
+        return f"Filtros del padrón · {self.financiador}"
+
+
 class MembresiaFinanciadorManager(models.Manager):
     """Oculta al actor sus pertenencias con una baja posterior al inicio de su sesión.
 
@@ -193,6 +213,10 @@ class ReglaFinCobertura(models.Model):
 
 class Afiliado(models.Model):
     """Identidad estable del pagador; cambiar el número/plan no reinicia su cupo."""
+    class CategoriaOstel(models.TextChoices):
+        ACTIVO = "activo", "Activo"
+        PASIVO = "pasivo", "Pasivo"
+
     financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
     geografia = models.ForeignKey("geografia.Ubicacion", null=True, blank=True, on_delete=models.PROTECT, related_name="afiliados")
     geografia_laboral = models.ForeignKey("geografia.Ubicacion", null=True, blank=True, on_delete=models.PROTECT, related_name="afiliados_laboral")
@@ -259,6 +283,8 @@ class Afiliado(models.Model):
     codemp = models.CharField(max_length=40, blank=True, default='', db_default='')
     carnet = models.CharField(max_length=40, blank=True, default='', db_default='')
     niv = models.CharField(max_length=10, blank=True, default='', db_default='')
+    # TIPO en lotes OSTEL aplicados. No expresa régimen laboral ni vigencia.
+    categoria_ostel = models.CharField(max_length=6, choices=CategoriaOstel.choices, blank=True, default="", db_default="")
     # Cambio de titular (#320): vencimiento puntual de 3 meses; no termina la afiliación.
     vence_cambio_titular = models.DateField(null=True, blank=True)
 

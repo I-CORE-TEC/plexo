@@ -3,10 +3,8 @@
 El llamador autoriza el financiador antes de invocar consultar_padron. La consulta
 se construye aquí, nunca a partir de un queryset o un scope recibido por URL.
 """
-import json
 import re
 import unicodedata
-from pathlib import Path
 
 from django.db.models import Case, CharField, F, Q, Value, When
 from django.utils import timezone
@@ -16,10 +14,10 @@ from apps.registros.models import normalizar_documento
 from . import models as m
 from .padron import estado_administrativo
 from .padron_api import filtrar_padron
+from .padron_filtros import CAMPOS_FILTRO_PADRON, COLUMNAS_PADRON
 from .vigencias import derecho_padron, expr_derecho_padron
 
 
-COLUMNAS_PADRON = {c["key"]: c for c in json.loads(Path(__file__).with_name("padron_columnas.json").read_text(encoding="utf-8"))}
 COLUMNAS_PREDETERMINADAS = tuple(k for k, c in COLUMNAS_PADRON.items() if c.get("default"))
 _LEGACY = {"plan", "estado", "derecho", "documento", "search", "estado_administrativo", "regimen", "alta_desde", "alta_hasta", "baja_desde", "baja_hasta"}
 _TRANSPORTE = {"ordering", "columnas", "page", "page_size", "formato"}
@@ -88,7 +86,7 @@ def _anotar(qs, claves):
 
 def _filtros_admitidos():
     admitidos = {}
-    for clave, col in COLUMNAS_PADRON.items():
+    for clave, col in CAMPOS_FILTRO_PADRON.items():
         if col["type"] in ("date", "datetime"):
             for extremo in ("desde", "hasta"):
                 admitidos[f"flt_{clave}_{extremo}"] = (clave, extremo)
@@ -155,7 +153,7 @@ def _consultar_padron(*, financiador, parametros):
     qs = _anotar(qs, {clave_orden, *(clave for _, clave, _ in activos)})
     rangos = {}
     for param, clave, operacion in activos:
-        col = COLUMNAS_PADRON[clave]
+        col = CAMPOS_FILTRO_PADRON[clave]
         campo = "plan_id" if clave == "plan" else _campo(clave)
         valor = parametros[param]
         if operacion == "vacio":
@@ -172,7 +170,14 @@ def _consultar_padron(*, financiador, parametros):
         elif col["type"] == "relation":
             qs = qs.filter(**{campo: serializers.IntegerField(min_value=1).run_validation(valor)})
         elif col["type"] == "choice":
-            qs = qs.filter(**{campo: serializers.ChoiceField(choices=col["options"]).run_validation(valor)})
+            valor = serializers.ChoiceField(choices=col["options"]).run_validation(valor)
+            if clave == "tipo_familia":
+                if valor == "familiar":
+                    qs = qs.filter(titular__financiador_id=F("financiador_id"))
+                else:
+                    qs = qs.filter(titular__isnull=True)
+            else:
+                qs = qs.filter(**{campo: valor})
         else:
             maximo = m.Afiliado._meta.get_field("nombre" if clave == "titular_nombre" else clave).max_length
             valor = serializers.CharField(max_length=maximo).run_validation(valor)
