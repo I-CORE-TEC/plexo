@@ -205,6 +205,14 @@ class AfiliadoSerializer(serializers.ModelSerializer):
 
     fin_prestacional_aviso = serializers.SerializerMethodField()
     fin_prestacional_regla = serializers.SerializerMethodField()
+    fin_cobertura = serializers.SerializerMethodField()
+
+    def get_fin_cobertura(self, obj) -> dict | None:
+        from .vigencias import descripciones_motivos, fin_cobertura_visible
+        cache = self.__dict__.setdefault("_motivos_baja", {})
+        if obj.financiador_id not in cache:
+            cache[obj.financiador_id] = descripciones_motivos(obj.financiador_id)
+        return fin_cobertura_visible(self._con_financiador(obj), descripciones=cache[obj.financiador_id])
 
     def get_fin_prestacional_aviso(self, obj) -> str:
         from .fin_cobertura import aviso
@@ -221,7 +229,7 @@ class AfiliadoSerializer(serializers.ModelSerializer):
         model = models.Afiliado
         from .padron import CAMPOS_GENERALES
         fields = ["id", "numero", "numero_interno", "titular_nombre", "documento", "nombre", "plan", "desde", "vigente", "derecho", "finalizado_en", "motivo_finalizacion", "revision", "estado_administrativo", "plan_tipo", "vencimiento_edad", "vence_cambio_titular", *CAMPOS_GENERALES, "geografia", "geografia_laboral",
-                  "fin_prestacional", "fin_prestacional_origen", "fin_prestacional_aviso", "fin_prestacional_regla", "motivo_baja_codigo", "motivo_notificado"]
+                  "fin_prestacional", "fin_prestacional_origen", "fin_prestacional_aviso", "fin_prestacional_regla", "motivo_baja_codigo", "motivo_notificado", "fin_cobertura"]
         # Calculados al registrar la baja; la ficha no los edita.
         read_only_fields = ["numero_interno", "vence_cambio_titular", "fin_prestacional", "fin_prestacional_origen", "motivo_baja_codigo", "motivo_notificado"]
 

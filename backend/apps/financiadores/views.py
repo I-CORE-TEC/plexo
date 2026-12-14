@@ -474,7 +474,7 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
 
     def _afiliado_ficha(self, request, org):
         afiliado_id = entero().run_validation(request.query_params.get("afiliado"))
-        return get_object_or_404(m.Afiliado.objects.select_related("plan", "financiador"), pk=afiliado_id, financiador=org)
+        return get_object_or_404(m.Afiliado.objects.select_related("plan", "financiador", "titular"), pk=afiliado_id, financiador=org)
 
     def _casos_historia(self, org, afiliado):
         # La selección actual es la más reciente sin hecho_revision, igual que clinica.afiliaciones().first().
@@ -605,13 +605,17 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
                       "plan_nombre": afiliado.plan.nombre if afiliado.plan_id else None,
                       "desde": afiliado.desde, "finalizado_en": afiliado.finalizado_en,
                       "cobertura_habilitada": afiliado.cobertura_habilitada, "numero_interno": afiliado.numero_interno,
+                      "fin_cobertura": vigencias.fin_cobertura_visible(afiliado, descripciones=vigencias.descripciones_motivos(org.pk)),
                       **self._derecho_ficha(afiliado)},
             resumen=resumen_actividad(qs), limite_exportacion=LIMITE_EXPORTACION,
             cupos=self._cupos_ficha(afiliado),
             historial=[{"tipo": h.tipo, "plan_nombre": h.plan.nombre if h.plan_id else None,
                         "numero": h.numero, "desde": h.desde, "motivo": h.motivo,
-                        "registrado": h.registrado, "usuario_nombre": h.registrado_por.nombre_completo}
-                       for h in afiliado.historial.filter(Q(cambios={}) | Q(cambios__has_key="plan_id") | Q(cambios__has_key="desde")).select_related("plan", "registrado_por").order_by("-registrado", "-pk")[:20]],
+                        "registrado": h.registrado, "usuario_nombre": h.registrado_por.nombre_completo,
+                        "motivo_baja_codigo": h.cambios.get("motivo_baja_codigo", {}).get("nuevo", ""),
+                        "motivo_notificado": h.cambios.get("motivo_notificado", {}).get("nuevo", ""),
+                        "fin_prestacional": h.cambios.get("fin_prestacional", {}).get("nuevo")}
+                       for h in afiliado.historial.filter(Q(cambios={}) | Q(tipo="finalizacion") | Q(cambios__has_key="plan_id") | Q(cambios__has_key="desde")).select_related("plan", "registrado_por").order_by("-registrado", "-pk")[:20]],
         )
         with transaction.atomic():
             auditar_actividad(request, org, pagina, recurso="financiadores-ficha-afiliado")
