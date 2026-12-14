@@ -19,6 +19,24 @@ test("mostrar/ocultar/restaurar conserva obligatorias y contexto sin mutar entra
   assert.deepEqual(obtenerColumnasPadron(restored), COLUMNAS_PREDETERMINADAS);
   assert.equal(restored.has("columnas"), false);
   assert.equal(restored.get("ordering"), "-nombre");
+  const reordered = cambiarColumnasPadron(original, ["nombre", "numero", "localidad", "plan"]);
+  assert.deepEqual(obtenerColumnasPadron(reordered), ["nombre", "numero", "localidad", "plan"]);
+  assert.equal(parametrosConsultaPadron(reordered).get("columnas"), "nombre,numero,localidad,plan");
+});
+
+test("default excludes individual number; explicit column order survives URL normalization", () => {
+  assert.ok(!obtenerColumnasPadron(new URLSearchParams()).includes("numero_interno"));
+  assert.ok(!COLUMNAS_PREDETERMINADAS.includes("numero_interno"));
+  assert.ok(COLUMNAS_PADRON.some((c) => c.key === "numero_interno"));
+  const original = new URLSearchParams("columnas=nombre,numero,localidad,plan&page=2");
+  const explicit = cambiarColumnasPadron(original, ["plan", "localidad"]);
+  assert.deepEqual(obtenerColumnasPadron(explicit), ["nombre", "numero", "plan", "localidad"]);
+  assert.equal(original.get("columnas"), "nombre,numero,localidad,plan");
+  assert.equal(parametrosConsultaPadron(explicit).get("columnas"), "nombre,numero,plan,localidad");
+  const pinned = cambiarColumnasPadron(original, ["plan", "nombre", "numero", "localidad"]);
+  assert.deepEqual(obtenerColumnasPadron(pinned), ["nombre", "plan", "numero", "localidad"]);
+  const legacy = new URLSearchParams("columnas=nombre,numero_interno,numero,localidad");
+  assert.equal(parametrosConsultaPadron(legacy).get("columnas"), "nombre,numero_interno,numero,localidad");
 });
 
 test("filtro/orden/tamaño reinician página una vez y conservan contexto de ficha", () => {

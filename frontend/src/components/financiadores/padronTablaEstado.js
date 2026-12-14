@@ -23,12 +23,16 @@ export function cambiarEstadoPadron(parametros, valor) {
 
 export function obtenerColumnasPadron(parametros) {
   const elegidas = parametros.has("columnas") ? parametros.get("columnas").split(",") : COLUMNAS_PREDETERMINADAS;
-  return catalogo.filter((c) => c.required || elegidas.includes(c.key)).map((c) => c.key);
+  const visibles = elegidas.filter((key, index) => catalogo.some((c) => c.key === key) && elegidas.indexOf(key) === index);
+  for (const requerida of ["nombre", "numero"]) if (!visibles.includes(requerida)) visibles.splice(requerida === "nombre" ? 0 : 1, 0, requerida);
+  visibles.splice(visibles.indexOf("nombre"), 1);
+  visibles.unshift("nombre");
+  return visibles;
 }
 
 export function cambiarColumnasPadron(parametros, claves) {
   const nuevos = new URLSearchParams(parametros);
-  const columnas = catalogo.filter((c) => c.required || claves.includes(c.key)).map((c) => c.key);
+  const columnas = obtenerColumnasPadron(new URLSearchParams(`columnas=${claves.join(",")}`));
   if (columnas.join(",") === COLUMNAS_PREDETERMINADAS.join(",")) nuevos.delete("columnas");
   else nuevos.set("columnas", columnas.join(","));
   return nuevos;
@@ -61,8 +65,8 @@ export function parametrosConsultaPadron(parametros) {
   for (const [clave, valor] of parametros) {
     if (consultaLegacy.includes(clave) || ["ordering", "columnas", "page", "page_size"].includes(clave) || clave.startsWith("flt_")) consulta.append(clave, valor);
   }
-  // La tabla siempre usa el orden del catálogo, también en URLs anteriores.
-  // Ordenar sólo selecciones válidas: no ocultar errores que debe rechazar API.
+  // Normalizar únicamente selecciones válidas; valores históricos inválidos
+  // deben llegar intactos a la API para que su validación los rechace.
   if (consulta.getAll("columnas").length === 1) {
     const pedidas = consulta.get("columnas").split(",");
     const visibles = obtenerColumnasPadron(parametros);

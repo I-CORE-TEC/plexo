@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 test("columnas por teclado, reload y restaurar conservan identidad y acciones", async ({ page }) => {
   await page.goto(`${ruta}?financiador=21&page=2`);
   const columnas = page.getByRole("button", { name: "Columnas visibles" });
-  await expect(columnas).toContainText("11");
+  await expect(columnas).toContainText("10");
   await columnas.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("searchbox", { name: "Buscar columna" })).toBeFocused();
@@ -30,7 +30,7 @@ test("columnas por teclado, reload y restaurar conservan identidad y acciones", 
   await expect(page).toHaveURL(/columnas=/);
   await page.reload();
   await expect(columna(page, "Localidad")).toBeVisible();
-  await expect(columnas).toContainText("12");
+  await expect(columnas).toContainText("11");
   await columnas.click();
   await page.getByRole("checkbox", { name: "Plan registrado", exact: true }).uncheck();
   await expect(columna(page, "Plan")).toHaveCount(0);
@@ -44,6 +44,19 @@ test("columnas por teclado, reload y restaurar conservan identidad y acciones", 
   await expect(columna(page, "Localidad")).toHaveCount(0);
   await expect(columna(page, "Plan")).toBeVisible();
   await expect(page).toHaveURL(/page=2/);
+});
+
+test("reordenar columnas por teclado conserva foco y URL, con nombre fijado primero", async ({ page }) => {
+  await page.goto(`${ruta}?columnas=nombre,numero,localidad,plan`);
+  await page.getByRole("button", { name: "Columnas visibles" }).click();
+  await page.getByText("Orden visible", { exact: true }).click();
+  const mover = page.getByRole("button", { name: "Mover Plan registrado hacia arriba" });
+  await mover.focus();
+  await page.keyboard.press("Space");
+  await expect(mover).toBeFocused();
+  await expect(page).toHaveURL(/columnas=nombre%2Cnumero%2Cplan%2Clocalidad/);
+  const encabezados = await page.getByRole("columnheader").allTextContents();
+  expect(encabezados.slice(0, 4)).toEqual(["Afiliado", "N.º de afiliado", "Plan registrado", "Localidad"]);
 });
 
 test("orden asc/desc y filtros se comunican al servidor, página1 en URL", async ({ page }) => {
@@ -290,7 +303,7 @@ test("cerrar el panel no le saca el foco a lo que se tocó después", async ({ p
 
 test("el botón de columnas anuncia cuántas hay visibles", async ({ page }) => {
   await page.goto(ruta);
-  await expect(page.getByRole("button", { name: /^Columnas visibles/ })).toHaveAccessibleName("Columnas visibles (11)");
+  await expect(page.getByRole("button", { name: /^Columnas visibles/ })).toHaveAccessibleName("Columnas visibles (10)");
 });
 
 test("el panel abre plegado y «Sin cargar» filtra datos vacíos", async ({ page }) => {

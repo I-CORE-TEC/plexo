@@ -49,7 +49,7 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
   const orden = parametros.get("ordering") || "";
   const actuales = useRef();
   actuales.current = { parametros, onParametrosChange };
-  const columnas = COLUMNAS_PADRON.filter((c) => elegidas.includes(c.key)).map((col) => ({
+  const columnas = elegidas.map((key) => COLUMNAS_PADRON.find((c) => c.key === key)).filter(Boolean).map((col) => ({
     key: col.key, label: col.label, orden: col.key, fijaIzq: col.key === "nombre",
     render: (fila) => {
       const titular = col.key === "titular_nombre" && fila.titular && fila.titular_nombre;
