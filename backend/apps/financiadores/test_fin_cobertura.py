@@ -420,3 +420,25 @@ class FinCoberturaVisibleApiTests(FinCoberturaBase):
         padron = self.el(D(2026, 6, 25), f"padron/{self.titular.pk}/historial/")
         cambios = next(h for h in padron["results"] if h["tipo"] == "finalizacion")["cambios"]
         self.assertEqual(cambios, {"motivo_baja_codigo": {"anterior": "", "nuevo": "04"}, "fin_prestacional": {"anterior": None, "nuevo": "2026-06-30"}})
+
+    def test_prefijo_afiliado_tambien_bajo_negacion(self):
+        """q_cobertura(prefijo="afiliado__") — the form autorizaciones and acceso use — cuts the familiar and keeps the unrelated one."""
+        titular = self.afiliado()
+        familiar = self.afiliado(regimen="", titular=titular)
+        solo = self.afiliado()
+        self.baja(titular, D(2026, 3, 15), "04")
+        historial = m.HistorialAfiliacion.objects.filter(afiliado__in=(familiar, solo), tipo="actualizacion")
+        q = vigencias.q_cobertura(D(2026, 7, 1), "afiliado__")
+        self.assertEqual(set(historial.filter(q).values_list("afiliado_id", flat=True)), {solo.pk})
+        self.assertEqual(set(historial.exclude(q).values_list("afiliado_id", flat=True)), {familiar.pk})
+
+    def test_un_titular_de_otro_financiador_no_corta_la_cobertura(self):
+        otro = m.Financiador.objects.create(nombre="Otro", tipo="mutual")
+        m.MembresiaFinanciador.objects.create(financiador=otro, usuario=self.admin, rol="admin")
+        titular = self.afiliado()
+        familiar = self.afiliado(regimen="", org=otro)
+        m.Afiliado.objects.filter(pk=familiar.pk).update(titular=titular)
+        self.baja(titular, D(2026, 3, 15), "04")
+        self.assertTrue(self.cubierto(familiar, D(2026, 7, 1)))
+        self.assertIsNone(vigencias.fin_cobertura_visible(m.Afiliado.objects.get(pk=familiar.pk), D(2026, 7, 1)))
+
