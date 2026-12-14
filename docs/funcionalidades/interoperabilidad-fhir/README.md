@@ -16,7 +16,7 @@ Exponer informacion sanitaria de PLEXO en formato FHIR R4 y permitir que un fluj
 
 - Fachada FHIR R4 de solo lectura fuera de `/api/`, bajo `/fhir/`.
 - `GET /fhir/metadata` como CapabilityStatement.
-- Recurso `Patient`: lectura por id y busqueda por identificador/apellido.
+- Recurso `Patient`: lectura por id y busqueda por identificador/apellido. Trae `telecom` con los contactos activos del paciente (ver [Canal con el paciente](../canal-paciente/README.md)); se omite si no tiene.
 - Recurso `Encounter`: lectura por id y busqueda por paciente, estado y fecha.
 - Recurso `Organization`: lectura y busqueda de instituciones.
 - Recurso `Coverage`: cobertura vigente de un paciente hospitalario, buscada por `beneficiary=Patient/<id>`.
@@ -58,7 +58,7 @@ Exponer informacion sanitaria de PLEXO en formato FHIR R4 y permitir que un fluj
 
 ## Integraciones
 
-- Registros clinicos: `Patient`.
+- Registros clinicos: `Patient`, incluido `telecom` desde `ContactoCiudadano` (canal con el paciente).
 - Casos: `Encounter`.
 - Instituciones: `Organization`.
 - Financiadores: `Coverage` a partir de las afiliaciones vigentes del paciente.

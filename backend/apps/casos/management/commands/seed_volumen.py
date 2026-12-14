@@ -306,6 +306,7 @@ class Command(BaseCommand):
         self._sembrar_turnos(pacientes, hechos)
         sellados = self._sellar_historias()
         consentimientos = self._sembrar_consentimientos(pacientes)
+        contactos, comunicaciones = self._sembrar_comunicaciones(pacientes)
         self._dejar_consultorios_libres()
         self._ordenar_las_colas()
         bloqueo = self._bloqueo_de_agenda()
@@ -325,6 +326,7 @@ class Command(BaseCommand):
             f"  {EntradaHistoria.objects.count()} entradas de historia clínica "
             f"({sellados} selladas)\n"
             f"  {consentimientos} consentimientos de datos\n"
+            f"  {contactos} contactos y {comunicaciones} consentimientos de comunicaciones\n"
             f"  {bloqueo}\n"
             f"  {len(pantallas)} pantallas de llamados: {', '.join(pantallas)}\n"
             f"\nReproducible: misma --semilla ({opciones['semilla']}) = mismos datos."
@@ -565,6 +567,66 @@ class Command(BaseCommand):
                     tomado_por=admin,
                 )
         return ConsentimientoDatos.objects.filter(institucion=self.inst).count()
+
+    def _sembrar_comunicaciones(self, pacientes):
+        """
+        Contactos y consentimiento de comunicaciones para PARTE del padrón.
+
+        Determinístico por posición (sin azar), para que dos corridas con la misma
+        semilla dejen lo mismo. Deja a propósito los casos que la ficha tiene que
+        mostrar: sin contactos, contacto sin verificar, verificado en mostrador,
+        un número reemplazado (el viejo inactivo) y un consentimiento revocado.
+        Los pacientes sin documento (NN) quedan afuera: no pueden tener contacto
+        verificado ni consentimiento. Los números son ficticios (rango 5555-0xxx)
+        y los correos van bajo `example.org` (RFC 2606): no existe nadie detrás.
+        """
+        from django.utils import timezone
+
+        from apps.accounts.models import Usuario
+        from apps.registros.models import (
+            ConsentimientoComunicaciones, ConsentimientoDatos, ContactoCiudadano, es_nn,
+        )
+
+        ContactoCiudadano.objects.filter(ciudadano__institucion=self.inst).delete()
+        ConsentimientoComunicaciones.objects.filter(institucion=self.inst).delete()
+        admin = Usuario.objects.filter(
+            membresias__institucion=self.inst, membresias__rol="administrativo"
+        ).first()
+        alcances = [["turnos", "llamados", "resultados"], ["turnos", "llamados"], ["turnos"]]
+        modos = [ConsentimientoDatos.Modo.VERBAL, ConsentimientoDatos.Modo.ESCRITO,
+                 ConsentimientoDatos.Modo.DIGITAL]
+
+        for i, p in enumerate(pacientes):
+            if es_nn(p) or i % 5 == 4:
+                continue  # NN no puede; uno de cada cinco, nunca se le pidió
+            celular = ContactoCiudadano.objects.create(
+                ciudadano=p, tipo="celular", valor=f"+54115555{i % 10000:04d}", preferido=True,
+                **({"verificado": True, "verificado_at": timezone.now(),
+                    "verificado_via": "mostrador", "verificado_por": admin} if i % 2 == 0 else {}),
+            )
+            if i % 13 == 4:
+                # El paciente cambió de número: el viejo queda inactivo, el nuevo sin verificar.
+                celular.activo = False
+                celular.preferido = False
+                celular.save(update_fields=["activo", "preferido"])
+                ContactoCiudadano.objects.create(
+                    ciudadano=p, tipo="celular", valor=f"+54115556{i % 10000:04d}", preferido=True)
+            if i % 3 == 0:
+                ContactoCiudadano.objects.create(
+                    ciudadano=p, tipo="correo", valor=f"paciente{p.pk}@example.org", preferido=True)
+            ConsentimientoComunicaciones.objects.create(
+                ciudadano=p, institucion=self.inst, otorgado=True, modo=modos[i % 3],
+                alcance=alcances[i % 3], tomado_por=admin,
+            )
+            if i % 17 == 3:
+                ConsentimientoComunicaciones.objects.create(
+                    ciudadano=p, institucion=self.inst, otorgado=False, modo=modos[i % 3],
+                    alcance=[], tomado_por=admin, observaciones="El paciente retira el consentimiento",
+                )
+        return (
+            ContactoCiudadano.objects.filter(ciudadano__institucion=self.inst).count(),
+            ConsentimientoComunicaciones.objects.filter(institucion=self.inst).count(),
+        )
 
     def _sellar_historias(self):
         """

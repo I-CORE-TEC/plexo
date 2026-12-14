@@ -50,6 +50,8 @@ RUTA_INSTITUCION = {
     "registros.estudio": "historia__ciudadano__institucion",
     "registros.receta": "historia__ciudadano__institucion",
     "registros.archivoclinico": "institucion",
+    "registros.contactociudadano": "ciudadano__institucion",
+    "registros.consentimientocomunicaciones": "ciudadano__institucion",
     "auditoria.falloauditoria": "institucion",
     "simulacion.cuentareferencia": "institucion",
     "simulacion.sesionsimulacion": "institucion",
