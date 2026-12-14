@@ -4,7 +4,7 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import PermissionDenied, ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, F, OuterRef, Q, Subquery
-from django.http import FileResponse, HttpResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.conf import settings
 from uuid import uuid4
 from django.shortcuts import get_object_or_404
@@ -14,9 +14,10 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiTypes, OpenApiParameter, PolymorphicProxySerializer
+from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiTypes, OpenApiParameter, OpenApiResponse, PolymorphicProxySerializer
 from config.pagination import Paginacion
 from apps.auditoria.mixins import registrar_accesos
 from apps.auditoria.models import AccesoClinico
@@ -42,6 +43,8 @@ from .facturas import almacenamiento_privado, validar_adjunto
 from .padron_api import PadronMixin
 from .padron_consulta import consultar_padron
 from .padron_exportacion import exportar_padron, parametros_padron
+from .padron_filtros import FiltrosPadronSerializer, configuracion_filtros
+from .padron_vista import VistaPadronSerializer
 from .novedades_api import NovedadesMixin
 
 
@@ -432,6 +435,38 @@ class FinanciadorViewSet(NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
     @action(detail=True, methods=["get"], url_path="padron/exportar")
     def padron_exportar(self, request, pk=None):
         return exportar_padron(request, self.organizacion())
+
+    @extend_schema(responses=FiltrosPadronSerializer)
+    @action(detail=True, methods=["get"], url_path="padron/filtros")
+    def padron_filtros(self, request, pk=None):
+        return Response(configuracion_filtros(self.organizacion()))
+
+    @extend_schema(methods=["GET"], responses={200: OpenApiResponse(
+        response={"oneOf": [
+            {"$ref": "#/components/schemas/VistaPadron"},
+            {"type": "object", "nullable": True, "enum": [None]},
+        ]},
+        description="Vista personal o null cuando no hay una guardada o se está simulando.",
+    )})
+    @extend_schema(methods=["PUT"], request=VistaPadronSerializer, responses=VistaPadronSerializer)
+    @action(detail=True, methods=["get", "put"], url_path="padron/vista", parser_classes=[JSONParser])
+    def padron_vista(self, request, pk=None):
+        # Guardar una preferencia no es editar el padrón: también aplica al auditor.
+        org = self.organizacion()
+        if getattr(request, "simulacion", None) is not None:
+            if request.method == "PUT":
+                raise PermissionDenied("No se puede guardar una vista personal durante una simulación.")
+            return JsonResponse(None, safe=False)
+        propias = m.VistaPadron.objects.filter(usuario=request.user, financiador=org)
+        if request.method == "GET":
+            vista = propias.first()
+            return Response(VistaPadronSerializer(vista).data) if vista else JsonResponse(None, safe=False)
+        entrada = VistaPadronSerializer(data=request.data, context={"financiador": org})
+        entrada.is_valid(raise_exception=True)
+        vista, _ = m.VistaPadron.objects.update_or_create(
+            usuario=request.user, financiador=org, defaults=entrada.validated_data,
+        )
+        return Response(VistaPadronSerializer(vista).data)
 
     @extend_schema(methods=["GET"], responses=s.ConsumoSerializer(many=True))
     @extend_schema(methods=["POST"], request=s.ConsumoSerializer, responses=s.ConsumoSerializer)

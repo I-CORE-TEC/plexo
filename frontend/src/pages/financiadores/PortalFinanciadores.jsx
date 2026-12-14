@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { errorFinanciador, filasDe, opcionesFinanciador, rutaFinanciador } from "@/api/financiadores";
 import { useAuth } from "@/auth/AuthContext";
@@ -19,6 +19,7 @@ import ExportarPadron from "@/components/financiadores/ExportarPadron";
 import { ADMINISTRATIVOS, TIPOS_PLAN } from "@/components/financiadores/padronCampos";
 import { resumenFinCobertura } from "@/lib/finCobertura";
 import { parametrosFicha } from "@/lib/padronNavigation";
+import { aplicarVistaPadron, crearVistaPadron, tieneCriteriosExplicitos } from "@/lib/padronVista";
 import { redirectRetiredNoveltyUrl } from "@/lib/derechosNavigation";
 import Ticketera from "../ticketera/Ticketera";
 import ActividadFinanciador from "./ActividadFinanciador";
@@ -272,6 +273,46 @@ function EnlaceActivacion({ ruta, onClose }) {
 
 function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma, planes, catalogo, actualizado }) {
   const [parametros, setParametros] = useSearchParams();
+  const location = useLocation();
+  const { simulacion } = useAuth();
+  const qc = useQueryClient();
+  const simulando = Boolean(simulacion);
+  const [estadoVista, setEstadoVista] = useState("");
+  const [guardandoVista, setGuardandoVista] = useState(false);
+  const guardandoVistaRef = useRef(false);
+  const inicioVista = useRef({ key: location.key, parametros: parametros.toString(), explicita: recurso === "padron" && tieneCriteriosExplicitos(parametros) });
+  const hidratacionAplicada = useRef(false);
+  const interaccionUsuario = useRef(inicioVista.current.explicita);
+  if (location.key !== inicioVista.current.key || parametros.toString() !== inicioVista.current.parametros) interaccionUsuario.current = true;
+  const preferenciaHabilitada = recurso === "padron" && !simulando && !interaccionUsuario.current;
+  const [vistaListaResuelta, setVistaListaResuelta] = useState(!preferenciaHabilitada);
+  const preferencia = useQuery({
+    queryKey: [...scope, "padron-vista", simulando ? "simulacion" : "real"],
+    queryFn: () => api.get(rutaFinanciador(organizacion.id, "padron/vista")),
+    enabled: preferenciaHabilitada,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const filtrosConfig = useQuery({
+    queryKey: [...scope, "padron-filtros", simulando ? "simulacion" : "real"],
+    queryFn: () => api.get(rutaFinanciador(organizacion.id, "padron/filtros")),
+    enabled: recurso === "padron",
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const restaurandoVista = preferenciaHabilitada && (!preferencia.isFetchedAfterMount || !vistaListaResuelta);
+  useEffect(() => {
+    if (!preferenciaHabilitada || interaccionUsuario.current) {
+      setVistaListaResuelta(true);
+      return;
+    }
+    if (!preferencia.isFetchedAfterMount || hidratacionAplicada.current) return;
+    hidratacionAplicada.current = true;
+    if (!preferencia.isError && preferencia.data?.columnas) setParametros(aplicarVistaPadron(parametros, preferencia.data), { replace: true });
+    setVistaListaResuelta(true);
+  }, [preferenciaHabilitada, preferencia.isFetchedAfterMount, preferencia.isError, preferencia.data, parametros, setParametros]);
   const filtrosIniciales = useRef(true);
   const planFiltro = ["reglas", "padron"].includes(recurso) ? parametros.get("plan") || "" : "";
   const estadoFiltro = recurso === "padron" ? estadoDerechoPadron(parametros) : "";
@@ -301,11 +342,16 @@ function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma
   const [vigencia, setVigencia] = useState(null);
   const [filtrosPendientes, setFiltrosPendientes] = useState(false);
   useEffect(() => { setFiltrosPendientes(false); }, [organizacion.id, recurso]);
+  function actualizarFiltrosPendientes(pendientes) {
+    // El borrador ya expresa una decisión aunque todavía no haya llegado a la URL.
+    if (pendientes) interaccionUsuario.current = true;
+    setFiltrosPendientes(pendientes);
+  }
   const query = recurso === "padron" ? parametrosConsultaPadron(parametros) : new URLSearchParams({ page, search: buscar, page_size: POR_PAGINA });
   if (planFiltro) query.set("plan", planFiltro);
   if (convenioFiltro) query.set("estado", convenioFiltro);
   if (recurso === "padron") query.set("columnas", obtenerColumnasPadron(parametros).join(","));
-  const consulta = useQuery({ queryKey: [...scope, recurso, query.toString()], queryFn: () => api.get(`${rutaFinanciador(organizacion.id, recurso)}?${query}`), gcTime: 0 });
+  const consulta = useQuery({ queryKey: [...scope, recurso, query.toString()], queryFn: () => api.get(`${rutaFinanciador(organizacion.id, recurso)}?${query}`), gcTime: 0, enabled: !restaurandoVista });
   const filas = filasDe(consulta.data);
   const total = consulta.data?.count ?? filas.length;
   const paginas = Math.max(1, Math.ceil(total / (Number(query.get("page_size")) || POR_PAGINA)));
@@ -345,7 +391,23 @@ function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma
   }
   return <>{recurso === "convenios" && <div aria-label="Estado de convenios" className="mb-4 flex flex-wrap gap-5 border-b border-division">{[["activo", "Vigentes"], ["propuesto", "Propuestos"], ["cerrado", "Cerrados"], ["todos", "Todos"]].map(([valor, etiqueta]) => <button key={valor} type="button" aria-pressed={convenioFiltro === valor} onClick={() => cambiarFiltro("estado", valor)} className={`border-b-2 pb-3 text-sm font-medium ${convenioFiltro === valor ? "border-accent text-accent" : "border-transparent text-texto-suave hover:text-texto"}`}>{etiqueta}</button>)}</div>}
     {["consumos", "aranceles", "catalogo"].includes(recurso) && <form className="mb-6 flex flex-wrap items-center gap-3" onSubmit={buscarRegistros}><div className="min-w-[14rem] flex-1"><Input aria-label={recurso === "aranceles" ? "Buscar por hospital o prestación" : recurso === "catalogo" ? "Buscar por nombre o código" : "Buscar consumo"} placeholder={recurso === "aranceles" ? "Buscar por hospital o prestación" : recurso === "catalogo" ? "Buscar por nombre o código" : "Buscar consumo"} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></div><Button variant="secondary" type="submit">Buscar</Button></form>}
-    {recurso === "padron" ? <PadronTabla key={organizacion.id} filas={filas} total={total} paginas={paginas} estado={{ cargando: consulta.isLoading, refrescando: consulta.isFetching, error: consulta.error, reintentar: consulta.refetch }} parametros={parametros} onParametrosChange={setParametros} onFiltrosPendientesChange={setFiltrosPendientes} planes={planes} fichaHref={(fila) => `/financiadores/padron/${fila.id}?${fichaQuery}`} renderAcciones={columnas.find((col) => col.key === "acciones")?.render} barra={<ExportarPadron key={organizacion.id} organizacion={organizacion} query={query} total={total} consultando={consulta.isFetching} filtrosPendientes={filtrosPendientes} errorConsulta={consulta.error} />} /> : <Card className="overflow-hidden">
+    {recurso === "padron" ? <PadronTabla key={organizacion.id} filas={filas} total={total} paginas={paginas} estado={{ cargando: restaurandoVista || consulta.isLoading, refrescando: consulta.isFetching, error: consulta.error, reintentar: consulta.refetch }} parametros={parametros} onParametrosChange={setParametros} onFiltrosPendientesChange={actualizarFiltrosPendientes} planes={planes} filtrosConfig={filtrosConfig.isError ? undefined : filtrosConfig.data} fichaHref={(fila) => `/financiadores/padron/${fila.id}?${fichaQuery}`} renderAcciones={columnas.find((col) => col.key === "acciones")?.render} guardarVista={async () => {
+      if (guardandoVistaRef.current || simulando || filtrosPendientes || restaurandoVista) return;
+      guardandoVistaRef.current = true;
+      setGuardandoVista(true);
+      setEstadoVista("");
+      try {
+        const vista = crearVistaPadron(parametros);
+        const resultado = await api.put(rutaFinanciador(organizacion.id, "padron/vista"), vista);
+        qc.setQueryData([...scope, "padron-vista", "real"], resultado || vista);
+        setEstadoVista("Vista guardada.");
+      } catch {
+        setEstadoVista("No se pudo guardar la vista. Intentá de nuevo.");
+      } finally {
+        guardandoVistaRef.current = false;
+        setGuardandoVista(false);
+      }
+    }} puedeGuardarVista={!simulando && !filtrosPendientes && !restaurandoVista && !guardandoVista} estadoVista={guardandoVista ? "Guardando vista…" : estadoVista} barra={<ExportarPadron key={organizacion.id} organizacion={organizacion} query={query} total={total} consultando={consulta.isFetching} filtrosPendientes={filtrosPendientes} errorConsulta={consulta.error} />} /> : <Card className="overflow-hidden">
     {recurso === "reglas" && <div className="border-b border-division p-4"><Field label="Plan"><Select value={planFiltro} onChange={(e) => cambiarFiltro("plan", e.target.value)}><option value="">Todos los planes</option>{planes.map((plan) => <option key={plan.id} value={plan.id}>{plan.nombre}</option>)}</Select></Field></div>}
     {error && <div className="p-4"><ErrorPortal error={error} /></div>}
     {consulta.isLoading ? <Spinner label="Cargando registros…" /> : consulta.error ? <div className="p-4"><ErrorPortal error={consulta.error} reintentar={consulta.refetch} /></div> : filas.length === 0 ? <EstadoVacio titulo={buscar ? "No hay resultados para esta búsqueda" : "Todavía no hay registros"} detalle={buscar ? (recurso === "aranceles" ? "Probá con otro hospital o prestación." : "Probá con otro documento, número o nombre.") : recurso === "aranceles" ? "Se mostrarán las prestaciones vinculadas de los hospitales con convenio activo." : VACIOS_PORTAL[recurso] || "Los registros de esta sección aparecerán acá."} /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-division bg-superficie-2 text-texto-debil"><tr>{columnas.map((col) => <th key={col.key} scope="col" className="whitespace-nowrap px-4 py-3 font-semibold">{col.label}</th>)}</tr></thead><tbody>{filas.map((fila) => <tr key={recurso === "aranceles" ? `${fila.convenio}:${fila.id}` : fila.id} className="border-b border-division last:border-0">{columnas.map((col) => <td key={col.key} className="px-4 py-3 align-top">{col.render ? col.render(fila) : fila[col.key] ?? "—"}</td>)}</tr>)}</tbody></table></div>}

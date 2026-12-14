@@ -3,20 +3,24 @@ import unicodedata
 
 from django.core.paginator import Paginator
 from django.http import QueryDict
-from django.test import TestCase
+from rest_framework.test import APITestCase
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from . import models as m
+from apps.accounts.models import Usuario
 from .padron import CAMPOS_GENERALES, estado_administrativo
 from .padron_consulta import COLUMNAS_PADRON, consultar_padron, validar_columnas_padron, valor_columna_padron
 
 
-class ConsultaPadronTests(TestCase):
+class ConsultaPadronTests(APITestCase):
     def setUp(self):
         self.hoy = timezone.localdate()
         self.org = m.Financiador.objects.create(nombre="Organización ficticia A", tipo="obra_social")
         self.otra = m.Financiador.objects.create(nombre="Organización ficticia B", tipo="obra_social")
+        self.user = Usuario.objects.create_user("consulta-padron@example.test", "clave-test")
+        m.MembresiaFinanciador.objects.create(financiador=self.org, usuario=self.user, rol="admin")
+        self.client.force_authenticate(self.user)
         self.plan = m.Plan.objects.create(financiador=self.org, codigo="BASE", nombre="Plan A", tipo="base")
         self.filas = [m.Afiliado.objects.create(
             financiador=self.org, numero=f"00{i}", documento=f"9000000{i}", nombre=nombre,
@@ -141,6 +145,28 @@ class ConsultaPadronTests(TestCase):
             with self.subTest(campo=campo):
                 self.assertEqual(list(self.consulta(search=texto).values_list("pk", flat=True)), [afiliado.pk])
         self.assertFalse(self.consulta(search="Sin coincidencias").exists())
+
+    def test_search_busca_carnet_con_ceros_y_devuelve_todas_las_coincidencias(self):
+        titular = m.Afiliado.objects.create(
+            financiador=self.org, numero="SOC-008", carnet="000742", documento="32123456",
+            nombre="Titular de prueba", nombres="Mariana", apellidos="Figueroa",
+            desde=self.hoy,
+        )
+        familiar = m.Afiliado.objects.create(
+            financiador=self.org, numero="SOC-009", carnet="000742", documento="32123457",
+            nombre="Familiar de prueba", nombres="Mateo", apellidos="Figueroa",
+            titular=titular, desde=self.hoy,
+        )
+        url = f"/api/financiadores/{self.org.pk}/padron/"
+        respuesta = self.client.get(url, {"search": "000742"})
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.assertEqual(respuesta.data["count"], 2)
+        self.assertEqual([fila["id"] for fila in respuesta.data["results"]], [titular.pk, familiar.pk])
+        parcial = self.client.get(url, {"search": "742"})
+        self.assertEqual((parcial.status_code, parcial.data["count"]), (200, 2))
+        socio = self.client.get(url, {"search": "SOC-008"})
+        self.assertEqual((socio.status_code, socio.data["count"]), (200, 1))
+        self.assertEqual([fila["id"] for fila in socio.data["results"]], [titular.pk])
 
     def test_search_ignora_tildes_mayusculas_y_unicode_descompuesto(self):
         afiliado = self.filas[0]
