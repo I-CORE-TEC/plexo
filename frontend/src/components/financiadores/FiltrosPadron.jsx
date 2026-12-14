@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import { Icon } from "@/components/icons";
 import { Checkbox, Input, Select } from "@/components/ui";
 import { Buscador } from "@/components/ui/filtros";
 import { cn } from "@/lib/cn";
-import { GRUPOS_PADRON, controlesFiltroPadron } from "./padronTablaEstado";
+import { GRUPOS_PADRON, columnasConfiguradasFiltrosPadron, controlesFiltroPadron } from "./padronTablaEstado";
 
 /**
  * Borradores de texto con espera: una ráfaga de teclas produce una sola
@@ -67,15 +67,16 @@ export function useBorradoresPadron({ parametros, cambiar, cambiarVarios, onFilt
 
 /** Búsqueda global: se aplica sola al dejar de tipear, o al instante con Enter. */
 export function BuscadorPadron({ parametros, editarTexto, aplicarYa }) {
+  const ayudaId = useId();
   const aplicado = parametros.get("search") || "";
   const location = useLocation();
   // El texto visible es propio: la consulta va recortada y no debe comerse el
   // espacio que la persona acaba de tipear entre dos palabras.
   const [texto, setTexto] = useState(aplicado);
   useEffect(() => { setTexto((t) => (t.trim() === aplicado ? t : aplicado)); }, [aplicado, location.key]);
-  return <Buscador className="w-full sm:w-52" aria-label="Buscar por afiliado, documento o nombre" placeholder="Buscar afiliado…"
+  return <><span id={ayudaId} className="sr-only">También busca por DNI, apellido, N.º de socio y carnet.</span><Buscador className="w-full sm:w-52" aria-label="Buscar por afiliado, documento o nombre" aria-describedby={ayudaId} placeholder="DNI, apellido, socio, carnet"
     valor={texto} onChange={(valor) => { setTexto(valor); editarTexto("search", valor.trim()); }}
-    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); aplicarYa(); } }} />;
+    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); aplicarYa(); } }} /></>;
 }
 
 /** Chips de lo aplicado: cada uno se quita solo; «Limpiar todo» vuelve al padrón entero. */
@@ -96,7 +97,7 @@ const coincide = (texto, busca) => texto.toLocaleLowerCase("es").normalize("NFD"
  * Todos los filtros del padrón, agrupados como la ficha. No dependen de las
  * columnas visibles: se puede filtrar por un dato sin mostrarlo.
  */
-export function PanelFiltrosPadron({ id, visible, cerrando, parametros, cambiar, borradores, editarTexto, planes, activos, limpiar, cerrar }) {
+export function PanelFiltrosPadron({ id, visible, cerrando, parametros, cambiar, borradores, editarTexto, planes, activos, limpiar, cerrar, configuracion, especiales = [] }) {
   const [busca, setBusca] = useState("");
   const ref = useRef(null);
   const claveBusca = busca.trim().toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "");
@@ -114,7 +115,8 @@ export function PanelFiltrosPadron({ id, visible, cerrando, parametros, cambiar,
       if (previo?.isConnected && (!actual || actual === document.body)) previo.focus();
     };
   }, []);
-  const grupos = GRUPOS_PADRON.map((g) => ({ ...g, columnas: g.columnas.filter((c) => controlesFiltroPadron(c).length && (!claveBusca || coincide(c.label, claveBusca) || coincide(g.titulo, claveBusca))) })).filter((g) => g.columnas.length);
+  const baseGrupos = configuracion ? columnasConfiguradasFiltrosPadron(configuracion, especiales) : null;
+  const grupos = (baseGrupos ?? GRUPOS_PADRON).map((g) => ({ ...g, columnas: g.columnas.filter((c) => controlesFiltroPadron(c).length && (!claveBusca || coincide(c.label, claveBusca) || coincide(g.titulo, claveBusca))) })).filter((g) => g.columnas.length);
   const alternar = (titulo) => setAbiertos((previos) => { const nuevos = new Set(previos); if (nuevos.has(titulo)) nuevos.delete(titulo); else nuevos.add(titulo); return nuevos; });
 
   useAltoHastaElBorde(ref);
@@ -144,7 +146,7 @@ export function PanelFiltrosPadron({ id, visible, cerrando, parametros, cambiar,
           </div>}
         </section>;
       })}
-      {!grupos.length && <p className="px-4 py-6 text-center text-sm text-texto-debil">Ningún dato coincide con «{busca.trim()}».</p>}
+      {!grupos.length && <p className="px-4 py-6 text-center text-sm text-texto-debil">{configuracion && !claveBusca ? "No hay filtros laterales disponibles. Estado y Plan siguen en la barra." : `Ningún dato coincide con «${busca.trim()}».`}</p>}
     </div>
   </aside>;
 }

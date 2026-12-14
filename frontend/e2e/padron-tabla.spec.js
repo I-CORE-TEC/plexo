@@ -20,7 +20,7 @@ const financiadoresMock = [
 ];
 const vistaGuardada = { columnas: ["nombre", "numero", "plan"], filtros: { estado: "todos", plan: "31" } };
 
-async function portalPadronMock(page, { userId = 9, vistas = {}, fallaGuardado = false } = {}) {
+async function portalPadronMock(page, { userId = 9, vistas = {}, fallaGuardado = false, filtros = { campos: null, especiales: [] } } = {}) {
   const preferencias = [];
   const escrituras = [];
   const consultas = [];
@@ -28,7 +28,7 @@ async function portalPadronMock(page, { userId = 9, vistas = {}, fallaGuardado =
     sessionStorage.setItem("salud.access", "token-ficticio-vista");
     sessionStorage.setItem("salud.refresh", "refresh-ficticio-vista");
   });
-  await page.route("**/api/**", async (route) => {
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname.replace(/^\/api/, "");
@@ -51,6 +51,7 @@ async function portalPadronMock(page, { userId = 9, vistas = {}, fallaGuardado =
         ? route.fulfill({ status: 500, json: { detail: "Falla simulada" } })
         : route.fulfill({ json: body });
     }
+    if (recurso === "padron/filtros") return route.fulfill({ json: filtros });
     if (recurso === "planes") return route.fulfill({ json: { count: 1, next: null, previous: null, results: [{ id: 31, nombre: "Plan Río", codigo: "BAS", activo: true }] } });
     if (recurso === "catalogo") return route.fulfill({ json: { count: 0, next: null, previous: null, results: [] } });
     if (recurso === "resumen") return route.fulfill({ json: { discrepancias: 0 } });
@@ -62,6 +63,23 @@ async function portalPadronMock(page, { userId = 9, vistas = {}, fallaGuardado =
   });
   return { preferencias, escrituras, consultas };
 }
+
+test("filtros: la lista configurada agrega campos especiales y los filtros ocultos siguen aplicándose", async ({ page }) => {
+  const { consultas } = await portalPadronMock(page, { filtros: {
+    campos: ["localidad", "categoria_ostel"],
+    especiales: [{ key: "categoria_ostel", label: "Categoría OSTEL", type: "choice", options: { activo: "Activo", pasivo: "Pasivo" } }],
+  } });
+  await page.goto("/financiadores/padron?financiador=21&flt_estado_administrativo=activo");
+  await page.getByRole("button", { name: /^Filtros/ }).click();
+  await expect(grupo(page, "Domicilio")).toBeVisible();
+  await expect(grupo(page, "Identidad")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Régimen y trabajo/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Régimen y trabajo/ }).click();
+  await elegirOpcion(page.getByRole("combobox", { name: "Filtrar Categoría OSTEL" }), { label: "Pasivo" });
+  await expect(page.getByRole("button", { name: /Quitar filtro Categoría OSTEL: Pasivo/ })).toBeVisible();
+  await expect.poll(() => consultas.at(-1)?.query.flt_categoria_ostel).toBe("pasivo");
+  await expect.poll(() => consultas.at(-1)?.query.flt_estado_administrativo).toBe("activo");
+});
 
 test("vista: la URL explícita domina y el guardado por teclado persiste sólo columnas y filtros", async ({ page }) => {
   const { preferencias, escrituras } = await portalPadronMock(page);

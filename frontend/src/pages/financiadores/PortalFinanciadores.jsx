@@ -293,6 +293,14 @@ function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma
     staleTime: 0,
     gcTime: 0,
   });
+  const filtrosConfig = useQuery({
+    queryKey: [...scope, "padron-filtros", simulando ? "simulacion" : "real"],
+    queryFn: () => api.get(rutaFinanciador(organizacion.id, "padron/filtros")),
+    enabled: recurso === "padron",
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
   const restaurandoVista = preferenciaHabilitada && (!preferencia.isFetchedAfterMount || !vistaListaResuelta);
   useEffect(() => {
     if (!preferenciaHabilitada) {
@@ -377,7 +385,7 @@ function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma
   }
   return <>{recurso === "convenios" && <div aria-label="Estado de convenios" className="mb-4 flex flex-wrap gap-5 border-b border-division">{[["activo", "Vigentes"], ["propuesto", "Propuestos"], ["cerrado", "Cerrados"], ["todos", "Todos"]].map(([valor, etiqueta]) => <button key={valor} type="button" aria-pressed={convenioFiltro === valor} onClick={() => cambiarFiltro("estado", valor)} className={`border-b-2 pb-3 text-sm font-medium ${convenioFiltro === valor ? "border-accent text-accent" : "border-transparent text-texto-suave hover:text-texto"}`}>{etiqueta}</button>)}</div>}
     {["consumos", "aranceles", "catalogo"].includes(recurso) && <form className="mb-6 flex flex-wrap items-center gap-3" onSubmit={buscarRegistros}><div className="min-w-[14rem] flex-1"><Input aria-label={recurso === "aranceles" ? "Buscar por hospital o prestación" : recurso === "catalogo" ? "Buscar por nombre o código" : "Buscar consumo"} placeholder={recurso === "aranceles" ? "Buscar por hospital o prestación" : recurso === "catalogo" ? "Buscar por nombre o código" : "Buscar consumo"} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></div><Button variant="secondary" type="submit">Buscar</Button></form>}
-    {recurso === "padron" ? <PadronTabla key={organizacion.id} filas={filas} total={total} paginas={paginas} estado={{ cargando: restaurandoVista || consulta.isLoading, refrescando: consulta.isFetching, error: consulta.error, reintentar: consulta.refetch }} parametros={parametros} onParametrosChange={setParametros} onFiltrosPendientesChange={setFiltrosPendientes} planes={planes} fichaHref={(fila) => `/financiadores/padron/${fila.id}?${fichaQuery}`} renderAcciones={columnas.find((col) => col.key === "acciones")?.render} guardarVista={async () => {
+    {recurso === "padron" ? <PadronTabla key={organizacion.id} filas={filas} total={total} paginas={paginas} estado={{ cargando: restaurandoVista || consulta.isLoading, refrescando: consulta.isFetching, error: consulta.error, reintentar: consulta.refetch }} parametros={parametros} onParametrosChange={setParametros} onFiltrosPendientesChange={setFiltrosPendientes} planes={planes} filtrosConfig={filtrosConfig.isError ? undefined : filtrosConfig.data} fichaHref={(fila) => `/financiadores/padron/${fila.id}?${fichaQuery}`} renderAcciones={columnas.find((col) => col.key === "acciones")?.render} guardarVista={async () => {
       if (guardandoVistaRef.current || simulando || filtrosPendientes || restaurandoVista) return;
       guardandoVistaRef.current = true;
       setGuardandoVista(true);

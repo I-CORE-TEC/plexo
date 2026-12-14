@@ -86,15 +86,22 @@ class FiltrosPadronTests(APITestCase):
         self.assertIn("no-store", inicial["Cache-Control"])
         self.assertEqual(self.client.get(f"/api/financiadores/{self.ajena.pk}/padron/filtros/").status_code, 404)
 
+        afiliacion = self.afiliacion("20", categoria_ostel="pasivo")
+        vista = {"columnas": ["nombre", "numero"], "filtros": {"flt_categoria_ostel": "pasivo"}}
+        guardada = self.client.put(self.padron + "vista/", vista, format="json")
+        self.assertEqual((guardada.status_code, guardada.data), (200, vista))
+
+        ruta_admin = "/admin/financiadores/configuracionfiltrospadron/add/"
+        configuracion = {"financiador": self.org.pk, "campos": '["localidad"]', "_save": "Guardar"}
         staff = Client()
         staff.force_login(Usuario.objects.create_user("staff-filtros375@example.test", is_staff=True))
-        self.assertEqual(staff.get("/admin/financiadores/configuracionfiltrospadron/add/").status_code, 403)
+        self.assertEqual(staff.get(ruta_admin).status_code, 403)
+        self.assertEqual(staff.post(ruta_admin, configuracion).status_code, 403)
+        self.assertIsNone(self.client.get(ruta).data["campos"])
 
         admin = Client()
         admin.force_login(self.root)
-        alta = admin.post("/admin/financiadores/configuracionfiltrospadron/add/", {
-            "financiador": self.org.pk, "campos": '["localidad"]', "_save": "Guardar",
-        })
+        alta = admin.post(ruta_admin, configuracion)
         self.assertEqual(alta.status_code, 302)
         self.assertEqual(self.client.get(ruta).data["campos"], ["localidad"])
         config_id = admin.get("/admin/financiadores/configuracionfiltrospadron/").context["cl"].result_list[0].pk
@@ -112,6 +119,7 @@ class FiltrosPadronTests(APITestCase):
         self.assertIsNone(self.client.get(f"/api/financiadores/{self.otra.pk}/padron/filtros/").data["campos"])
         # Es una preferencia del menú: no rompe filtros de enlaces ni vistas históricas.
         self.assertEqual(self.client.get(self.padron, {"flt_provincia": "Córdoba"}).status_code, 200)
-        vista = {"columnas": ["nombre", "numero"], "filtros": {"flt_categoria_ostel": "pasivo"}}
-        self.assertEqual(self.client.put(self.padron + "vista/", vista, format="json").data, vista)
         self.assertEqual(self.client.get(self.padron + "vista/").data, vista)
+        listado = self.client.get(self.padron, vista["filtros"])
+        self.assertEqual(listado.status_code, 200, listado.data)
+        self.assertEqual([fila["id"] for fila in listado.data["results"]], [afiliacion.pk])

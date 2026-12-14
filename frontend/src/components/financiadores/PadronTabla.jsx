@@ -23,7 +23,7 @@ export default function PadronTabla(props) {
   return <PadronTablaFinanciador key={props.parametros.get("financiador") || ""} {...props} />;
 }
 
-function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onParametrosChange, onFiltrosPendientesChange, planes = VACIO, fichaHref, renderAcciones, barra, guardarVista, puedeGuardarVista, estadoVista }) {
+function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onParametrosChange, onFiltrosPendientesChange, planes = VACIO, fichaHref, renderAcciones, barra, guardarVista, puedeGuardarVista, estadoVista, filtrosConfig }) {
   const [densidad, setDensidad] = useState("comoda");
   // Fases del panel: se monta cerrado, se abre al cuadro siguiente (así hay
   // transición) y al cerrar espera a que termine antes de desmontarse.
@@ -64,7 +64,8 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
   const cambiar = (campo, valor) => onParametrosChange(cambiarConsultaPadron(parametros, { [campo]: valor }));
   const cambiarVarios = (cambios, opciones) => actuales.current.onParametrosChange(cambiarConsultaPadron(actuales.current.parametros, cambios), opciones);
   const { borradores, pendientes, editarTexto, descartar, aplicarYa } = useBorradoresPadron({ parametros, cambiar, cambiarVarios, onFiltrosPendientesChange });
-  const activos = filtrosActivosPadron(parametros, planes);
+  const especiales = filtrosConfig?.especiales || VACIO;
+  const activos = filtrosActivosPadron(parametros, planes, especiales);
   // «Limpiar todo» vuelve al padrón entero: chips, búsqueda y plan. Estado no:
   // define qué afiliaciones se miran, no un filtro sobre ellas.
   const [reinicioBusqueda, setReinicioBusqueda] = useState(0);
@@ -115,7 +116,7 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
         40px en xl) hasta 24px del borde: si terminara con la tabla, al final del
         scroll el sticky empujaría el panel hacia arriba. */}
     {panel && <div className={cn("lg:-mb-1.5 lg:flex lg:shrink-0 lg:justify-end lg:self-stretch lg:overflow-clip xl:-mb-4 lg:transition-[width] lg:duration-200 lg:ease-salida motion-reduce:transition-none", visible ? "lg:w-[356px]" : "lg:w-0")}>
-      <PanelFiltrosPadron id={idPanel} visible={visible} cerrando={fase === "cerrando"} parametros={parametros} cambiar={cambiar} borradores={borradores} editarTexto={editarTexto} planes={planes} activos={activos} limpiar={limpiar} cerrar={cerrarPanel} />
+      <PanelFiltrosPadron id={idPanel} visible={visible} cerrando={fase === "cerrando"} parametros={parametros} cambiar={cambiar} borradores={borradores} editarTexto={editarTexto} planes={planes} activos={activos} limpiar={limpiar} cerrar={cerrarPanel} configuracion={filtrosConfig} especiales={especiales} />
     </div>}
   </section>;
 }
