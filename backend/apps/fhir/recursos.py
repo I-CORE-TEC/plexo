@@ -91,6 +91,22 @@ def patient(c) -> dict:
     if domicilio:
         recurso["address"] = [{"use": "home", "text": domicilio}]
 
+    # Contactos activos del padrón (canal con el paciente). Sólo los activos: uno
+    # desactivado es un número que el paciente ya no usa. El estado de
+    # verificación no se emite: FHIR no tiene dónde ponerlo sin inventar una
+    # extensión, y el otro lado no debe suponer «verificado» de un campo ausente.
+    telecom = []
+    for contacto in c.contactos.all():
+        if not contacto.activo:
+            continue
+        medio = {"system": "phone", "value": contacto.valor, "use": "mobile"} \
+            if contacto.tipo == "celular" else {"system": "email", "value": contacto.valor}
+        if contacto.preferido:
+            medio["rank"] = 1
+        telecom.append(medio)
+    if telecom:
+        recurso["telecom"] = telecom
+
     # `gender` no se emite: Salud no lo guarda. Mandar "unknown" sería afirmar
     # que se preguntó y no se sabe, cuando en realidad nunca se preguntó.
     return recurso

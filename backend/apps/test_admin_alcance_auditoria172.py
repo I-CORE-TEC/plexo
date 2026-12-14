@@ -34,6 +34,7 @@ SIN_INSTITUCION = {
     "portal.cuentapaciente": "La cuenta del portal es del paciente: solo superusuario, con motivo y lectura registrada (AUD-042).",
     "portal.eventoportal": "Eventos de la cuenta del portal: misma regla que la cuenta.",
     "financiadores.codigofinanciador": "Diccionario de un financiador, no de una institución: sólo superusuario.",
+    "financiadores.configuracionfiltrospadron": "Filtros del padrón de un financiador, no de una institución: sólo superusuario.",
 }
 
 

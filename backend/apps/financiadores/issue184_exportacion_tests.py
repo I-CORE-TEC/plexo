@@ -122,7 +122,9 @@ process.stdout.write(JSON.stringify(filas.map(fila => columnas.map(key =>
     def test_vista_inicial_aprobada_y_busqueda_por_numero_individual(self):
         from .padron_consulta import validar_columnas_padron
         columnas = validar_columnas_padron()
-        self.assertEqual(list(columnas), ["nombre", "numero_interno", "numero", "documento", "plan", "derecho", "estado_administrativo", "alta_administrativa", "baja_efectiva", "motivo_baja", "titular_nombre"])
+        # #375 S5: "N.º individual" stays available but is no longer a default column.
+        self.assertEqual(list(columnas), ["nombre", "numero", "documento", "plan", "derecho", "estado_administrativo", "alta_administrativa", "baja_efectiva", "motivo_baja", "titular_nombre"])
+        con_individual = "nombre,numero_interno,numero,documento,plan,derecho,estado_administrativo,alta_administrativa,baja_efectiva,motivo_baja,titular_nombre"
         m.Afiliado.objects.filter(pk=self.a.pk).update(numero_interno="000184")
         # NROAFI puede repetirse: NUMERO identifica el registro individual.
         m.Afiliado.objects.create(financiador=self.org, numero=self.a.numero, numero_interno="000185", documento="99018499", nombre="Otro registro ficticio del mismo NROAFI", desde=timezone.localdate())
@@ -135,7 +137,7 @@ process.stdout.write(JSON.stringify(filas.map(fila => columnas.map(key =>
         self.assertEqual(listado.data["count"], 1)
         fila = listado.data["results"][0]
         self.assertEqual((fila["numero_interno"], fila["numero"]), ("000184", "00025"))
-        hoja = self.libro(params)["Padrón"]
+        hoja = self.libro({**params, "columnas": con_individual})["Padrón"]
         self.assertEqual(hoja.cell(2, 2).value, "000184")
         self.assertEqual(hoja.cell(2, 2).data_type, "s")
         self.assertEqual(hoja.cell(2, 3).value, "00025")

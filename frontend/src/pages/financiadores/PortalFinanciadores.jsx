@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { errorFinanciador, filasDe, opcionesFinanciador, rutaFinanciador } from "@/api/financiadores";
 import { useAuth } from "@/auth/AuthContext";
@@ -17,7 +17,9 @@ import { parametrosConsultaPadron, obtenerColumnasPadron, estadoDerechoPadron } 
 import { ROLES, SECCIONES, accesoFinanciador, itemsFinanciador, puedeAccederSeccionOculta } from "./menuFinanciador";
 import ExportarPadron from "@/components/financiadores/ExportarPadron";
 import { ADMINISTRATIVOS, TIPOS_PLAN } from "@/components/financiadores/padronCampos";
+import { resumenFinCobertura } from "@/lib/finCobertura";
 import { parametrosFicha } from "@/lib/padronNavigation";
+import { aplicarVistaPadron, crearVistaPadron, tieneCriteriosExplicitos } from "@/lib/padronVista";
 import { redirectRetiredNoveltyUrl } from "@/lib/derechosNavigation";
 import Ticketera from "../ticketera/Ticketera";
 import Proveedores from "./Proveedores";
@@ -25,6 +27,7 @@ import Compras from "./Compras";
 import SeguimientoSurge from "./SeguimientoSurge";
 import { TIPOS_COMPRA } from "./DatosPedidoCompra";
 import ActividadFinanciador from "./ActividadFinanciador";
+import FinalizarAfiliacion from "./FinalizarAfiliacion";
 import FinCoberturaFinanciador from "./FinCoberturaFinanciador";
 import AutorizacionesFinanciador from "./AutorizacionesFinanciador";
 import FacturasFinanciador from "./FacturasFinanciador";
@@ -283,6 +286,46 @@ function EnlaceActivacion({ ruta, onClose }) {
 
 function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma, planes, catalogo, actualizado }) {
   const [parametros, setParametros] = useSearchParams();
+  const location = useLocation();
+  const { simulacion } = useAuth();
+  const qc = useQueryClient();
+  const simulando = Boolean(simulacion);
+  const [estadoVista, setEstadoVista] = useState("");
+  const [guardandoVista, setGuardandoVista] = useState(false);
+  const guardandoVistaRef = useRef(false);
+  const inicioVista = useRef({ key: location.key, parametros: parametros.toString(), explicita: recurso === "padron" && tieneCriteriosExplicitos(parametros) });
+  const hidratacionAplicada = useRef(false);
+  const interaccionUsuario = useRef(inicioVista.current.explicita);
+  if (location.key !== inicioVista.current.key || parametros.toString() !== inicioVista.current.parametros) interaccionUsuario.current = true;
+  const preferenciaHabilitada = recurso === "padron" && !simulando && !interaccionUsuario.current;
+  const [vistaListaResuelta, setVistaListaResuelta] = useState(!preferenciaHabilitada);
+  const preferencia = useQuery({
+    queryKey: [...scope, "padron-vista", simulando ? "simulacion" : "real"],
+    queryFn: () => api.get(rutaFinanciador(organizacion.id, "padron/vista")),
+    enabled: preferenciaHabilitada,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const filtrosConfig = useQuery({
+    queryKey: [...scope, "padron-filtros", simulando ? "simulacion" : "real"],
+    queryFn: () => api.get(rutaFinanciador(organizacion.id, "padron/filtros")),
+    enabled: recurso === "padron",
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const restaurandoVista = preferenciaHabilitada && (!preferencia.isFetchedAfterMount || !vistaListaResuelta);
+  useEffect(() => {
+    if (!preferenciaHabilitada || interaccionUsuario.current) {
+      setVistaListaResuelta(true);
+      return;
+    }
+    if (!preferencia.isFetchedAfterMount || hidratacionAplicada.current) return;
+    hidratacionAplicada.current = true;
+    if (!preferencia.isError && preferencia.data?.columnas) setParametros(aplicarVistaPadron(parametros, preferencia.data), { replace: true });
+    setVistaListaResuelta(true);
+  }, [preferenciaHabilitada, preferencia.isFetchedAfterMount, preferencia.isError, preferencia.data, parametros, setParametros]);
   const filtrosIniciales = useRef(true);
   const planFiltro = ["reglas", "padron"].includes(recurso) ? parametros.get("plan") || "" : "";
   const estadoFiltro = recurso === "padron" ? estadoDerechoPadron(parametros) : "";
@@ -312,11 +355,16 @@ function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma
   const [vigencia, setVigencia] = useState(null);
   const [filtrosPendientes, setFiltrosPendientes] = useState(false);
   useEffect(() => { setFiltrosPendientes(false); }, [organizacion.id, recurso]);
+  function actualizarFiltrosPendientes(pendientes) {
+    // El borrador ya expresa una decisión aunque todavía no haya llegado a la URL.
+    if (pendientes) interaccionUsuario.current = true;
+    setFiltrosPendientes(pendientes);
+  }
   const query = recurso === "padron" ? parametrosConsultaPadron(parametros) : new URLSearchParams({ page, search: buscar, page_size: POR_PAGINA });
   if (planFiltro) query.set("plan", planFiltro);
   if (convenioFiltro) query.set("estado", convenioFiltro);
   if (recurso === "padron") query.set("columnas", obtenerColumnasPadron(parametros).join(","));
-  const consulta = useQuery({ queryKey: [...scope, recurso, query.toString()], queryFn: () => api.get(`${rutaFinanciador(organizacion.id, recurso)}?${query}`), gcTime: 0 });
+  const consulta = useQuery({ queryKey: [...scope, recurso, query.toString()], queryFn: () => api.get(`${rutaFinanciador(organizacion.id, recurso)}?${query}`), gcTime: 0, enabled: !restaurandoVista });
   const filas = filasDe(consulta.data);
   const total = consulta.data?.count ?? filas.length;
   const paginas = Math.max(1, Math.ceil(total / (Number(query.get("page_size")) || POR_PAGINA)));
@@ -356,7 +404,23 @@ function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma
   }
   return <>{recurso === "convenios" && <div aria-label="Estado de convenios" className="mb-4 flex flex-wrap gap-5 border-b border-division">{[["activo", "Vigentes"], ["propuesto", "Propuestos"], ["cerrado", "Cerrados"], ["todos", "Todos"]].map(([valor, etiqueta]) => <button key={valor} type="button" aria-pressed={convenioFiltro === valor} onClick={() => cambiarFiltro("estado", valor)} className={`border-b-2 pb-3 text-sm font-medium ${convenioFiltro === valor ? "border-accent text-accent" : "border-transparent text-texto-suave hover:text-texto"}`}>{etiqueta}</button>)}</div>}
     {["consumos", "aranceles", "catalogo"].includes(recurso) && <form className="mb-6 flex flex-wrap items-center gap-3" onSubmit={buscarRegistros}><div className="min-w-[14rem] flex-1"><Input aria-label={recurso === "aranceles" ? "Buscar por hospital o prestación" : recurso === "catalogo" ? "Buscar por nombre o código" : "Buscar consumo"} placeholder={recurso === "aranceles" ? "Buscar por hospital o prestación" : recurso === "catalogo" ? "Buscar por nombre o código" : "Buscar consumo"} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></div><Button variant="secondary" type="submit">Buscar</Button></form>}
-    {recurso === "padron" ? <PadronTabla key={organizacion.id} filas={filas} total={total} paginas={paginas} estado={{ cargando: consulta.isLoading, refrescando: consulta.isFetching, error: consulta.error, reintentar: consulta.refetch }} parametros={parametros} onParametrosChange={setParametros} onFiltrosPendientesChange={setFiltrosPendientes} planes={planes} fichaHref={(fila) => `/financiadores/padron/${fila.id}?${fichaQuery}`} renderAcciones={columnas.find((col) => col.key === "acciones")?.render} barra={<ExportarPadron key={organizacion.id} organizacion={organizacion} query={query} total={total} consultando={consulta.isFetching} filtrosPendientes={filtrosPendientes} errorConsulta={consulta.error} />} /> : <Card className="overflow-hidden">
+    {recurso === "padron" ? <PadronTabla key={organizacion.id} filas={filas} total={total} paginas={paginas} estado={{ cargando: restaurandoVista || consulta.isLoading, refrescando: consulta.isFetching, error: consulta.error, reintentar: consulta.refetch }} parametros={parametros} onParametrosChange={setParametros} onFiltrosPendientesChange={actualizarFiltrosPendientes} planes={planes} filtrosConfig={filtrosConfig.isError ? undefined : filtrosConfig.data} fichaHref={(fila) => `/financiadores/padron/${fila.id}?${fichaQuery}`} renderAcciones={columnas.find((col) => col.key === "acciones")?.render} guardarVista={async () => {
+      if (guardandoVistaRef.current || simulando || filtrosPendientes || restaurandoVista) return;
+      guardandoVistaRef.current = true;
+      setGuardandoVista(true);
+      setEstadoVista("");
+      try {
+        const vista = crearVistaPadron(parametros);
+        const resultado = await api.put(rutaFinanciador(organizacion.id, "padron/vista"), vista);
+        qc.setQueryData([...scope, "padron-vista", "real"], resultado || vista);
+        setEstadoVista("Vista guardada.");
+      } catch {
+        setEstadoVista("No se pudo guardar la vista. Intentá de nuevo.");
+      } finally {
+        guardandoVistaRef.current = false;
+        setGuardandoVista(false);
+      }
+    }} puedeGuardarVista={!simulando && !filtrosPendientes && !restaurandoVista && !guardandoVista} estadoVista={guardandoVista ? "Guardando vista…" : estadoVista} barra={<ExportarPadron key={organizacion.id} organizacion={organizacion} query={query} total={total} consultando={consulta.isFetching} filtrosPendientes={filtrosPendientes} errorConsulta={consulta.error} />} /> : <Card className="overflow-hidden">
     {recurso === "reglas" && <div className="border-b border-division p-4"><Field label="Plan"><Select value={planFiltro} onChange={(e) => cambiarFiltro("plan", e.target.value)}><option value="">Todos los planes</option>{planes.map((plan) => <option key={plan.id} value={plan.id}>{plan.nombre}</option>)}</Select></Field></div>}
     {error && <div className="p-4"><ErrorPortal error={error} /></div>}
     {consulta.isLoading ? <Spinner label="Cargando registros…" /> : consulta.error ? <div className="p-4"><ErrorPortal error={consulta.error} reintentar={consulta.refetch} /></div> : filas.length === 0 ? <EstadoVacio titulo={buscar ? "No hay resultados para esta búsqueda" : "Todavía no hay registros"} detalle={buscar ? (recurso === "aranceles" ? "Probá con otro hospital o prestación." : "Probá con otro documento, número o nombre.") : recurso === "aranceles" ? "Se mostrarán las prestaciones vinculadas de los hospitales con convenio activo." : VACIOS_PORTAL[recurso] || "Los registros de esta sección aparecerán acá."} /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-division bg-superficie-2 text-texto-debil"><tr>{columnas.map((col) => <th key={col.key} scope="col" className="whitespace-nowrap px-4 py-3 font-semibold">{col.label}</th>)}</tr></thead><tbody>{filas.map((fila) => <tr key={recurso === "aranceles" ? `${fila.convenio}:${fila.id}` : fila.id} className="border-b border-division last:border-0">{columnas.map((col) => <td key={col.key} className="px-4 py-3 align-top">{col.render ? col.render(fila) : fila[col.key] ?? "—"}</td>)}</tr>)}</tbody></table></div>}
@@ -365,16 +429,16 @@ function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma
   {identidad && <EditarFichaPadron key={`${organizacion.id}:${identidad.id}`} afiliado={identidad.id} organizacion={organizacion} usuarioId={scope[1]} parametros={parametros} plataforma={plataforma} onClose={() => setIdentidad(null)} />}
   {usuario && <FormularioPortal titulo="Cambiar acceso al financiador" descripcion="El cambio se aplica sólo a esta organización. Se conserva la contraseña del usuario." campos={[{ name: "email", label: "Correo electrónico", default: usuario.email, readOnly: true, required: true }, { name: "nombre", label: "Nombre y apellido", default: usuario.nombre || "", required: true }, { name: "rol", label: "Rol", default: usuario.rol, options: Object.entries(ROLES).map(([id, nombre]) => ({ id, nombre })), required: true }, { name: "activo", boolean: true, default: usuario.activo !== false, render: (value, onChange) => <Checkbox label="Acceso activo a este financiador" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /> }, campoPermisoAutorizaciones(usuario.resuelve_autorizaciones), ...camposPermisosPadron(organizacion, usuario), ...camposAuditoriaMedica(organizacion, usuario), ...camposTesoreria(organizacion, usuario), ...camposPerfilCompras(organizacion, usuario)]} guardar={(body) => api.post(rutaFinanciador(organizacion.id, "usuarios"), organizacion.gestiona_permisos_padron && usuario.perfil_compras
     ? { ...body, perfil_compras: body.perfil_compras || "" } : body)} onClose={() => setUsuario(null)} onGuardado={async (resultado) => { setUsuario(null); await actualizado("Acceso actualizado.", resultado); }} />}
-  {vigencia && <EditarVigencia {...vigencia} planes={planes} guardar={(body) => api.post(rutaFinanciador(organizacion.id, vigencia.accion), body)} onClose={() => setVigencia(null)} onGuardado={async () => { setVigencia(null); await actualizado("Vigencia actualizada. Se conservaron los registros anteriores."); }} />}</>;
+  {vigencia && <EditarVigencia {...vigencia} organizacion={organizacion} planes={planes} guardar={(body) => api.post(rutaFinanciador(organizacion.id, vigencia.accion), body)} onClose={() => setVigencia(null)} onGuardado={async () => { setVigencia(null); await actualizado("Vigencia actualizada. Se conservaron los registros anteriores."); }} />}</>;
 }
 
-export function EditarVigencia({ accion, fila, planes = [], guardar, onClose, onGuardado }) {
+export function EditarVigencia({ accion, fila, organizacion, planes = [], guardar, onClose, onGuardado }) {
   const activos = planes.filter((plan) => plan.activo !== false);
   const motivo = { name: "motivo", label: "Motivo", maxLength: 255, required: true };
+  if (accion === "finalizar-afiliacion") return <FinalizarAfiliacion fila={fila} organizacion={organizacion} guardar={guardar} onClose={onClose} onGuardado={onGuardado} />;
   const configuracion = {
     "plazo-autorizacion": { titulo: "Plazo de respuesta a autorizaciones", descripcion: "Se aplica a nuevas solicitudes de este convenio. Las solicitudes existentes conservan su vencimiento; dejarlo vacío no genera vencimientos automáticos.", campos: [{ name: "plazo_autorizacion_horas", label: "Plazo de respuesta (horas)", default: fila.plazo_autorizacion_horas ?? "", type: "number", numeric: true, min: 1, max: 8760, step: 1 }, motivo], id: { convenio: fila.id }, confirmacion: "Guardar plazo" },
     "editar-plan": { titulo: `Editar plan ${fila.codigo}`, descripcion: "El código se conserva. Un plan inactivo no puede asignarse a nuevas afiliaciones ni casos; las asignaciones existentes se mantienen.", campos: [campoTipoPlan(fila.tipo), { name: "nombre", label: "Nombre del plan", default: fila.nombre, maxLength: 160, required: true }, { name: "activo", boolean: true, default: fila.activo !== false, render: (value, onChange) => <Checkbox label="Plan activo para nuevas asignaciones" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /> }, motivo], id: { plan: fila.id }, confirmacion: "Guardar plan" },
-    "finalizar-afiliacion": { titulo: "Finalizar afiliación", descripcion: `${fila.numero} · ${fila.nombre}. El fin prestacional se calcula con las reglas de fin de cobertura a partir de la fecha de baja; si no se indica, rige desde ahora. Se conservan identidad, cupos consumidos, reservas y cargos registrados. No genera deuda automática al paciente.`, campos: [{ name: "fecha", label: "Fecha de baja", type: "date", max: HOY(), omitirVacio: true }, { name: "motivo_baja_codigo", label: "Motivo de baja (tabla 02)", maxLength: 40, omitirVacio: true }, { name: "motivo_notificado", label: "Motivo notificado (sólo motivo 20)", maxLength: 40, omitirVacio: true }, motivo], id: { afiliado: fila.id }, confirmacion: "Confirmar finalización" },
     "reactivar-afiliacion": { titulo: "Reactivar afiliación", descripcion: `${fila.numero} · ${fila.nombre}. La afiliación volverá a estar vigente desde hoy. Se conservan la identidad y los consumos anteriores del período; el cupo no se reinicia. Elegí un plan activo o continuá sin plan.`, campos: [{ name: "plan", label: "Plan", options: activos, default: activos.some((p) => p.id === fila.plan) ? fila.plan : "", numeric: true, empty: "Sin plan" }, motivo], id: { afiliado: fila.id }, confirmacion: "Confirmar reactivación" },
     "cerrar-convenio": { titulo: "Cerrar convenio", descripcion: `${fila.institucion_nombre || fila.financiador_nombre || "Convenio"}. El cierre rige desde ahora: las nuevas evaluaciones quedan sin cobertura por este convenio. Se conservan reservas y cargos anteriores. No genera deuda automática al paciente. Se puede proponer un nuevo convenio posteriormente.`, campos: [motivo], id: { convenio: fila.id }, confirmacion: "Confirmar cierre" },
     "rechazar-convenio": { titulo: "Rechazar propuesta de convenio", descripcion: `${fila.institucion_nombre || fila.financiador_nombre || "Convenio"}. La propuesta no habilitará cobertura. Quedará registrada con el motivo del rechazo y se podrá proponer otro convenio.`, campos: [motivo], id: { convenio: fila.id }, confirmacion: "Confirmar rechazo" },
@@ -428,7 +492,7 @@ function columnasDe(recurso, planes, catalogo, financiadorId, fichaQuery) {
     ],
     catalogo: [codigo, { key: "nombre", label: "Prestación" }, { key: "categoria", label: "Tipo" }],
     reglas: [{ key: "prestacion", label: "Prestación", render: (r) => r.prestacion ? nombrePrestacion(r.prestacion) : r.categoria || "Cobertura general" }, { key: "plan", label: "Plan", render: (r) => nombrePlan(r.plan) }, { key: "porcentaje", label: "Cobertura", render: (r) => <>{Number(r.porcentaje).toLocaleString("es-AR")}%{r.requiere_autorizacion && <p className="mt-1 text-xs text-texto-debil">Autorización previa</p>}</> }, { key: "cupo", label: "Tope", render: (r) => r.cupo == null ? "Sin tope" : `${r.cupo} por ${r.periodo === "mes" ? "mes" : "año"} calendario` }, { key: "vigente_desde", label: "Desde", render: (r) => fecha(r.vigente_desde) }],
-    padron: [{ key: "nombre", label: "Afiliado", render: (r) => <><Link className="font-medium text-accent hover:underline" to={`/financiadores/padron/${r.id}?${fichaQuery}`}>{r.nombre}</Link><span className="mt-1 block text-xs text-texto-debil">DNI {documentoParcial(r.documento)}</span></> }, { key: "numero", label: "N.º de afiliado" }, { key: "plan", label: "Plan", render: (r) => r.plan ? nombrePlan(r.plan) : "Sin plan" }, { key: "vigente", label: "Estado", render: (r) => <><Badge tone={r.finalizado_en ? "gray" : r.vigente === false ? "amber" : "green"}>{r.finalizado_en ? "Finalizada" : r.vigente === false ? "Aún no vigente" : "Vigente"}</Badge><p className="mt-1 text-xs text-texto-debil">{r.finalizado_en ? `Finalizada el ${fechaHora(r.finalizado_en)}` : `Desde ${fecha(r.desde)}`}</p></> }],
+    padron: [{ key: "nombre", label: "Afiliado", render: (r) => <><Link className="font-medium text-accent hover:underline" to={`/financiadores/padron/${r.id}?${fichaQuery}`}>{r.nombre}</Link><span className="mt-1 block text-xs text-texto-debil">DNI {documentoParcial(r.documento)}</span></> }, { key: "numero", label: "N.º de afiliado" }, { key: "plan", label: "Plan", render: (r) => r.plan ? nombrePlan(r.plan) : "Sin plan" }, { key: "vigente", label: "Estado", render: (r) => { const fin = resumenFinCobertura(r); const finalizada = r.finalizado_en && fin?.cubiertoHoy !== true; return <><Badge tone={finalizada ? "gray" : r.vigente === false ? "amber" : "green"}>{finalizada ? "Finalizada" : r.vigente === false ? "Aún no vigente" : "Vigente"}</Badge><p className="mt-1 text-xs text-texto-debil">{r.finalizado_en ? `Baja ${fecha(r.finalizado_en)}` : `Desde ${fecha(r.desde)}`}</p>{fin && <p className="text-xs text-texto-debil">{fin.titulo}{fin.heredado ? ` · ${fin.origen}` : ""}</p>}</> } }],
     consumos: [{ key: "afiliado", label: "Afiliado", render: (r) => <>{r.afiliado_nombre || `Afiliado ${r.afiliado}`}<p className="mt-1 text-xs text-texto-debil">N.º {r.afiliado_numero || "—"} · DNI {documentoParcial(r.afiliado_documento)}</p></> }, { key: "prestacion", label: "Prestación", render: (r) => nombrePrestacion(r.prestacion) }, { key: "fecha", label: "Fecha", render: (r) => fecha(r.fecha) }, { key: "cantidad", label: "Cantidad" }, { key: "referencia", label: "Referencia" }, { key: "correccion", label: "Estado", render: (r) => r.corrige ? <Badge tone="info">Corrección</Badge> : <Badge tone="green">Registrado</Badge> }],
     convenios: [{ key: "institucion_nombre", label: "Hospital" }, { key: "vigencia", label: "Vigencia", render: (r) => r.cerrado_en ? `Cerrado el ${fechaHora(r.cerrado_en)}` : r.aceptado_en ? `Desde ${fechaHora(r.aceptado_en)}` : "Pendiente de aceptación" }, { key: "plazo_autorizacion_horas", label: "Plazo de autorización", render: (r) => r.plazo_autorizacion_horas == null ? "Sin vencimiento automático" : `${r.plazo_autorizacion_horas} horas` }, { key: "estado", label: "Estado", render: (r) => <><Badge tone={r.estado === "activo" ? "green" : r.estado === "propuesto" ? "amber" : "gray"}>{ESTADOS_CONVENIO[r.estado] || r.estado}</Badge>{r.motivo_cierre && <p className="mt-1 text-xs text-texto-debil">{r.motivo_cierre}</p>}</> }],
     usuarios: [{ key: "nombre", label: "Usuario", render: (r) => <><span className="font-medium text-texto">{r.nombre}</span><span className="mt-1 block text-xs text-texto-debil">{r.email}</span></> }, { key: "rol", label: "Permiso", render: (r) => <>{ROLES[r.rol] || r.rol}{r.auditoria_medica === true && <p className="mt-1 text-xs text-texto-debil">Designación de Auditoría Médica</p>}{r.resuelve_autorizaciones && <p className="mt-1 text-xs text-texto-debil">Resuelve autorizaciones</p>}{r.acceso_padron_salud && <p className="mt-1 text-xs text-texto-debil">Condiciones de salud del padrón</p>}{r.acceso_padron_cobranza && <p className="mt-1 text-xs text-texto-debil">Cobranza informada del padrón</p>}</> }, { key: "activo", label: "Estado", render: (r) => <Badge tone={r.activo === false ? "gray" : "green"}>{r.activo === false ? "Inactivo" : "Activo"}</Badge> }],

@@ -180,7 +180,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
 
 def consulta_solicitudes():
     return m.SolicitudAutorizacion.objects.select_related(
-        "financiador", "institucion", "prestacion", "comun", "afiliado__financiador", "ciudadano", "caso", "convenio", "creado_por",
+        "financiador", "institucion", "prestacion", "comun", "afiliado__financiador", "afiliado__titular", "ciudadano", "caso", "convenio", "creado_por",
     ).annotate(
         tiene_prescripcion=Exists(m.PrescripcionAutorizacion.objects.filter(solicitud_id=OuterRef("pk"))),
         tiene_prescripcion_pdf=Exists(m.PrescripcionAutorizacion.objects.filter(

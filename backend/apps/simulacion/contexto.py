@@ -88,6 +88,8 @@ CAMPOS_AUTORIA = {
     "red.Traslado": ("solicitado_por", "resuelto_por"),
     "registros.ArchivoClinico": ("subido_por", "asociado_por"),
     "registros.ConsentimientoDatos": ("tomado_por",),
+    "registros.ConsentimientoComunicaciones": ("tomado_por",),
+    "registros.ContactoCiudadano": ("verificado_por",),
     "registros.EntradaHistoria": ("autor",),
     "registros.HistoriaClinica": ("antecedentes_por",),
     "registros.Receta": ("autor",),
@@ -113,6 +115,8 @@ CAMPOS_OPERATIVOS = {
     "financiadores.MembresiaFinanciador": ("usuario",),
     # Titular de la pertenencia de financiador dada de baja: no es autoría.
     "financiadores.BajaMembresiaFinanciador": ("usuario",),
+    # Titular de la preferencia personal, no autoría.
+    "financiadores.VistaPadron": ("usuario",),
     "instituciones.Box": ("ocupado_por",),
     "instituciones.Grupo": ("miembros",),
     "simulacion.CuentaReferencia": ("usuario",),

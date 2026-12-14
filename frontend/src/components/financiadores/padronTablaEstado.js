@@ -23,12 +23,16 @@ export function cambiarEstadoPadron(parametros, valor) {
 
 export function obtenerColumnasPadron(parametros) {
   const elegidas = parametros.has("columnas") ? parametros.get("columnas").split(",") : COLUMNAS_PREDETERMINADAS;
-  return catalogo.filter((c) => c.required || elegidas.includes(c.key)).map((c) => c.key);
+  const visibles = elegidas.filter((key, index) => catalogo.some((c) => c.key === key) && elegidas.indexOf(key) === index);
+  for (const requerida of ["nombre", "numero"]) if (!visibles.includes(requerida)) visibles.splice(requerida === "nombre" ? 0 : 1, 0, requerida);
+  visibles.splice(visibles.indexOf("nombre"), 1);
+  visibles.unshift("nombre");
+  return visibles;
 }
 
 export function cambiarColumnasPadron(parametros, claves) {
   const nuevos = new URLSearchParams(parametros);
-  const columnas = catalogo.filter((c) => c.required || claves.includes(c.key)).map((c) => c.key);
+  const columnas = obtenerColumnasPadron(new URLSearchParams(`columnas=${claves.join(",")}`));
   if (columnas.join(",") === COLUMNAS_PREDETERMINADAS.join(",")) nuevos.delete("columnas");
   else nuevos.set("columnas", columnas.join(","));
   return nuevos;
@@ -61,8 +65,8 @@ export function parametrosConsultaPadron(parametros) {
   for (const [clave, valor] of parametros) {
     if (consultaLegacy.includes(clave) || ["ordering", "columnas", "page", "page_size"].includes(clave) || clave.startsWith("flt_")) consulta.append(clave, valor);
   }
-  // La tabla siempre usa el orden del catálogo, también en URLs anteriores.
-  // Ordenar sólo selecciones válidas: no ocultar errores que debe rechazar API.
+  // Normalizar únicamente selecciones válidas; valores históricos inválidos
+  // deben llegar intactos a la API para que su validación los rechace.
   if (consulta.getAll("columnas").length === 1) {
     const pedidas = consulta.get("columnas").split(",");
     const visibles = obtenerColumnasPadron(parametros);
@@ -79,7 +83,7 @@ export function parametrosConsultaPadron(parametros) {
 // sin ese campo. No se deducen derechos a partir de fechas o códigos.
 export function derechoAfiliacionPadron(fila) {
   if (fila.derecho) return fila.derecho;
-  if (fila.finalizado_en || fila.estado === "finalizada") return "finalizadas";
+  if ((fila.finalizado_en && fila.fin_cobertura?.cubierto_hoy !== true) || fila.estado === "finalizada") return "finalizadas";
   if (fila.cobertura_habilitada === false) return "administrativas";
   if (fila.vigente === true) return "vigentes";
   if (fila.vigente === false) return "futuras";
@@ -147,16 +151,56 @@ export function controlesFiltroPadron(col) {
   return genericos;
 }
 
+/** Configured fields only affect panel discoverability, never filter validity. */
+export function columnasConfiguradasFiltrosPadron(configuracion, especiales = []) {
+  const permitidas = configuracion?.campos;
+  if (permitidas === undefined || permitidas !== null && !Array.isArray(permitidas)) return null;
+  const porClave = new Map(COLUMNAS_PADRON.map((col) => [col.key, col]));
+  const grupos = GRUPOS_PADRON.map((grupo) => ({ ...grupo, columnas: [] }));
+  const gruposPorClave = new Map(GRUPOS_PADRON.flatMap((grupo) => grupo.columnas.map((col) => [col.key, grupo.titulo])));
+  const destino = new Map(grupos.map((grupo) => [grupo.titulo, grupo]));
+  const extras = new Map(especiales.map((item) => [item.key, {
+    key: item.key, label: item.label, type: item.type, options: item.options, nullable: false, especial: true,
+  }]));
+  const seleccionadas = permitidas === null ? [...GRUPOS_PADRON.flatMap((grupo) => grupo.columnas.map((col) => col.key)), ...extras.keys()] : permitidas;
+  const vistos = new Set();
+  for (const key of seleccionadas) {
+    if (vistos.has(key)) continue;
+    vistos.add(key);
+    const col = porClave.get(key) || extras.get(key);
+    if (!col || col.key === "derecho") continue;
+    const titulo = gruposPorClave.get(key) || (key === "tipo_familia" ? "Grupo familiar" : key === "categoria_ostel" ? "Régimen y trabajo" : col.especial ? "Otros filtros" : null);
+    if (titulo) {
+      if (!destino.has(titulo)) {
+        const grupo = { titulo, columnas: [] };
+        grupos.push(grupo);
+        destino.set(titulo, grupo);
+      }
+      destino.get(titulo).columnas.push(col);
+    }
+  }
+  // Preserve the established order inside each group while ordering groups by
+  // their first selected field (configured order is significant to admins).
+  const posicion = new Map();
+  seleccionadas.forEach((key, index) => { if (!posicion.has(key)) posicion.set(key, index); });
+  return grupos.filter((grupo) => grupo.columnas.length).sort((a, b) =>
+    Math.min(...a.columnas.map((col) => posicion.get(col.key))) - Math.min(...b.columnas.map((col) => posicion.get(col.key)))
+  ).map((grupo) => ({ ...grupo, columnas: grupo.columnas.sort((a, b) => posicion.get(a.key) - posicion.get(b.key)) }));
+}
+
 /**
  * Filtros aplicados (no borradores) como chips, uno por parámetro. Incluye los
  * flt_ de columnas con parámetro histórico: siguen siendo válidos en la URL.
  */
-export function filtrosActivosPadron(parametros, planes = []) {
+export function filtrosActivosPadron(parametros, planes = [], especiales = []) {
   const activos = [];
-  for (const col of catalogo) {
+  const columnas = [...catalogo.filter((col) => col.key !== "derecho"), ...especiales.map((item) => ({ ...item, nullable: false }))];
+  const clavesConocidas = new Set();
+  for (const col of columnas) {
     if (col.key === "derecho") continue;
     const controles = [...(LEGACY[col.key] || []), ...controlesGenericos(col)];
     for (const control of controles) {
+      clavesConocidas.add(control.clave);
       const valor = parametros.get(control.clave);
       if (!valor) continue;
       const label = control.label || col.label;
@@ -169,6 +213,10 @@ export function filtrosActivosPadron(parametros, planes = []) {
       else texto = `: «${valor}»`;
       activos.push({ clave: control.clave, etiqueta: label + texto });
     }
+  }
+  for (const [clave, valor] of parametros) {
+    if (!clave.startsWith("flt_") || clave === "flt_derecho" || !valor || clavesConocidas.has(clave)) continue;
+    activos.push({ clave, etiqueta: `${especiales.find((col) => clave === `flt_${col.key}`)?.label || clave.replace(/^flt_/, "").replaceAll("_", " ")}: «${valor}»` });
   }
   return activos;
 }

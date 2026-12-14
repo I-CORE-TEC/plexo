@@ -8,7 +8,10 @@ from apps.admin_alcance import AlcanceInstitucionalAdmin, AlcanceInstitucionalIn
 from apps.admin_lecturas import LecturaAuditadaAdmin
 from apps.simulacion.contexto import usuario_real
 
-from .models import ArchivoClinico, Ciudadano, EntradaHistoria, Estudio, HistoriaClinica, Receta
+from .models import (
+    ArchivoClinico, Ciudadano, ConsentimientoComunicaciones, ContactoCiudadano, EntradaHistoria, Estudio,
+    HistoriaClinica, Receta,
+)
 from .revision_borrador import REVISION_OBSOLETA, REVISION_REQUERIDA, coincide_revision, revision_de_entrada
 
 
@@ -190,3 +193,32 @@ class ArchivoClinicoAdmin(LecturaAuditadaAdmin, AlcanceInstitucionalAdmin, admin
     # reasigna ni la crea por fuera de esa regla.
     readonly_fields = ("ruta", "sha256", "tamano", "content_type", "creado", "subido_por", "institucion",
                        "proposito", "objeto_tipo", "objeto_id", "ciudadano", "asociado_por", "asociado_at")
+
+
+class SoloConsultaAdmin:
+    """El Admin consulta: la escritura pasa por la API, que valida y asienta quién y cuándo."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ContactoCiudadano)
+class ContactoCiudadanoAdmin(SoloConsultaAdmin, LecturaAuditadaAdmin, AlcanceInstitucionalAdmin, admin.ModelAdmin):
+    """Contactos del paciente (canal de comunicaciones). Nada se borra: se desactiva por la API."""
+    ciudadano_path = "ciudadano"
+    list_display = ("ciudadano", "tipo", "valor", "verificado", "verificado_via", "preferido", "activo")
+    list_filter = ("tipo", "verificado", "activo")
+
+
+@admin.register(ConsentimientoComunicaciones)
+class ConsentimientoComunicacionesAdmin(SoloConsultaAdmin, LecturaAuditadaAdmin, AlcanceInstitucionalAdmin, admin.ModelAdmin):
+    """Historial append-only: cada cambio fue un registro nuevo y el vigente es el último."""
+    ciudadano_path = "ciudadano"
+    list_display = ("ciudadano", "otorgado", "modo", "alcance", "tomado_por", "momento")
+    list_filter = ("otorgado", "modo")

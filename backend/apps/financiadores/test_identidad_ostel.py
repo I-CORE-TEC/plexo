@@ -85,6 +85,42 @@ class IdentidadOstelTests(TestCase):
         self.assertEqual(cambios["codemp"], {"anterior": "EMP-VIEJA", "nuevo": "EMP-NUEVA"})
         self.assertNotIn("carnet", cambios)
 
+    def test_categoria_tipo_ostel_se_filtra_solo_desde_filas_aplicadas_no_bajas(self):
+        historico = self.existente(3, regimen="pasivo")
+        self.finalizado(4)
+        altas = [fila(1, TIPO=" a "), fila(2, TIPO="p")]
+        lote = self.preview(altas)
+
+        def consulta(categoria):
+            r = self.client.get(self.base + "padron/", {"flt_categoria_ostel": categoria})
+            self.assertEqual(r.status_code, 200, r.data)
+            return [afiliado["documento"] for afiliado in r.data["results"]]
+
+        def aplicar(lote, grupo, **extra):
+            r = self.aplicar(lote, [grupo], **extra)
+            self.assertEqual(r.status_code, 200, r.data)
+            self.assertEqual({fila["estado"] for fila in r.data["filas"]}, {"aplicada"}, r.data)
+
+        self.assertEqual(consulta("activo"), [])
+        self.assertEqual(consulta("pasivo"), [])
+        aplicar(lote, "alta")
+        self.assertEqual(consulta("activo"), ["99018501"])
+        self.assertEqual(consulta("pasivo"), ["99018502"])
+        for tipo in (None, "DESCONOCIDO"):
+            invalida = self.preview([fila(2, TIPO=tipo, A_CALLE="Calle ficticia")])
+            aplicar(invalida, "modificacion")
+            self.assertEqual(consulta("pasivo"), ["99018502"])
+        cambio = self.preview([fila(2, TIPO="A")])
+        aplicar(cambio, "modificacion")
+        self.assertEqual(consulta("activo"), ["99018501", "99018502"])
+        cambio_con_baja = self.preview([fila(2, TIPO="P", FECBAJ=timezone.localdate())])
+        aplicar(cambio_con_baja, "baja", confirmar_bajas=True)
+        self.assertEqual(consulta("activo"), ["99018501", "99018502"])
+        reingreso = self.preview([fila(4, TIPO="P", FECING=date(2026, 7, 2))])
+        aplicar(reingreso, "reingreso")
+        self.assertEqual(consulta("pasivo"), ["99018504"])
+        self.assertNotIn(historico.documento, consulta("pasivo"))
+
     # S3: CARNET + NIV --------------------------------------------------------
     def test_carnet_niv_repetido_en_el_lote_es_conflicto_en_todas_las_filas(self):
         lote = self.preview([fila(1, CARNET="C-1", NIV="01"), fila(2, CARNET=" C-1 ", NIV="01"), fila(3, CARNET="C-1", NIV="02")])

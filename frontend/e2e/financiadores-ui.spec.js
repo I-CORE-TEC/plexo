@@ -578,7 +578,14 @@ test("activación exige contraseñas coincidentes y confirma sólo tras respuest
 async function hospital(page, { liberar = true, resolver = true, completar = false, recuperables = [] } = {}) {
   const escritos = [];
   const inst = { id: 2, nombre: "Hospital de prueba" };
-  const opciones = { configuracion: { activo: true, dias_reserva_antigua: 7 }, permisos: { configurar: true, operar: true, registrar_aceptacion: true, resolver: true }, catalogo, prestaciones: [{ id: 7, nombre: "Radiografía", comun: 3 }], casos: [{ id: 41, titulo: "Caso de prueba", documento: "00123456" }], convenios: [], financiadores: organizaciones };
+  const opciones = { configuracion: { activo: true, dias_reserva_antigua: 7 }, permisos: { configurar: true, operar: true, registrar_aceptacion: true, resolver: true }, catalogo, prestaciones: [
+    { id: 7, nombre: "Radiografía", comun: 3, version_id: 10 },
+    { id: 8, nombre: "Consulta externa", version_id: 20 },
+    { id: 9, nombre: "Práctica sin flujo", version_id: null },
+  ], casos: [
+    { id: 41, titulo: "Caso de prueba", documento: "00123456", version_id: 10 },
+    { id: 42, titulo: "Caso sin prestaciones", version_id: 30 },
+  ], convenios: [], financiadores: organizaciones };
   const reservas = [{ id: 71, caso: 41, fecha: "2026-01-01", cantidad: 1, estado: "reservada", antigua: true, prestacion_nombre: "Radiografía", puede_liberar: liberar, puede_resolver: false }, { id: 72, caso: 41, fecha: "2026-01-01", cantidad: 1, estado: "realizada", prestacion_nombre: "Consulta", puede_liberar: false, puede_resolver: resolver, distribucion: { estado: "pendiente", importe_paciente: "200.00", importe_financiador: "800.00" } }];
   if (completar) reservas.push({ id: 73, caso: 41, fecha: "2026-01-01", cantidad: 1, estado: "realizada", prestacion_nombre: "Laboratorio", puede_completar: true, puede_completar_arancel: true, distribucion: { estado: "arancel_pendiente", importe_paciente: null } });
   await page.addInitScript((i) => { sessionStorage.setItem("salud.access", "token-ficticio-mock"); localStorage.setItem("salud.institucion", JSON.stringify(i)); }, inst);
@@ -612,6 +619,31 @@ test("hospital sólo libera al confirmar no realización y motivo", async ({ pag
   await dialogo.getByRole("button", { name: "Confirmar liberación" }).click();
   await expect(page.getByRole("status")).toContainText("Reserva liberada");
   expect(escritos).toEqual([{ path: "/api/coberturas/71/liberar/", body: { no_realizada: true, motivo: "Se verificó con el área que el paciente no asistió." } }]);
+});
+
+test("hospital filtra prestaciones por flujo y muestra el error junto a la consulta", async ({ page }) => {
+  await hospital(page);
+  await page.route("**/api/coberturas/evaluar/", (route) => route.fulfill({
+    status: 400, json: { detail: "Seleccioná una afiliación antes de evaluar." },
+  }));
+  await page.goto("/finanzas/coberturas");
+  await page.getByRole("tab", { name: "Evaluar una prestación" }).click();
+
+  const caso = page.getByRole("combobox", { name: "Caso", exact: true });
+  await elegirOpcion(caso, "41");
+  const prestacion = page.getByRole("combobox", { name: "Prestación", exact: true });
+  expect((await opcionesDe(prestacion)).map(({ label }) => label)).toEqual(["Seleccioná una prestación", "Radiografía"]);
+  await elegirOpcion(prestacion, "7");
+  const consultar = page.getByRole("button", { name: "Consultar cobertura" });
+  await consultar.click();
+  await expect(consultar.locator("xpath=..").getByRole("alert")).toContainText("Seleccioná una afiliación antes de evaluar.");
+
+  await elegirOpcion(caso, "42");
+  await expect(prestacion).toBeDisabled();
+  await expect(prestacion).toHaveAttribute("data-value", "");
+  await expect(consultar).toBeDisabled();
+  await expect(page.getByText("El flujo de este caso no tiene prestaciones con cobertura.")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("hospital conserva importe aceptado por prestación y descarta evaluación al cambiar cantidad", async ({ page }) => {

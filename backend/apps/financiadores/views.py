@@ -4,7 +4,7 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import PermissionDenied, ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Count, F, OuterRef, Q, Subquery
-from django.http import FileResponse, HttpResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.conf import settings
 from uuid import uuid4
 from django.shortcuts import get_object_or_404
@@ -14,9 +14,10 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiTypes, OpenApiParameter, PolymorphicProxySerializer
+from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiTypes, OpenApiParameter, OpenApiResponse, PolymorphicProxySerializer
 from config.pagination import Paginacion
 from apps.auditoria.mixins import registrar_accesos
 from apps.auditoria.models import AccesoClinico
@@ -48,6 +49,8 @@ from .facturas import almacenamiento_privado, validar_adjunto
 from .padron_api import PadronMixin
 from .padron_consulta import consultar_padron
 from .padron_exportacion import exportar_padron, parametros_padron
+from .padron_filtros import FiltrosPadronSerializer, configuracion_filtros
+from .padron_vista import VistaPadronSerializer
 from .novedades_api import NovedadesMixin
 
 
@@ -454,6 +457,38 @@ class FinanciadorViewSet(RecuperoSurgeMixin, PagoProveedorCompraMixin, EntregaCo
     def padron_exportar(self, request, pk=None):
         return exportar_padron(request, self.organizacion())
 
+    @extend_schema(responses=FiltrosPadronSerializer)
+    @action(detail=True, methods=["get"], url_path="padron/filtros")
+    def padron_filtros(self, request, pk=None):
+        return Response(configuracion_filtros(self.organizacion()))
+
+    @extend_schema(methods=["GET"], responses={200: OpenApiResponse(
+        response={"oneOf": [
+            {"$ref": "#/components/schemas/VistaPadron"},
+            {"type": "object", "nullable": True, "enum": [None]},
+        ]},
+        description="Vista personal o null cuando no hay una guardada o se está simulando.",
+    )})
+    @extend_schema(methods=["PUT"], request=VistaPadronSerializer, responses=VistaPadronSerializer)
+    @action(detail=True, methods=["get", "put"], url_path="padron/vista", parser_classes=[JSONParser])
+    def padron_vista(self, request, pk=None):
+        # Guardar una preferencia no es editar el padrón: también aplica al auditor.
+        org = self.organizacion()
+        if getattr(request, "simulacion", None) is not None:
+            if request.method == "PUT":
+                raise PermissionDenied("No se puede guardar una vista personal durante una simulación.")
+            return JsonResponse(None, safe=False)
+        propias = m.VistaPadron.objects.filter(usuario=request.user, financiador=org)
+        if request.method == "GET":
+            vista = propias.first()
+            return Response(VistaPadronSerializer(vista).data) if vista else JsonResponse(None, safe=False)
+        entrada = VistaPadronSerializer(data=request.data, context={"financiador": org})
+        entrada.is_valid(raise_exception=True)
+        vista, _ = m.VistaPadron.objects.update_or_create(
+            usuario=request.user, financiador=org, defaults=entrada.validated_data,
+        )
+        return Response(VistaPadronSerializer(vista).data)
+
     @extend_schema(methods=["GET"], responses=s.ConsumoSerializer(many=True))
     @extend_schema(methods=["POST"], request=s.ConsumoSerializer, responses=s.ConsumoSerializer)
     @action(detail=True, methods=["get", "post"])
@@ -495,7 +530,7 @@ class FinanciadorViewSet(RecuperoSurgeMixin, PagoProveedorCompraMixin, EntregaCo
 
     def _afiliado_ficha(self, request, org):
         afiliado_id = entero().run_validation(request.query_params.get("afiliado"))
-        return get_object_or_404(m.Afiliado.objects.select_related("plan", "financiador"), pk=afiliado_id, financiador=org)
+        return get_object_or_404(m.Afiliado.objects.select_related("plan", "financiador", "titular"), pk=afiliado_id, financiador=org)
 
     def _casos_historia(self, org, afiliado):
         # La selección actual es la más reciente sin hecho_revision, igual que clinica.afiliaciones().first().
@@ -626,13 +661,17 @@ class FinanciadorViewSet(RecuperoSurgeMixin, PagoProveedorCompraMixin, EntregaCo
                       "plan_nombre": afiliado.plan.nombre if afiliado.plan_id else None,
                       "desde": afiliado.desde, "finalizado_en": afiliado.finalizado_en,
                       "cobertura_habilitada": afiliado.cobertura_habilitada, "numero_interno": afiliado.numero_interno,
+                      "fin_cobertura": vigencias.fin_cobertura_visible(afiliado, descripciones=vigencias.descripciones_motivos(org.pk)),
                       **self._derecho_ficha(afiliado)},
             resumen=resumen_actividad(qs), limite_exportacion=LIMITE_EXPORTACION,
             cupos=self._cupos_ficha(afiliado),
             historial=[{"tipo": h.tipo, "plan_nombre": h.plan.nombre if h.plan_id else None,
                         "numero": h.numero, "desde": h.desde, "motivo": h.motivo,
-                        "registrado": h.registrado, "usuario_nombre": h.registrado_por.nombre_completo}
-                       for h in afiliado.historial.filter(Q(cambios={}) | Q(cambios__has_key="plan_id") | Q(cambios__has_key="desde")).select_related("plan", "registrado_por").order_by("-registrado", "-pk")[:20]],
+                        "registrado": h.registrado, "usuario_nombre": h.registrado_por.nombre_completo,
+                        "motivo_baja_codigo": h.cambios.get("motivo_baja_codigo", {}).get("nuevo", ""),
+                        "motivo_notificado": h.cambios.get("motivo_notificado", {}).get("nuevo", ""),
+                        "fin_prestacional": h.cambios.get("fin_prestacional", {}).get("nuevo")}
+                       for h in afiliado.historial.filter(Q(cambios={}) | Q(tipo="finalizacion") | Q(cambios__has_key="plan_id") | Q(cambios__has_key="desde")).select_related("plan", "registrado_por").order_by("-registrado", "-pk")[:20]],
         )
         with transaction.atomic():
             auditar_actividad(request, org, pagina, recurso="financiadores-ficha-afiliado")

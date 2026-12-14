@@ -15,6 +15,7 @@ from drf_spectacular.utils import OpenApiParameter, OpenApiTypes
 from apps.limites_acciones import exigir_cupo
 
 from .padron_consulta import COLUMNAS_PADRON, consultar_padron, validar_columnas_padron, valor_columna_padron
+from .padron_filtros import CAMPOS_FILTRO_PADRON
 from .services import auditar
 
 LIMITE_EXPORTACION_PADRON = 5000
@@ -23,7 +24,7 @@ XML_INVALIDO = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff
 
 def parametros_padron():
     parametros = [OpenApiParameter(name, OpenApiTypes.STR, description=descripcion) for name, descripcion in (
-        ("search", "Número individual, número de afiliado, documento, nombre, apellido o CUIL."), ("documento", "Documento exacto."),
+        ("search", "Número individual, número de afiliado, carnet, documento, nombre, apellido o CUIL."), ("documento", "Documento exacto."),
         ("plan", "ID de plan de esta organización."), ("estado", "vigentes, administrativas, futuras, finalizadas o todos."),
         ("derecho", "Mismos valores que estado; prevalece sobre estado."),
         ("estado_administrativo", "activo, en_tramite, baja_programada o baja_administrativa."),
@@ -33,7 +34,7 @@ def parametros_padron():
     for prefijo in ("alta", "baja"):
         for extremo in ("desde", "hasta"):
             parametros.append(OpenApiParameter(f"{prefijo}_{extremo}", OpenApiTypes.DATE))
-    for key, columna in COLUMNAS_PADRON.items():
+    for key, columna in CAMPOS_FILTRO_PADRON.items():
         if columna["type"] in ("date", "datetime"):
             for extremo in ("desde", "hasta"):
                 parametros.append(OpenApiParameter(f"flt_{key}_{extremo}", OpenApiTypes.DATE))
