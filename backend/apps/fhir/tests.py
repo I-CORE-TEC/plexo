@@ -15,7 +15,7 @@ from apps.auditoria.models import AccesoClinico
 from apps.casos.models import Caso
 from apps.flujos.models import Flujo, Nodo, VersionFlujo
 from apps.instituciones.models import Area, Cama, EstadiaCama, Institucion
-from apps.registros.models import Ciudadano
+from apps.registros.models import Ciudadano, ContactoCiudadano
 
 from . import recursos
 
@@ -190,6 +190,38 @@ class PatientTests(FhirTestCase):
         self.client.force_authenticate(None)
         r, _ = self.get(f"/fhir/Patient/{self.paciente.id}")
         self.assertIn(r.status_code, (401, 403))
+
+
+class PatientTelecomTests(FhirTestCase):
+    """Canal con el paciente (RF6): `Patient.telecom` con los contactos activos."""
+
+    def test_un_ciudadano_con_contacto_activo_trae_telecom(self):
+        ContactoCiudadano.objects.create(
+            ciudadano=self.paciente, tipo="celular", valor="+541155551234", preferido=True)
+        ContactoCiudadano.objects.create(
+            ciudadano=self.paciente, tipo="correo", valor="juan@ejemplo.com")
+        _, d = self.get(f"/fhir/Patient/{self.paciente.id}")
+        telecom = {t["system"]: t for t in d["telecom"]}
+        self.assertEqual(telecom["phone"]["value"], "+541155551234")
+        self.assertEqual(telecom["phone"]["use"], "mobile")
+        self.assertEqual(telecom["phone"]["rank"], 1)
+        self.assertEqual(telecom["email"]["value"], "juan@ejemplo.com")
+        self.assertNotIn("rank", telecom["email"])
+
+    def test_los_contactos_inactivos_no_salen(self):
+        ContactoCiudadano.objects.create(
+            ciudadano=self.paciente, tipo="celular", valor="+541155551234", activo=False)
+        _, d = self.get(f"/fhir/Patient/{self.paciente.id}")
+        self.assertNotIn("telecom", d)
+
+    def test_sin_contactos_no_hay_telecom(self):
+        _, d = self.get(f"/fhir/Patient/{self.paciente.id}")
+        self.assertNotIn("telecom", d)
+
+    def test_la_busqueda_tambien_trae_telecom(self):
+        ContactoCiudadano.objects.create(ciudadano=self.paciente, tipo="celular", valor="+541155551234")
+        _, d = self.get("/fhir/Patient?identifier=30111222")
+        self.assertEqual(d["entry"][0]["resource"]["telecom"][0]["value"], "+541155551234")
 
 
 class EncounterTests(FhirTestCase):

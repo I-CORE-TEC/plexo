@@ -22,6 +22,7 @@ más. El scope no lo decide el parámetro de la consulta.
 import logging
 from urllib.parse import urlencode
 
+from django.db.models import Prefetch
 from django.http import JsonResponse
 from django.urls import reverse
 from drf_spectacular.utils import extend_schema
@@ -34,7 +35,7 @@ from apps.casos.models import Caso
 from apps.common import capacidades_de, capacidades_por_institucion_de
 from apps.instituciones.models import Institucion
 from apps.limites_acciones import espera
-from apps.registros.models import Ciudadano, normalizar_documento
+from apps.registros.models import Ciudadano, ContactoCiudadano, normalizar_documento
 
 from . import recursos
 
@@ -375,6 +376,13 @@ def _por_identificador(qs, identificador):
     return qs.none()
 
 
+# `Patient.telecom` se arma con los contactos activos; precargados para no
+# consultar por paciente en la búsqueda. El orden fija el de `telecom`.
+_CONTACTOS_ACTIVOS = Prefetch(
+    "contactos", queryset=ContactoCiudadano.objects.filter(activo=True).order_by("tipo", "-preferido", "id"),
+)
+
+
 @fuera_del_openapi
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
@@ -384,7 +392,7 @@ def patient_read(request, pk):
     if not str(pk).isdigit():
         return _id_sin_forma("Patient", pk)
     c = (
-        Ciudadano.objects.select_related("institucion")
+        Ciudadano.objects.select_related("institucion").prefetch_related(_CONTACTOS_ACTIVOS)
         .filter(pk=pk, institucion__in=_instituciones(request, "registros"))
         .first()
     )
@@ -426,7 +434,7 @@ def patient_search(request):
     # Desempate por id: `Ciudadano` ordena por apellido y nombre, que no son
     # únicos. Paginar sobre un orden con empates hace que una fila aparezca en
     # dos páginas o en ninguna.
-    qs = Ciudadano.objects.select_related("institucion").filter(
+    qs = Ciudadano.objects.select_related("institucion").prefetch_related(_CONTACTOS_ACTIVOS).filter(
         institucion__in=_instituciones(request, "registros")
     ).order_by("apellido", "nombre", "id")
 
