@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const lista = (results) => ({ count: results.length, next: null, previous: null, results });
 const paciente = {
   id: 5, nombre: "Ana", apellido: "Prueba", documento: "12345678", institucion: 1,
-  fecha_nacimiento: "1980-01-02", domicilio: "Calle Falsa 123", consentimiento: null,
+  fecha_nacimiento: "1980-01-02", domicilio: "Calle Falsa 123", consentimiento: null, consentimiento_comunicaciones: null,
   cobertura_administrativa: { habilitada: false, estado: "no_habilitada", afiliaciones: [] },
   alergias: "Penicilina", edad: 46,
 };
