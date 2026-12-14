@@ -106,13 +106,16 @@ el paso exige la aceptación del copago antes de avanzar.
 Ciudadano ──> HistoriaClinica ──> EntradaHistoria
      │                        ├──> Estudio ──> ArchivoClinico
      │                        └──> Receta
-     └──> ConsentimientoDatos
+     ├──> ConsentimientoDatos
+     ├──> ContactoCiudadano
+     └──> ConsentimientoComunicaciones
 ```
 
 | Regla | |
 |---|---|
 | Documento único | No vacío, único por institución |
-| Dos permisos distintos | `Ciudadano` y `ConsentimientoDatos` se leen con `padron_admision`; el resto exige `historia_clinica` |
+| Dos permisos distintos | `Ciudadano`, `ConsentimientoDatos`, `ContactoCiudadano` y `ConsentimientoComunicaciones` se leen con `padron_admision`; el resto exige `historia_clinica` |
+| Canal con el paciente | `ContactoCiudadano` (celular en E.164 o correo; nace sin verificar; sin unicidad entre ciudadanos; un preferido por ciudadano y tipo; se desactiva, no se borra) y `ConsentimientoComunicaciones` (append-only; `alcance` JSON cerrado: `turnos`, `llamados`, `resultados`; revocar = `otorgado=false` con `alcance=[]`). `Institucion.pais_telefono` (ISO, por defecto `AR`) interpreta los números sin prefijo. Ver [`funcionalidades/canal-paciente`](funcionalidades/canal-paciente/README.md) |
 | Sello encadenado | Cada `EntradaHistoria` firmada lleva autor, matrícula y un sello que encadena con la anterior. Es lo que permite demostrar que la historia no se alteró |
 | Archivos | Los adjuntos clínicos **no se sirven por `/media`**: salen por un endpoint que valida permisos |
 
@@ -233,7 +236,8 @@ casos.Caso ──> AfiliacionCaso ──> ReservaCobertura ──> DistribucionC
 
 **No tiene modelos.** Es una fachada de sólo lectura que proyecta `Ciudadano`,
 `Caso`, `Institucion` y las afiliaciones vigentes como `Patient`, `Encounter`,
-`Organization` y `Coverage`.
+`Organization` y `Coverage`. `Patient.telecom` sale de los `ContactoCiudadano` activos
+(celular → `phone`/`mobile`, correo → `email`, `rank 1` para el preferido); sin contactos, se omite.
 
 ---
 
