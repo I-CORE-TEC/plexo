@@ -27,12 +27,12 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='parametroscompras',
             name='aviso_entrega_email',
-            field=models.BooleanField(default=True),
+            field=models.BooleanField(db_default=True, default=True),
         ),
         migrations.AddField(
             model_name='parametroscompras',
             name='vigencia_entrega_dias',
-            field=models.PositiveSmallIntegerField(default=30),
+            field=models.PositiveSmallIntegerField(db_default=30, default=30),
         ),
         migrations.CreateModel(
             name='AutorizacionEntregaCompra',

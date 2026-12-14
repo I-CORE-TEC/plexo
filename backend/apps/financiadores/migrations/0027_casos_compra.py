@@ -21,7 +21,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='solicitudautorizacion',
             name='amparo_oficio_ruta',
-            field=models.CharField(blank=True, max_length=255),
+            field=models.CharField(blank=True, db_default='', max_length=255),
         ),
         migrations.CreateModel(
             name='CasoCompra',
@@ -38,7 +38,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='prestacioncomun',
             name='tipo_producto_compra',
-            field=models.CharField(blank=True, choices=[('medicamento', 'Medicamento'), ('protesis', 'Prótesis'), ('ortesis', 'Órtesis')], default='', max_length=16),
+            field=models.CharField(blank=True, choices=[('medicamento', 'Medicamento'), ('protesis', 'Prótesis'), ('ortesis', 'Órtesis')], db_default='', default='', max_length=16),
         ),
         migrations.CreateModel(
             name='EventoCasoCompra',

@@ -107,7 +107,7 @@ class PrestacionComun(models.Model):
     codigo = models.CharField(max_length=60, unique=True)
     nombre = models.CharField(max_length=160)
     categoria = models.CharField(max_length=80)
-    tipo_producto_compra = models.CharField(max_length=16, choices=TipoProductoCompra.choices, blank=True, default="")
+    tipo_producto_compra = models.CharField(max_length=16, choices=TipoProductoCompra.choices, blank=True, default="", db_default="")
     activo = models.BooleanField(default=True)
 
     class Meta:
@@ -591,7 +591,7 @@ class SolicitudAutorizacion(models.Model):
     justificacion = models.CharField(max_length=1000)
     urgente = models.BooleanField(default=False)
     amparo_limite = models.DateField(null=True, blank=True)
-    amparo_oficio_ruta = models.CharField(max_length=255, blank=True)
+    amparo_oficio_ruta = models.CharField(max_length=255, blank=True, db_default="")
     estado = models.CharField(max_length=12, choices=ESTADOS, default="pendiente")
     revision = models.PositiveIntegerField(default=1)
     plazo_respuesta = models.DateTimeField(null=True, blank=True)
@@ -779,7 +779,7 @@ class EventoCasoCompra(models.Model):
     anterior = models.CharField(max_length=24, blank=True)
     nuevo = models.CharField(max_length=24, choices=CasoCompra.Estado.choices)
     motivo = models.CharField(max_length=500, blank=True)
-    accion = models.CharField(max_length=40, blank=True, default="")
+    accion = models.CharField(max_length=40, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["creado", "pk"]
@@ -795,8 +795,8 @@ class ParametrosCompras(models.Model):
     minimo_presupuestos = models.PositiveSmallIntegerField(default=3)
     umbral_gerencia = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     motivos_excepcion = models.JSONField(default=motivos_compra_iniciales)
-    vigencia_entrega_dias = models.PositiveSmallIntegerField(default=30)
-    aviso_entrega_email = models.BooleanField(default=True)
+    vigencia_entrega_dias = models.PositiveSmallIntegerField(default=30, db_default=30)
+    aviso_entrega_email = models.BooleanField(default=True, db_default=True)
 
 
 class PresupuestoCompra(models.Model):
