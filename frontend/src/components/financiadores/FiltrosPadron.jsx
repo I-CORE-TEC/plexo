@@ -74,7 +74,7 @@ export function BuscadorPadron({ parametros, editarTexto, aplicarYa, vistaExpand
   // espacio que la persona acaba de tipear entre dos palabras.
   const [texto, setTexto] = useState(aplicado);
   useEffect(() => { setTexto((t) => (t.trim() === aplicado ? t : aplicado)); }, [aplicado, location.key]);
-  return <><span id={ayudaId} className="sr-only">También busca por DNI, apellido, N.º de socio y carnet.</span><Buscador className={cn("w-full sm:w-52", vistaExpandible && "min-w-0 sm:min-w-[12rem] sm:shrink-0")} aria-label="Buscar por afiliado, documento o nombre" aria-describedby={ayudaId} placeholder="DNI, apellido o carnet"
+  return <><span id={ayudaId} className="sr-only">También busca por DNI, apellido, N.º de socio y carnet.</span><Buscador className={cn("w-full sm:w-[10.5rem]", vistaExpandible && "min-w-0 sm:min-w-[10.5rem] sm:shrink-0")} aria-label="Buscar por afiliado, documento o nombre" aria-describedby={ayudaId} placeholder="DNI, socio o carnet"
     valor={texto} onChange={(valor) => { setTexto(valor); editarTexto("search", valor.trim()); }}
     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); aplicarYa(); } }} /></>;
 }

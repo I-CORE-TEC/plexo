@@ -26,7 +26,9 @@ o sin tilde), número de afiliado o socio, y carnet. Si varias personas coincide
 con un número de socio, se muestran todas; buscar no cambia el vínculo familiar.
 
 1. Combine los filtros de la barra y del panel **Filtros**. El total y la
-   exportación usan las mismas condiciones que el listado.
+   exportación usan las mismas condiciones que el listado. Cuando hay espacio,
+   filtros y acciones comparten una fila. Si el panel reduce el ancho, **Columnas**,
+   **Guardar vista**, **Exportar** y **Compacta** pasan juntas a la fila siguiente.
 2. En **Columnas**, elija qué mostrar y use **Orden visible** para moverlas.
    Afiliado permanece primero. N.º individual se puede agregar, pero no aparece
    en la vista inicial.

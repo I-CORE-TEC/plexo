@@ -177,6 +177,56 @@ test("vista: toolbar wraps at 320px without horizontal page overflow", async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test("toolbar del padrón agrupa acciones al envolver y mantiene Compacta accesible en móvil", async ({ page }) => {
+  await portalPadronMock(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/financiadores/padron?financiador=21&estado=todos&flt_localidad=Rosario&columnas=nombre%2Cnumero%2Cplan");
+  const boton = (name) => page.getByRole("button", { name: new RegExp(`^${name}`) });
+  const controles = [page.getByRole("searchbox", { name: "Buscar por afiliado, documento o nombre" }), page.getByRole("combobox", { name: "Estado" }), page.getByRole("combobox", { name: "Plan" }), boton("Filtros"), boton("Columnas visibles"), boton("Guardar vista"), boton("Exportar"), boton("Compacta")];
+  for (const control of controles) await expect(control).toBeVisible();
+  await expect(page.getByRole("button", { name: "Quitar filtro Localidad: «Rosario»" })).toBeVisible();
+  const centro = async (locator) => locator.evaluate((el) => {
+    const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height };
+  });
+  const desktop = await Promise.all(controles.map(centro));
+  const centros = desktop.map((r) => r.y + r.height / 2);
+  expect(Math.max(...centros) - Math.min(...centros)).toBeLessThan(4);
+
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await boton("Filtros").click();
+  await expect.poll(async () => {
+    const filters = await Promise.all(controles.slice(0, 4).map(centro));
+    const actions = await Promise.all(controles.slice(4).map(centro));
+    const filtersTop = Math.min(...filters.map((r) => r.y));
+    const filtersBottom = Math.max(...filters.map((r) => r.y + r.height));
+    const filtersOneRow = Math.max(...filters.map((r) => r.y + r.height / 2)) - Math.min(...filters.map((r) => r.y + r.height / 2)) < 4;
+    const actionsOneRow = Math.max(...actions.map((r) => r.y + r.height / 2)) - Math.min(...actions.map((r) => r.y + r.height / 2)) < 4;
+    return filtersOneRow && actionsOneRow && Math.min(...actions.map((r) => r.y)) > filtersBottom + 4 && Math.abs(actions[0].x - filters[0].x) < 8 && filtersTop >= 0;
+  }).toBe(true);
+  await boton("Filtros").click();
+  await expect(boton("Filtros")).toHaveAttribute("aria-expanded", "false");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const compacta = boton("Compacta");
+  const accionesMovil = controles.slice(4, 7).concat(boton("Compacta"));
+  for (const control of accionesMovil) {
+    const rect = await centro(control);
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(390);
+  }
+  await compacta.focus();
+  await page.keyboard.press("Enter");
+  await expect(boton("Cómoda")).toBeVisible();
+  await expect(boton("Guardar vista")).toBeVisible();
+  for (const control of controles.slice(4, 7).concat(boton("Cómoda"))) {
+    const rect = await centro(control);
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(390);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("columnas por teclado, reload y restaurar conservan identidad y acciones", async ({ page }) => {
   await page.goto(`${ruta}?financiador=21&page=2`);
   const columnas = page.getByRole("button", { name: "Columnas visibles" });
