@@ -27,7 +27,8 @@
     "evidence": [
       "docs/funcionalidades/financiadores-cobertura/README.md",
       "backend/apps/financiadores/test_autorizaciones.py",
-      "backend/apps/financiadores/test_autorizaciones_manuales.py"
+      "backend/apps/financiadores/test_autorizaciones_manuales.py",
+      "backend/apps/financiadores/test_compras.py"
     ],
     "paths": [
       "backend/apps/financiadores/*autorizacion*.py",

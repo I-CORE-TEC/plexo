@@ -1,4 +1,6 @@
 """Bandeja administrativa acotada; nunca serializa la historia clínica del caso."""
+from contextlib import ExitStack
+
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Exists, F, OuterRef, Q, Sum
@@ -17,7 +19,8 @@ from apps.finanzas.models import Prestacion
 from apps.instituciones.models import Institucion
 from . import autorizaciones as a, models as m
 from .cobertura import regla_aplicable
-from .permisos import puede_cargar_manual, puede_resolver_autorizaciones, requerir_carga_manual, requerir_financiador
+from .compras import archivos_compra, validar_pdf
+from .permisos import puede_cargar_manual, puede_consultar_prescripciones, puede_resolver_autorizaciones, requerir_carga_manual, requerir_financiador
 from .services import auditar
 from .vigencias import convenios_vigentes, q_cobertura, tiene_cobertura
 from .views import CoberturaBaseViewSet
@@ -62,6 +65,8 @@ class SolicitarManualSerializer(serializers.Serializer):
     cantidad = serializers.IntegerField(min_value=1, max_value=100000)
     justificacion = serializers.CharField(max_length=1000)
     urgente = serializers.BooleanField(required=False, default=False)
+    amparo_limite = serializers.DateField(required=False)
+    oficio = serializers.FileField(required=False, validators=[validar_pdf])
     clave = serializers.UUIDField()
 
 
@@ -84,6 +89,9 @@ class ResolverAutorizacionSerializer(serializers.Serializer):
     cantidad_aprobada = serializers.IntegerField(min_value=1, max_value=100000, required=False)
     vigencia_desde = serializers.DateField(required=False)
     vigencia_hasta = serializers.DateField(required=False)
+    compra = serializers.JSONField(required=False)
+    oficio = serializers.FileField(required=False, validators=[validar_pdf])
+    receta_papel = serializers.FileField(required=False, validators=[validar_pdf])
     clave = serializers.UUIDField()
 
 
@@ -106,6 +114,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
     prestacion_nombre = serializers.SerializerMethodField()
     creado_por_nombre = serializers.CharField(source="creado_por.nombre_completo")
     codigo = serializers.CharField(source="comun.codigo")
+    tipo_producto_compra = serializers.CharField(source="comun.tipo_producto_compra")
     afiliado_nombre = serializers.CharField(source="afiliado.nombre")
     afiliado_numero = serializers.CharField(source="afiliado.numero")
     documento = serializers.CharField(source="afiliado.documento")
@@ -119,9 +128,9 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
         model = m.SolicitudAutorizacion
         fields = ["id", "origen", "creado_por_nombre", "financiador", "financiador_nombre", "institucion", "institucion_nombre",
             "convenio", "caso", "nodo", "intento", "anterior", "prestacion", "prestacion_nombre", "comun", "codigo",
-            "afiliado_nombre", "afiliado_numero", "documento", "estado", "revision", "cantidad_solicitada",
+            "afiliado_nombre", "afiliado_numero", "documento", "estado", "revision", "cantidad_solicitada", "tipo_producto_compra",
             "cantidad_aprobada", "cantidades", "plazo_respuesta", "vigencia_desde", "vigencia_hasta",
-            "justificacion", "urgente", "motivo_resolucion", "evidencia", "numero_externo", "creado",
+            "justificacion", "urgente", "amparo_limite", "motivo_resolucion", "evidencia", "numero_externo", "creado",
             "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones"]
 
     def get_cantidades(self, obj) -> dict:
@@ -174,6 +183,9 @@ def consulta_solicitudes():
         "financiador", "institucion", "prestacion", "comun", "afiliado__financiador", "ciudadano", "caso", "convenio", "creado_por",
     ).annotate(
         tiene_prescripcion=Exists(m.PrescripcionAutorizacion.objects.filter(solicitud_id=OuterRef("pk"))),
+        tiene_prescripcion_pdf=Exists(m.PrescripcionAutorizacion.objects.filter(
+            solicitud_id=OuterRef("pk"), content_type="application/pdf",
+        )),
         convenio_vigente=Exists(convenios_vigentes().filter(pk=OuterRef("convenio_id"))),
         cantidad_comprometida=Sum("usos__cantidad", filter=Q(usos__estado="comprometido"), default=0),
         cantidad_consumida=Sum("usos__cantidad", filter=Q(usos__estado="consumido"), default=0),
@@ -247,6 +259,10 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 "estado": e.estado, "revision": e.revision, "motivo": e.motivo,
                 "usuario_nombre": e.usuario.nombre_completo if e.usuario_id else "Sistema",
                 "creado": e.creado} for e in obj.historial.select_related("usuario").all()]
+        if detalle and financiador and self._resuelve_autorizaciones:
+            datos["puede_preparar_compra"] = puede_consultar_prescripciones(self.request.user, financiador)
+            if datos["puede_preparar_compra"]:
+                datos["prescripcion_pdf"] = obj.tiene_prescripcion_pdf
         if obj.tiene_prescripcion:
             datos["prescripcion_estado"] = "presentada"
         return datos
@@ -360,11 +376,13 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
         afiliado = get_object_or_404(m.Afiliado, pk=datos.pop("afiliado"), financiador_id=financiador)
         institucion = get_object_or_404(Institucion, pk=datos.pop("institucion"))
         comun = get_object_or_404(m.PrestacionComun, pk=datos.pop("comun"))
-        obj = a.solicitar_manual(financiador_id=financiador, afiliado=afiliado, institucion=institucion,
-            comun=comun, usuario=request.user, **datos)
-        obj = consulta_solicitudes().get(pk=obj.pk)
-        respuesta = self.serializar(obj, detalle=True, financiador=financiador)
-        self.auditar_lectura([obj], financiador)
+        oficio = datos.pop("oficio", None)
+        with archivos_compra({"amparo_oficio_ruta": oficio} if oficio else {}) as carga, transaction.atomic():
+            obj = a.solicitar_manual(financiador_id=financiador, afiliado=afiliado, institucion=institucion,
+                comun=comun, usuario=request.user, carga_compra=carga, **datos)
+            obj = consulta_solicitudes().get(pk=obj.pk)
+            respuesta = self.serializar(obj, detalle=True, financiador=financiador)
+            self.auditar_lectura([obj], financiador)
         return Response(respuesta, status=201)
 
     @action(detail=False, methods=["get"], url_path="opciones-manual")
@@ -437,9 +455,16 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
         return Response(respuesta)
 
     @action(detail=True, methods=["post"])
-    @transaction.atomic
     def resolver(self, request, pk=None):
-        return self._mutar(ResolverAutorizacionSerializer, a.resolver, financiador=True)
+        with ExitStack() as cargas, transaction.atomic():
+            def resolver_con_adjuntos(*, oficio=None, receta_papel=None, **datos):
+                archivos = {campo: archivo for campo, archivo in {
+                    "oficio_ruta": oficio, "receta_papel_ruta": receta_papel,
+                }.items() if archivo is not None}
+                carga = cargas.enter_context(archivos_compra(archivos))
+                return a.resolver(**datos, carga_compra=carga)
+
+            return self._mutar(ResolverAutorizacionSerializer, resolver_con_adjuntos, financiador=True)
 
     @action(detail=True, methods=["post"])
     @transaction.atomic

@@ -1,5 +1,7 @@
 """Decisiones administrativas durables, separadas de la realización clínica."""
 from datetime import timedelta
+from hashlib import sha256
+import json
 from types import SimpleNamespace
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -171,12 +173,18 @@ def solicitar(*, caso, prestacion, usuario, intento, cantidad, justificacion, cl
 
 
 @transaction.atomic
-def solicitar_manual(*, financiador_id, afiliado, institucion, comun, usuario, cantidad, justificacion, urgente=False, clave):
+def solicitar_manual(*, financiador_id, afiliado, institucion, comun, usuario, cantidad, justificacion, urgente=False, clave, amparo_limite=None, carga_compra=None):
     requerir_carga_manual(usuario, financiador_id)
     clave = _clave(clave)
     justificacion = _texto(justificacion, 1000, "un motivo para la solicitud")
+    archivos = carga_compra.huella if carga_compra else {}
+    if bool(amparo_limite) != ("amparo_oficio_ruta" in archivos):
+        raise ValidationError("El amparo requiere fecha límite y oficio en PDF.")
+    urgente = urgente or bool(amparo_limite)
     peticion = {"financiador": financiador_id, "afiliado": afiliado.pk, "institucion": institucion.pk,
                 "comun": comun.pk, "cantidad": cantidad, "justificacion": justificacion, "urgente": urgente}
+    if amparo_limite:
+        peticion.update(amparo_limite=str(amparo_limite), oficio_sha256=archivos["amparo_oficio_ruta"])
     if not isinstance(cantidad, int) or isinstance(cantidad, bool) or not 1 <= cantidad <= 100000:
         raise ValidationError("La cantidad debe estar entre 1 y 100.000.")
     afiliado = m.Afiliado.objects.select_for_update().get(pk=afiliado.pk)
@@ -201,7 +209,8 @@ def solicitar_manual(*, financiador_id, afiliado, institucion, comun, usuario, c
         with transaction.atomic():
             obj = m.SolicitudAutorizacion.objects.create(origen="manual", institucion=institucion,
                 financiador_id=financiador_id, convenio=convenio, afiliado=afiliado, comun=comun,
-                cantidad_solicitada=cantidad, justificacion=justificacion, urgente=urgente, creado_por=usuario)
+                cantidad_solicitada=cantidad, justificacion=justificacion, urgente=urgente, creado_por=usuario,
+                amparo_limite=amparo_limite, **(carga_compra.guardar() if archivos else {}))
     except IntegrityError as error:
         # Carga simultánea: la restricción parcial deja una sola manual abierta.
         raise ValidationError("Ya existe una solicitud manual abierta para esta prestación.") from error
@@ -247,7 +256,9 @@ def efectos_solicitud(solicitud, usuario):
 
 
 @transaction.atomic
-def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia="", numero_externo="", cantidad_aprobada=None, vigencia_desde=None, vigencia_hasta=None):
+def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia="", numero_externo="", cantidad_aprobada=None, vigencia_desde=None, vigencia_hasta=None, compra=None, carga_compra=None):
+    from . import compras
+
     requerir_resolver_autorizaciones(usuario, solicitud.financiador_id)
     obj = bloquear_solicitud(solicitud)
     requerir_resolver_autorizaciones(usuario, obj.financiador_id)
@@ -260,6 +271,12 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
         "numero_externo": numero_externo.strip(), "cantidad_aprobada": cantidad_aprobada,
         "vigencia_desde": str(vigencia_desde) if vigencia_desde else None,
         "vigencia_hasta": str(vigencia_hasta) if vigencia_hasta else None}
+    archivos = carga_compra.huella if carga_compra else {}
+    if compra is not None or archivos:
+        # La clave de reintento se vincula a los datos sin copiar la prescripción
+        # ni el diagnóstico en el evento administrativo.
+        compra_canonica = json.dumps([compra, archivos], sort_keys=True, separators=(",", ":"))
+        peticion["huella_compra"] = sha256(compra_canonica.encode()).hexdigest()
     previo = _reintento(clave, usuario, decision, peticion, obj)
     if previo:
         return previo
@@ -269,6 +286,9 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
         raise ValidationError("La solicitud ya tiene una resolución terminal. Su historia se conserva.")
     if obj.plazo_respuesta and obj.plazo_respuesta <= timezone.now():
         raise ValidationError("El plazo de respuesta venció. La solicitud requiere revisión hospitalaria y no se aprueba automáticamente.")
+    pedido = None
+    if (compra is not None or archivos) and decision != "aprobar":
+        raise ValidationError("Los datos de Compras corresponden únicamente a una aprobación.")
     if decision == "aprobar":
         if not isinstance(cantidad_aprobada, int) or isinstance(cantidad_aprobada, bool) or not 1 <= cantidad_aprobada <= obj.cantidad_solicitada:
             raise ValidationError("La cantidad aprobada debe ser positiva y no superar la solicitada.")
@@ -276,6 +296,10 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
             raise ValidationError("Indicá una vigencia completa con fecha final no anterior al inicio.")
         if obj.origen == "manual" and vigencia_desde < timezone.localdate():
             raise ValidationError("La autorización manual sólo puede cubrir prestaciones futuras.")
+        if obj.comun.tipo_producto_compra or compra is not None or archivos:
+            if not isinstance(compra, dict):
+                raise ValidationError("Completá los datos del pedido e indicá si tiene recupero.")
+            pedido, periodos = compras.validar_pedido(obj, usuario, compra, archivos, vigencia_desde, vigencia_hasta, cantidad_aprobada)
         evidencia = _texto(evidencia, 1000, "la evidencia de aprobación")
         obj.cantidad_aprobada = cantidad_aprobada
         obj.vigencia_desde, obj.vigencia_hasta = vigencia_desde, vigencia_hasta
@@ -289,6 +313,8 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
     obj.save()
     _evento(obj, usuario, clave, decision, anterior, motivo, peticion)
     efectos_resolucion(obj, usuario)
+    if pedido is not None:
+        compras.crear_casos(obj, usuario, pedido, periodos, carga_compra)
     return obj
 
 

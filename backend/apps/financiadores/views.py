@@ -30,6 +30,7 @@ from apps.casos.models import Caso
 from . import models as m
 from . import serializers as s
 from .proveedores import ProveedoresMixin
+from .compras_api import ComprasMixin
 from .permisos import plataforma, rol_financiador, puede_designar_admin_inicial, requerir_consultar_historia_clinica, requerir_financiador
 from .services import auditar, registrar_afiliado, registrar_consumo_externo, corregir_consumo, corregir_identidad
 from . import fin_cobertura, vigencias
@@ -119,7 +120,7 @@ class CoberturaBaseViewSet(viewsets.GenericViewSet):
     resumen=extend_schema(responses=OpenApiTypes.OBJECT),
     plazo_autorizacion=extend_schema(request=OpenApiTypes.OBJECT, responses=s.ConvenioSerializer),
 )
-class FinanciadorViewSet(ProveedoresMixin, NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
+class FinanciadorViewSet(ComprasMixin, ProveedoresMixin, NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
     serializer_class = s.FinanciadorSerializer
 
     @extend_schema(methods=["GET"], responses=s.CatalogoSerializer(many=True))
@@ -133,6 +134,8 @@ class FinanciadorViewSet(ProveedoresMixin, NovedadesMixin, PadronMixin, Cobertur
             d = datos(request, {k: serializers.CharField(max_length=n) for k, n in [
                 ("codigo", 60), ("nombre", 160), ("categoria", 80),
             ]})
+            tipo = serializers.ChoiceField(choices=m.TipoProductoCompra.choices, allow_blank=True)
+            d["tipo_producto_compra"] = tipo.run_validation(request.data.get("tipo_producto_compra", ""))
             item = m.PrestacionComun.objects.create(**d)
             return Response(s.CatalogoSerializer(item).data, status=201)
         qs = m.PrestacionComun.objects.filter(activo=True)
@@ -140,6 +143,19 @@ class FinanciadorViewSet(ProveedoresMixin, NovedadesMixin, PadronMixin, Cobertur
             texto = request.query_params["search"].strip()
             qs = qs.filter(Q(codigo__icontains=texto) | Q(nombre__icontains=texto) | Q(categoria__icontains=texto))
         return self.lista(qs, s.CatalogoSerializer)
+
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=s.CatalogoSerializer)
+    @action(detail=False, methods=["patch"], url_path=r"catalogo-comun/(?P<prestacion_id>\d+)/tipo-compra")
+    def tipo_compra_catalogo(self, request, prestacion_id=None):
+        if not plataforma(request.user):
+            raise PermissionDenied("El catálogo común es administrado por plataforma.")
+        datos_tipo = datos(request, {"tipo_producto_compra": serializers.ChoiceField(
+            choices=m.TipoProductoCompra.choices, allow_blank=True,
+        )})
+        item = get_object_or_404(m.PrestacionComun, pk=prestacion_id)
+        item.tipo_producto_compra = datos_tipo["tipo_producto_compra"]
+        item.save(update_fields=["tipo_producto_compra"])
+        return Response(s.CatalogoSerializer(item).data)
 
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)

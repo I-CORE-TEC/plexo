@@ -1868,3 +1868,35 @@ test("proveedores registra el punto de retiro y oculta los datos bancarios sin T
   await expect(modal.getByRole("button", { name: "Datos bancarios" })).toHaveCount(0);
   expect(proveedores[0].puntos_retiro).toEqual([{ nombre: "Sucursal Centro", direccion: "Calle Ficticia 100", activo: true }]);
 });
+
+test("compras muestra el amparo, la marca de Auditoría y el historial de anulación", async ({ page }) => {
+  await escenario(page);
+  const compra = {
+    id: 27, afiliado: "Afiliado Ficticio", numero_afiliado: "FIC-27", autorizacion: 82,
+    producto: "Prótesis ficticia", estado: "por_cotizar", dias_amparo: 2, amparo_limite: "2026-12-16",
+    con_recupero: true, resolucion_recupero: "Resolución de prueba", aviso_cobertura: true,
+    periodo: 1, cantidad: 1, fecha_retiro: "2026-12-16", creado: "2026-12-14T12:00:00Z",
+    matricula_numero: "1234", matricula_tipo: "provincial", matricula_provincia: "Chaco",
+    puede_anular: true, historial: [],
+  };
+  await page.route("**/api/financiadores/21/compras/?**", (route) => route.fulfill({ json: lista([compra]) }));
+  await page.route("**/api/financiadores/21/compras/27/", (route) => route.fulfill({ json: compra }));
+  await page.route("**/api/financiadores/21/compras/27/anular/", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ motivo: "desistimiento" });
+    compra.historial.push({ id: 1, usuario: "Operador de prueba", creado: compra.creado,
+      anterior: compra.estado, nuevo: "anulado", motivo: "desistimiento" });
+    Object.assign(compra, { estado: "anulado", puede_anular: false });
+    return route.fulfill({ json: compra });
+  });
+  await page.goto("/financiadores/compras?financiador=21");
+  await expect(page.getByText("Amparo · Vence en 2 días")).toBeVisible();
+  await page.getByRole("button", { name: "CC-0027" }).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByText("1234 · provincial · Chaco")).toBeVisible();
+  await modal.getByRole("button", { name: "Recupero", exact: true }).click();
+  await expect(modal.getByText(/Con recupero · Resolución de prueba/)).toBeVisible();
+  await modal.getByRole("button", { name: "Anular caso" }).click();
+  await elegirOpcion(modal.getByRole("combobox", { name: "Motivo de anulación" }), "desistimiento");
+  await modal.getByRole("button", { name: "Confirmar anulación" }).click();
+  await expect(modal.getByText(/Por cotizar → Anulado · Desistimiento/)).toBeVisible();
+});

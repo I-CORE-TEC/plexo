@@ -131,7 +131,7 @@ class PlanSerializer(serializers.ModelSerializer):
 class CatalogoSerializer(serializers.ModelSerializer):
     class Meta:
         model = models.PrestacionComun
-        fields = ["id", "codigo", "nombre", "categoria", "activo"]
+        fields = ["id", "codigo", "nombre", "categoria", "activo", "tipo_producto_compra"]
 
 
 class ReglaSerializer(serializers.ModelSerializer):

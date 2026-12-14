@@ -374,6 +374,7 @@ devuelve el CapabilityStatement y se sirve sin credenciales.
         # Con dos conjuntos de `prioridad` (casos y tickets) hay que nombrar los dos.
         "PrioridadEnum": "apps.casos.models.Caso.Prioridad",
         "EstadoTicketEnum": "apps.ticketera.models.Ticket.Estado",
+        "EstadoCasoCompraEnum": "apps.financiadores.models.CasoCompra.Estado",
         "PrioridadTicketEnum": "apps.ticketera.models.Ticket.Prioridad",
         "CanalTicketEnum": "apps.ticketera.models.Ticket.Canal",
         "TipoEventoTicketEnum": "apps.ticketera.models.EventoTicket.Tipo",

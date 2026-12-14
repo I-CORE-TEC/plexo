@@ -113,7 +113,7 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
         <td className="px-4 py-3 align-top"><Badge tone="gray">{fila.origen === "manual" ? "Manual" : "Institución"}</Badge></td>
         <td className="px-4 py-3 align-top">{fechaHora(fila.creado)}<p className="mt-1 text-xs text-texto-debil">{fila.creado_por_nombre}</p></td>
         <td className="px-4 py-3 align-top">{esAbierta(fila.estado) && fila.plazo_respuesta ? <><EtiquetaPlazo plazo={fila.plazo_respuesta} estado={fila.estado} /><p className="mt-1 text-xs text-texto-debil">{fechaHora(fila.plazo_respuesta)}</p></> : <span className="text-texto-debil">—</span>}</td>
-        <td className="px-4 py-3 align-top"><Badge tone={fila.urgente ? "error" : "gray"}>{fila.urgente ? "Urgente" : "No urgente"}</Badge></td>
+        <td className="px-4 py-3 align-top"><Badge tone={fila.urgente ? "error" : "gray"}>{fila.amparo_limite ? "Amparo judicial" : fila.urgente ? "Urgente" : "No urgente"}</Badge></td>
         <td className="px-4 py-3 align-top"><Button size="sm" variant="secondary" onClick={() => setDetalle(fila.id)}>{fila.puede_resolver ? "Resolver" : "Ver"}</Button></td>
       </tr>)}</tbody></table></div>}
       <PaginasAutorizacion consulta={consulta} pagina={pagina} cambiar={(page) => aplicar(filtros, page)} />
@@ -125,7 +125,7 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
 
 function NuevaSolicitudManual({ organizacion, scope, onClose, onGuardado }) {
   const [afiliado, setAfiliado] = useState(null);
-  const [formulario, setFormulario] = useState({ institucion: "", comun: "", cantidad: "1", justificacion: "", urgente: false });
+  const [formulario, setFormulario] = useState({ institucion: "", comun: "", cantidad: "1", justificacion: "", urgente: false, amparo_limite: "", oficio: null });
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const clave = useRef(crypto.randomUUID());
@@ -151,11 +151,20 @@ function NuevaSolicitudManual({ organizacion, scope, onClose, onGuardado }) {
     if (enVuelo.current) return;
     enVuelo.current = true; setOcupado(true); setError(null);
     try {
-      const respuesta = await api.post(`/autorizaciones-cobertura/manual/?financiador=${organizacion.id}`, {
+      const url = `/autorizaciones-cobertura/manual/?financiador=${organizacion.id}`;
+      const datos = {
         afiliado: afiliado.id, institucion: Number(formulario.institucion), comun: Number(formulario.comun),
         cantidad: Number(formulario.cantidad), justificacion: formulario.justificacion.trim(), urgente: formulario.urgente,
         clave: clave.current,
-      });
+      };
+      let respuesta;
+      if (formulario.amparo_limite) {
+        const archivo = new FormData();
+        for (const [campo, valor] of Object.entries(datos)) archivo.append(campo, valor);
+        archivo.append("amparo_limite", formulario.amparo_limite);
+        archivo.append("oficio", formulario.oficio);
+        respuesta = await api.multipart(url, archivo);
+      } else respuesta = await api.post(url, datos);
       await onGuardado(respuesta.id);
     } catch (e) { setError(e); }
     finally { enVuelo.current = false; setOcupado(false); }
@@ -173,6 +182,11 @@ function NuevaSolicitudManual({ organizacion, scope, onClose, onGuardado }) {
       <Field label="Cantidad"><Input required type="number" min="1" max="100000" step="1" value={formulario.cantidad} onChange={(e) => editar("cantidad", e.target.value)} /></Field>
       <Field label="Motivo o justificación"><Textarea required maxLength={1000} value={formulario.justificacion} onChange={(e) => editar("justificacion", e.target.value)} /></Field>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={formulario.urgente} onChange={(e) => editar("urgente", e.target.checked)} />Urgente</label>
+      <Field label="Fecha límite del amparo judicial"><Input type="date" value={formulario.amparo_limite}
+        onChange={(e) => editar("amparo_limite", e.target.value)} /></Field>
+      {formulario.amparo_limite && <Field label="Oficio judicial (PDF)"><Input type="file" required
+        accept="application/pdf,.pdf" onChange={(e) => editar("oficio", e.target.files[0] || null)} /></Field>}
+
       <div className="flex gap-2"><Button type="submit" disabled={!afiliado || ocupado || opciones.isFetching}>{ocupado ? "Guardando…" : "Crear solicitud"}</Button><Button type="button" variant="secondary" disabled={ocupado} onClick={onClose}>Cancelar</Button></div>
     </form>
   </Modal>;

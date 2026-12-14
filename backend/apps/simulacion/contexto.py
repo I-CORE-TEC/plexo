@@ -32,6 +32,7 @@ CAMPOS_AUTORIA = {
     "farmacia.OperacionStock": ("autor",),
     "farmacia.Pedido": ("creado_por",),
     "financiadores.CambioProveedor": ("usuario",),
+    "financiadores.EventoCasoCompra": ("usuario",),
     "financiadores.AfiliacionCaso": ("registrado_por",),
     "financiadores.Afiliado": ("finalizado_por",),
     "financiadores.ArancelConvenio": ("creado_por",),

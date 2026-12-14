@@ -90,10 +90,17 @@ def registrar_baja_por_borrado(sender, instance, **kwargs):
         BajaMembresiaFinanciador.objects.create(usuario_id=instance.usuario_id, financiador_id=instance.financiador_id)
 
 
+class TipoProductoCompra(models.TextChoices):
+    MEDICAMENTO = "medicamento", "Medicamento"
+    PROTESIS = "protesis", "Prótesis"
+    ORTESIS = "ortesis", "Órtesis"
+
+
 class PrestacionComun(models.Model):
     codigo = models.CharField(max_length=60, unique=True)
     nombre = models.CharField(max_length=160)
     categoria = models.CharField(max_length=80)
+    tipo_producto_compra = models.CharField(max_length=16, choices=TipoProductoCompra.choices, blank=True, default="")
     activo = models.BooleanField(default=True)
 
     class Meta:
@@ -576,6 +583,8 @@ class SolicitudAutorizacion(models.Model):
     cantidad_aprobada = models.PositiveIntegerField(default=0)
     justificacion = models.CharField(max_length=1000)
     urgente = models.BooleanField(default=False)
+    amparo_limite = models.DateField(null=True, blank=True)
+    amparo_oficio_ruta = models.CharField(max_length=255, blank=True)
     estado = models.CharField(max_length=12, choices=ESTADOS, default="pendiente")
     revision = models.PositiveIntegerField(default=1)
     plazo_respuesta = models.DateTimeField(null=True, blank=True)
@@ -699,3 +708,70 @@ class CambioProveedor(models.Model):
 
     class Meta:
         ordering = ["-creado", "-pk"]
+
+class PedidoCompraAutorizado(models.Model):
+    solicitud = models.OneToOneField(SolicitudAutorizacion, related_name="pedido_compra", on_delete=models.PROTECT)
+    tipo_producto = models.CharField(max_length=16, choices=TipoProductoCompra.choices)
+    droga = models.CharField(max_length=160, blank=True)
+    nombre_comercial = models.CharField(max_length=160, blank=True)
+    descripcion_tecnica = models.CharField(max_length=500, blank=True)
+    tiene_recupero = models.BooleanField()
+    resolucion_recupero = models.CharField(max_length=160, blank=True)
+    cuir = models.CharField(max_length=100, blank=True)
+    matricula_numero = models.CharField(max_length=40)
+    matricula_tipo = models.CharField(max_length=12, choices=[("nacional", "Nacional"), ("provincial", "Provincial")])
+    matricula_provincia = models.CharField(max_length=80, blank=True)
+    diagnostico_sistema = models.CharField(max_length=12, blank=True)
+    diagnostico_codigo = models.CharField(max_length=40, blank=True)
+    diagnostico_descripcion = models.CharField(max_length=300, blank=True)
+    urgente = models.BooleanField(default=False)
+    amparo_limite = models.DateField(null=True, blank=True)
+    oficio_ruta = models.CharField(max_length=255, blank=True)
+    receta_papel_ruta = models.CharField(max_length=255, blank=True)
+
+
+class CasoCompra(models.Model):
+    class Estado(models.TextChoices):
+        POR_COTIZAR = "por_cotizar", "Por cotizar"
+        EN_APROBACION = "en_aprobacion", "En aprobación"
+        ORDEN_EMITIDA = "orden_emitida", "Orden emitida"
+        ESPERANDO_PAGO = "esperando_pago", "Esperando pago anticipado"
+        PARA_RETIRAR = "para_retirar", "Para retirar"
+        ENTREGADO = "entregado", "Entregado"
+        FACTURA_OBSERVADA = "factura_observada", "Factura observada"
+        ENVIADO_A_PAGO = "enviado_a_pago", "Enviado a pago"
+        PAGADO = "pagado", "Pagado"
+        ANULADO = "anulado", "Anulado"
+
+    class MotivoAnulacion(models.TextChoices):
+        DESISTIMIENTO = "desistimiento", "Desistimiento"
+        BAJA = "baja_afiliado", "Baja del afiliado"
+        FALLECIMIENTO = "fallecimiento", "Fallecimiento"
+        CAMBIO = "cambio_indicacion", "Cambio de indicación"
+        SIN_PRODUCTO = "proveedor_sin_producto", "Proveedor sin producto"
+
+    pedido = models.ForeignKey(PedidoCompraAutorizado, related_name="casos_compra", on_delete=models.PROTECT)
+    periodo = models.PositiveSmallIntegerField()
+    cantidad = models.PositiveIntegerField()
+    fecha_retiro = models.DateField()
+    estado = models.CharField(max_length=24, choices=Estado.choices, default=Estado.POR_COTIZAR)
+    motivo_anulacion = models.CharField(max_length=30, choices=MotivoAnulacion.choices, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["pedido", "periodo"], name="fin_compra_periodo_unico"),
+            models.CheckConstraint(condition=Q(periodo__gt=0, cantidad__gt=0), name="fin_compra_periodo_cantidad"),
+        ]
+
+
+class EventoCasoCompra(models.Model):
+    caso = models.ForeignKey(CasoCompra, related_name="historial", on_delete=models.PROTECT)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+    anterior = models.CharField(max_length=24, blank=True)
+    nuevo = models.CharField(max_length=24, choices=CasoCompra.Estado.choices)
+    motivo = models.CharField(max_length=30, blank=True)
+
+    class Meta:
+        ordering = ["creado", "pk"]
