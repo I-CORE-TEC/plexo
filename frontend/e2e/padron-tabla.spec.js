@@ -14,6 +14,116 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/__fixture_padron_consulta?**", (route) => route.fulfill({ json: {} }));
 });
 
+const financiadoresMock = [
+  { id: 21, nombre: "Mutual del Río", tipo: "mutual", rol: "admin" },
+  { id: 22, nombre: "Obra Social del Norte", tipo: "obra_social", rol: "admin" },
+];
+const vistaGuardada = { columnas: ["nombre", "numero", "plan"], filtros: { estado: "todos", plan: "31" } };
+
+async function portalPadronMock(page, { userId = 9, vistas = {}, fallaGuardado = false } = {}) {
+  const preferencias = [];
+  const escrituras = [];
+  const consultas = [];
+  await page.addInitScript(() => {
+    sessionStorage.setItem("salud.access", "token-ficticio-vista");
+    sessionStorage.setItem("salud.refresh", "refresh-ficticio-vista");
+  });
+  await page.route("**/api/**", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace(/^\/api/, "");
+    if (path === "/usuarios/me/") return route.fulfill({ json: {
+      id: userId, email: "vista@example.test", nombre_completo: "Persona de prueba", is_superuser: false,
+      capacidades_por_institucion: {}, roles_por_institucion: {}, financiadores: financiadoresMock,
+    } });
+    if (path === "/financiadores/") return route.fulfill({ json: { count: 2, next: null, previous: null, results: financiadoresMock } });
+    const match = path.match(/^\/financiadores\/(\d+)\/(.+)\/$/);
+    if (!match) return route.fulfill({ status: 404, json: { detail: `Ruta inesperada: ${path}` } });
+    const [, id, recurso] = match;
+    if (recurso === "padron/vista" && req.method() === "GET") {
+      preferencias.push({ userId, financiador: id });
+      return route.fulfill({ json: vistas[`${userId}:${id}`] || null });
+    }
+    if (recurso === "padron/vista" && req.method() === "PUT") {
+      const body = req.postDataJSON();
+      escrituras.push({ userId, financiador: id, body });
+      return fallaGuardado
+        ? route.fulfill({ status: 500, json: { detail: "Falla simulada" } })
+        : route.fulfill({ json: body });
+    }
+    if (recurso === "planes") return route.fulfill({ json: { count: 1, next: null, previous: null, results: [{ id: 31, nombre: "Plan Río", codigo: "BAS", activo: true }] } });
+    if (recurso === "catalogo") return route.fulfill({ json: { count: 0, next: null, previous: null, results: [] } });
+    if (recurso === "resumen") return route.fulfill({ json: { discrepancias: 0 } });
+    if (recurso === "padron") {
+      consultas.push({ financiador: id, query: Object.fromEntries(url.searchParams) });
+      return route.fulfill({ json: { count: 1, next: null, previous: null, results: [{ id: 45, numero: "00025", documento: "00123456", nombre: "Persona Ficticia", plan: 31, plan_nombre: "Plan Río", desde: "2026-01-01", vigente: true, derecho: "vigentes" }] } });
+    }
+    return route.fulfill({ json: { count: 0, next: null, previous: null, results: [] } });
+  });
+  return { preferencias, escrituras, consultas };
+}
+
+test("vista: la URL explícita domina y el guardado por teclado persiste sólo columnas y filtros", async ({ page }) => {
+  const { preferencias, escrituras } = await portalPadronMock(page);
+  await page.goto("/financiadores/padron?financiador=21&estado=todos&search=ana&page=3&ordering=-numero&columnas=nombre%2Cnumero%2Cplan");
+  await expect(page.getByRole("button", { name: "Guardar vista" })).toBeVisible();
+  await expect.poll(() => preferencias.length).toBe(0);
+  const guardar = page.getByRole("button", { name: "Guardar vista" });
+  await guardar.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Vista guardada." })).toBeVisible();
+  expect(escrituras).toEqual([{ userId: 9, financiador: "21", body: {
+    columnas: ["nombre", "numero", "plan"], filtros: { estado: "todos" },
+  } }]);
+  expect(escrituras[0].body).not.toHaveProperty("search");
+  expect(escrituras[0].body).not.toHaveProperty("page");
+  expect(escrituras[0].body).not.toHaveProperty("ordering");
+});
+
+test("vista: la entrada nueva hidrata antes de consultar y cambiar filtros no auto-guarda ni repite GET al volver", async ({ page }) => {
+  const { preferencias, escrituras, consultas } = await portalPadronMock(page, { vistas: { "9:21": vistaGuardada } });
+  await page.goto("/financiadores/padron?financiador=21");
+  await expect(page).toHaveURL(/columnas=nombre%2Cnumero%2Cplan/);
+  await expect.poll(() => consultas.length).toBeGreaterThan(0);
+  expect(consultas[0].query).toMatchObject({ estado: "todos", plan: "31", columnas: "nombre,numero,plan" });
+  expect(preferencias).toHaveLength(1);
+
+  await elegirOpcion(page.getByRole("combobox", { name: "Estado", exact: true }), { label: "Sólo registro administrativo" });
+  await page.goBack();
+  await expect.poll(() => escrituras.length).toBe(0);
+  await expect.poll(() => preferencias.length).toBe(1);
+});
+
+test("vista: otra cuenta o financiador sin preferencia conserva defaults; un PUT fallido se anuncia", async ({ page }) => {
+  const first = await portalPadronMock(page, { userId: 10, vistas: { "10:21": vistaGuardada }, fallaGuardado: true });
+  await page.goto("/financiadores/padron?financiador=21");
+  await expect(page).toHaveURL(/columnas=nombre%2Cnumero%2Cplan/);
+  await page.getByRole("button", { name: "Guardar vista" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "No se pudo guardar la vista" })).toBeVisible();
+
+  await page.goto("/financiadores/padron?financiador=22");
+  await expect.poll(() => first.preferencias.filter((x) => x.financiador === "22").length).toBe(1);
+  await expect(page).not.toHaveURL(/columnas=nombre%2Cnumero%2Cplan/);
+  expect(first.escrituras).toHaveLength(1);
+
+  const otraCuenta = await page.context().newPage();
+  const second = await portalPadronMock(otraCuenta, { userId: 11 });
+  await otraCuenta.goto("/financiadores/padron?financiador=21");
+  await expect.poll(() => second.preferencias.length).toBe(1);
+  await expect(otraCuenta).not.toHaveURL(/columnas=nombre%2Cnumero%2Cplan/);
+  expect(second.escrituras).toHaveLength(0);
+  await otraCuenta.close();
+});
+
+test("vista: toolbar wraps at 320px without horizontal page overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await portalPadronMock(page);
+  await page.goto("/financiadores/padron?financiador=21&estado=todos");
+  await expect(page.getByRole("button", { name: "Guardar vista" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test("columnas por teclado, reload y restaurar conservan identidad y acciones", async ({ page }) => {
   await page.goto(`${ruta}?financiador=21&page=2`);
   const columnas = page.getByRole("button", { name: "Columnas visibles" });

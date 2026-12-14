@@ -23,7 +23,7 @@ export default function PadronTabla(props) {
   return <PadronTablaFinanciador key={props.parametros.get("financiador") || ""} {...props} />;
 }
 
-function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onParametrosChange, onFiltrosPendientesChange, planes = VACIO, fichaHref, renderAcciones, barra }) {
+function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onParametrosChange, onFiltrosPendientesChange, planes = VACIO, fichaHref, renderAcciones, barra, guardarVista, puedeGuardarVista, estadoVista }) {
   const [densidad, setDensidad] = useState("comoda");
   // Fases del panel: se monta cerrado, se abre al cuadro siguiente (así hay
   // transición) y al cerrar espera a que termine antes de desmontarse.
@@ -94,8 +94,9 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
       <Icon name="filter" size={15} />Filtros{activos.length > 0 && <span className="rounded-pill bg-accent px-1.5 text-xs font-semibold tabular-nums text-sobre-accent">{activos.length}</span>}
     </button>
     {/* Lo que cambia la vista (no el resultado) va a la derecha, junto a la densidad. */}
-    <div className="ml-auto flex shrink-0 items-center gap-md">
+    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-md">
       <ColumnasPadron elegidas={elegidas} parametros={parametros} onParametrosChange={onParametrosChange} />
+      {guardarVista && <Button type="button" size="sm" variant="secondary" disabled={!puedeGuardarVista} onClick={guardarVista}>Guardar vista</Button>}
       {barra}
     </div>
   </>;
@@ -104,6 +105,7 @@ function PadronTablaFinanciador({ filas, total, paginas, estado, parametros, onP
 
   return <section aria-label="Padrón de afiliados" className="padron-tabla flex min-w-0 items-start">
     <div className="min-w-0 flex-1" aria-busy={estado.cargando || estado.refrescando || undefined}>
+      {estadoVista && <p role={estadoVista.startsWith("No se pudo") ? "alert" : "status"} className="mb-2 text-sm text-texto-suave">{estadoVista}</p>}
       <DataTable titulo="Padrón de afiliados" columnas={columnas} filas={filas} total={total} paginas={paginas} estado={estado} tabla={tabla} mantenerEncabezados adaptable barraUnaLinea vacio={vacio}
         barra={herramientas} subbarra={(activos.length > 0 || pendientes) && <ChipsFiltrosPadron activos={activos} pendientes={pendientes} quitar={quitar} limpiar={limpiar} />} />
     </div>
