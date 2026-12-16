@@ -27,7 +27,7 @@ heartbeats move (see [Verify](#verify)).
 
 | Service (QA) | Command | Why it matters |
 |---|---|---|
-| `plexo-qa-tiempos` | `correr_periodicas correr_tiempos revisar_boxes recordar_turnos alertar_saturacion --intervalo 120` | Engine clock: expires waits and authorizations, boxes, reminders, saturation alerts. |
+| `plexo-qa-tiempos` | `correr_periodicas correr_tiempos revisar_boxes recordar_turnos alertar_saturacion --intervalo 120` | Engine clock: expires waits and authorizations, boxes, reminders, saturation alerts. Pending ops step (#380): append `alertar_tickets_sin_tomar` so unclaimed tickets alert the area coordinator. |
 | `plexo-qa-repartos` | `escuchar_repartos` | Event-driven repartos (LISTEN/NOTIFY plus a durable queue). Feeds Finanzas. |
 | `plexo-qa-costos` | `correr_periodicas procesar_costos --intervalo 120` (`COSTOS_LOTE=100`) | Economic cost recovery, kept apart from the clinical clock. |
 | `plexo-qa-integraciones` | `procesar_integraciones` | Dispatches queued integration POSTs with `Idempotency-Key` and bounded retries. |

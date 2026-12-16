@@ -117,6 +117,34 @@ Cualquier otra transicion se rechaza con un mensaje claro (400). Solo `motor.py`
 
 Se puede solucionar desde «Esperando un dato tuyo» para que un ticket no quede trabado si el solicitante nunca responde.
 
+### Asignacion al area y toma (#380)
+
+El ticket se asigna a un **area**, nunca a una persona. Hasta que alguien lo toma, no tiene responsable y aparece en la bandeja de todos los integrantes del area.
+
+- **Tomar** registra quien lo tomo (`tomado_por`) y cuando (`tomado_en`), ademas del evento `cambio_estado`. El resto del area lo ve como «Tomado por X» y no puede volver a tomarlo.
+- **Derivar** deja el ticket **sin tomar** en el area nueva y reinicia `en_area_desde` (la fecha de llegada al area). Quien lo tomo antes sigue en el historial.
+- **Roles genericos** (`RolArea`, por ejemplo NN1 o NN2): son datos del area y se editan en Configuracion. Cada integrante puede tener un rol. Los roles **no dan permisos**: los permisos siguen saliendo de la membresia y del area.
+- **Coordinador**: es un rol del area marcado como coordinador, con un maximo de uno por area. La alerta llega a quien tenga ese rol en ese momento. Los tickets y eventos guardan personas, no roles: cambiar los integrantes de un rol no altera el historial.
+- **Delegaciones del interior**: se dan de alta como un area mas, desde Configuracion y sin deploy.
+
+#### Alerta por ticket sin tomar
+
+| Pieza | Detalle |
+|---|---|
+| Parametro | `dias_alerta_sin_tomar` por organizacion (`ConfiguracionTicketera`). Valor inicial: 5. Rango: 0 a 365. Se edita en Configuracion → Parametros (solo `admin`) |
+| Cuando avisa | El ticket sigue en Recibido, sin tomar, y pasaron N dias desde `en_area_desde`. Con 0, avisa en la proxima revision |
+| A quien | A los integrantes activos del area con el rol coordinador. Si nadie lo tiene, a los `admin` activos del financiador |
+| Como | Notificacion in-app (campana, `apps.casos.Notificacion`): «Ticket T-00012 sin tomar» |
+| Cuantas veces | Una sola vez por llegada al area (`alerta_sin_tomar_en`). Una derivacion nueva habilita otra alerta |
+| Quien lo corre | La tarea periodica `alertar_tickets_sin_tomar` (`correr_periodicas`). La revision usa dias corridos |
+
+Prueba manual en QA:
+
+1. Poner el parametro en 0.
+2. Crear un ticket.
+3. Correr `python manage.py alertar_tickets_sin_tomar`.
+4. Revisar la campana del coordinador.
+
 ### Comentarios
 
 - Se comenta en cualquier estado salvo Solucionado.
@@ -211,6 +239,7 @@ API bajo `/api/ticketera/`. Listados, alta y contexto reciben `financiador=<id>`
 | `areas/`, `areas/{id}/` | GET, POST, PATCH | Configuracion de areas e integrantes (solo `admin`). Incluye inactivas |
 | `motivos/`, `motivos/{id}/` | GET, POST, PATCH | Configuracion de motivos (solo `admin`). Incluye inactivos |
 | `usuarios/` | GET | Miembros activos del financiador, para elegir integrantes (solo `admin`) |
+| `parametros/` | GET, POST | `dias_alerta_sin_tomar` de la organizacion (solo `admin`; recibe `financiador=<id>`) |
 
 No hay `DELETE` en ningun recurso. Una regla violada responde 400 con `{detail}`. El historial es solo lectura: no hay endpoint que lo modifique, el modelo rechaza `update` y `delete`, y el admin de Django muestra areas, motivos, tickets y eventos solo para lectura.
 
@@ -236,7 +265,8 @@ El catalogo (areas, integrantes, motivos) no usa variables: se cambia desde la p
 
 ## Limitaciones conocidas
 
-- Sin notificaciones: ni el area se entera de un ticket nuevo ni el solicitante de un pedido de dato, salvo que entren a mirar.
+- Notificaciones minimas: solo avisa al coordinador cuando un ticket queda sin tomar (#380). El area no se entera de un ticket nuevo y el solicitante no se entera de un pedido de dato, salvo que entren a mirar.
+- La alerta de ticket sin tomar depende de que el worker periodico corra `alertar_tickets_sin_tomar` (ver [workers](../../entornos/workers-railway.md)).
 - El solicitante de un ticket de un tercero es quien lo cargo: la respuesta al pedido de un dato la escribe esa persona de la mesa de entradas, no el tercero.
 - El motivo de una derivacion queda en el historial y lo ve tambien quien cargo el ticket.
 - Un ticket no se reabre; si el problema vuelve, se carga uno nuevo.
@@ -251,3 +281,4 @@ El catalogo (areas, integrantes, motivos) no usa variables: se cambia desde la p
 - Si la derivacion debe ocultar su motivo al solicitante.
 - Si el area de la mesa de entradas necesita tiempos de respuesta o vencimientos (no hay en esta entrega).
 - Cuando se ofrece la variante para instituciones y el portal del paciente (#358).
+- Las areas y coordinadores definitivos de OSTEL (#380 es tentativo; roles NN1/NN2 y delegaciones como areas).
