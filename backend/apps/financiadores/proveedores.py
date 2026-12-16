@@ -22,7 +22,10 @@ from .importaciones import _leer_archivo, _verificar_zip, limites_importacion
 from .padron import validar_cbu, validar_cuit
 from .permisos import plataforma, requerir_financiador
 
-CAMPOS = ("razon_social", "cuit", "condicion_iva", "rubros", "contacto", "correo_ordenes", "modalidad", "plazo_dias")
+CAMPOS = ("razon_social", "cuit", "condicion_iva", "rubros", "contacto", "correo_ordenes", "modalidad", "plazo_dias", "ingresos_brutos")
+# Columnas de la plantilla Excel (CAMPOS) más los datos que solo se cargan desde la ficha.
+CAMPOS_API = (*CAMPOS, "contactos")
+MAX_CONTACTOS = 15
 SALT = "financiadores.proveedores.v1"
 MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -35,14 +38,33 @@ class PuntoRetiroSerializer(serializers.ModelSerializer):
         fields = ("id", "nombre", "direccion", "activo")
 
 
+class ContactoSerializer(serializers.Serializer):
+    area = serializers.ChoiceField(choices=[("presupuesto", "Presupuesto"), ("facturacion", "Facturación"), ("tesoreria", "Tesorería")])
+    nombre = serializers.CharField(max_length=160)
+    telefono = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    correo = serializers.EmailField(max_length=254, required=False, allow_blank=True, default="")
+
+    def to_internal_value(self, datos):
+        if isinstance(datos, dict) and (extra := set(datos) - set(self.fields)):
+            raise ValidationError({campo: "Campo no admitido." for campo in sorted(extra)})
+        return super().to_internal_value(datos)
+
+    def validate(self, datos):
+        if not datos["telefono"] and not datos["correo"]:
+            raise ValidationError("Cada contacto necesita un teléfono o un correo.")
+        return datos
+
+
 class ProveedorSerializer(serializers.ModelSerializer):
     cuit = serializers.CharField(max_length=16)
     rubros = serializers.ListField(child=serializers.ChoiceField(choices=m.Proveedor.Rubro.choices), min_length=1, max_length=3)
     puntos_retiro = PuntoRetiroSerializer(many=True, required=False, max_length=100)
+    ingresos_brutos = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    contactos = ContactoSerializer(many=True, required=False, max_length=MAX_CONTACTOS)
 
     class Meta:
         model = m.Proveedor
-        fields = ("id", *CAMPOS, "activo", "puntos_retiro")
+        fields = ("id", *CAMPOS_API, "activo", "puntos_retiro")
 
     def validate_cuit(self, valor):
         valor = valor.replace("-", "").replace(" ", "")
@@ -144,7 +166,7 @@ def filas_proveedores(contenido, limite, inicio):
         hoja = libro["Proveedores"]
         hoja.reset_dimensions()
         filas = hoja.iter_rows()
-        if tuple(c.value for c in next(filas, ())) != CAMPOS:
+        if tuple(c.value for c in next(filas, ())) not in (CAMPOS, CAMPOS[:-1]):
             raise ValidationError("Los encabezados no coinciden con la plantilla de proveedores.")
         for numero, celdas in enumerate(filas, 2):
             if numero > limite["filas"] + 1 or monotonic() - inicio > limite["segundos"]:
@@ -263,6 +285,7 @@ class ProveedoresMixin:
         guia = libro.create_sheet("Instrucciones")
         guia.append(["Rubros separados por coma: medicamentos, protesis, ortesis."])
         guia.append(["Modalidad: anticipado o cuenta_corriente. Indicá el plazo en días para cuenta corriente."])
+        guia.append(["Ingresos brutos es opcional. Los contactos por área se cargan desde la ficha del proveedor."])
         guia.append(["El CUIT debe tener 11 dígitos. El archivo solo agrega proveedores nuevos."])
         archivo = BytesIO()
         libro.save(archivo)

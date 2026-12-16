@@ -9,11 +9,15 @@ const CAMPOS = [
   ["razon_social", "Razón social", 200], ["cuit", "CUIT", 16],
   ["condicion_iva", "Condición frente al IVA", 80], ["contacto", "Contacto", 160, "text", false],
   ["correo_ordenes", "Correo para órdenes", 254, "email"],
+  ["ingresos_brutos", "Ingresos brutos", 40, "text", false],
 ];
+const AREAS = { presupuesto: "Presupuesto", facturacion: "Facturación", tesoreria: "Tesorería" };
+const MAX_CONTACTOS = 15;
 const BANCO = [["banco", "Banco", 120], ["titular", "Titular", 200], ["cbu", "CBU", 22]];
 const ETIQUETAS = Object.fromEntries([...CAMPOS, ...BANCO, ["rubros", "Rubros"], ["modalidad", "Modalidad de pago"],
-  ["plazo_dias", "Plazo en días"], ["activo", "Activo"], ["puntos_retiro", "Puntos de retiro"]]);
-const NUEVO = { rubros: [], modalidad: "anticipado", plazo_dias: "", activo: true, puntos_retiro: [] };
+  ["plazo_dias", "Plazo en días"], ["activo", "Activo"], ["puntos_retiro", "Puntos de retiro"],
+  ["contactos", "Contactos por área"]]);
+const NUEVO = { rubros: [], modalidad: "anticipado", plazo_dias: "", activo: true, puntos_retiro: [], contactos: [] };
 
 function ErrorProveedor({ error }) {
   return error && <p role="alert" className="rounded-md bg-badge-error-bg p-3 text-badge-error-fg">{errorFinanciador(error)}</p>;
@@ -93,6 +97,8 @@ function EditarProveedor({ inicial, editar, guardar, onGuardado }) {
   const cambiar = (id, valor) => setDatos((actual) => ({ ...actual, [id]: valor }));
   const cambiarPunto = (indice, campo, valor) => cambiar("puntos_retiro",
     datos.puntos_retiro.map((p, i) => i === indice ? { ...p, [campo]: valor } : p));
+  const cambiarContacto = (indice, campo, valor) => cambiar("contactos",
+    datos.contactos.map((c, i) => i === indice ? { ...c, [campo]: valor } : c));
   async function enviar(e) {
     e.preventDefault();
     setError(null);
@@ -122,6 +128,23 @@ function EditarProveedor({ inicial, editar, guardar, onGuardado }) {
       </Select></Field>
       {datos.modalidad === "cuenta_corriente" && <Field label="Plazo en días"><Input type="number" min={1} max={32767}
         required value={datos.plazo_dias ?? ""} onChange={(e) => cambiar("plazo_dias", e.target.value)} /></Field>}
+      <fieldset className="space-y-3">
+        <legend className="mb-2 font-semibold">Contactos por área</legend>
+        {(datos.contactos || []).map((c, indice) => <div key={indice} className="grid gap-2 rounded-md border border-borde p-3 sm:grid-cols-2">
+          <Field label={`Área del contacto ${indice + 1}`}><Select value={c.area} onChange={(e) => cambiarContacto(indice, "area", e.target.value)}>
+            {Object.entries(AREAS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </Select></Field>
+          <Field label={`Nombre del contacto ${indice + 1}`}><Input required maxLength={160} value={c.nombre}
+            onChange={(e) => cambiarContacto(indice, "nombre", e.target.value)} /></Field>
+          <Field label={`Teléfono del contacto ${indice + 1}`}><Input type="tel" maxLength={40} required={!c.correo} value={c.telefono ?? ""}
+            onChange={(e) => cambiarContacto(indice, "telefono", e.target.value)} /></Field>
+          <Field label={`Correo del contacto ${indice + 1}`}><Input type="email" maxLength={254} required={!c.telefono} value={c.correo ?? ""}
+            onChange={(e) => cambiarContacto(indice, "correo", e.target.value)} /></Field>
+          {editar && <Button type="button" variant="ghost" onClick={() => cambiar("contactos", datos.contactos.filter((_, i) => i !== indice))}>Quitar contacto {indice + 1}</Button>}
+        </div>)}
+        {editar && <Button type="button" variant="secondary" disabled={(datos.contactos || []).length >= MAX_CONTACTOS}
+          onClick={() => cambiar("contactos", [...(datos.contactos || []), { area: "presupuesto", nombre: "", telefono: "", correo: "" }])}>Agregar contacto</Button>}
+      </fieldset>
       <Checkbox label="Proveedor activo" checked={datos.activo} onChange={(e) => cambiar("activo", e.target.checked)} />
       <fieldset className="space-y-3">
         <legend className="mb-2 font-semibold">Puntos de retiro</legend>
@@ -179,7 +202,8 @@ function textoHistorial(valor) {
   if (valor == null || valor === "") return "Sin informar";
   if (typeof valor === "boolean") return valor ? "Sí" : "No";
   if (Array.isArray(valor)) return valor.map((item) => typeof item === "object"
-    ? `${item.nombre} · ${item.direccion} · ${item.activo ? "Activo" : "Inactivo"}`
+    ? item.area ? `${AREAS[item.area] || item.area}: ${item.nombre} · ${[item.telefono, item.correo].filter(Boolean).join(" / ")}`
+      : `${item.nombre} · ${item.direccion} · ${item.activo ? "Activo" : "Inactivo"}`
     : RUBROS[item] || item).join("; ") || "Sin informar";
   return String(valor);
 }
