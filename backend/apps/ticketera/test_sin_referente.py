@@ -248,6 +248,16 @@ class AlertaTests(ApiBase, TestCase):
     def destinatarios(self):
         return sorted(Notificacion.objects.values_list("usuario__email", flat=True))
 
+    def test_derivar_entre_la_lectura_y_el_registro_cancela_la_alerta(self):
+        ticket = self.ticket()
+        llegada = ticket.en_area_desde
+        motor.derivar(ticket, self.usuarios["referente"], self.areas["Informática"], "Corresponde a otra área")
+        self.assertIsNone(motor.registrar_alerta_sin_tomar(
+            ticket, llegada + 6 * DIA, llegada_esperada=llegada))
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.alerta_sin_tomar_en)
+        self.assertNotEqual(ticket.en_area_desde, llegada)
+
     def test_dia_4_no_alerta_y_dia_5_alerta_al_coordinador(self):
         ticket = self.ticket()
         self.assertEqual(self.correr(ticket, 4), 0)

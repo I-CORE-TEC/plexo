@@ -225,9 +225,15 @@ def derivar(ticket, usuario, area, motivo):
 
 
 @transaction.atomic
-def registrar_alerta_sin_tomar(ticket, ahora):
-    """Marca que se avisó por la llegada actual. None si ya no corresponde avisar."""
+def registrar_alerta_sin_tomar(ticket, ahora, llegada_esperada=None):
+    """Marca que se avisó por la llegada actual. None si ya no corresponde avisar.
+
+    `llegada_esperada` es la llegada al área con la que se calculó el plazo: si el ticket
+    se derivó mientras tanto, ese plazo ya no vale.
+    """
     ticket = _bloquear(ticket)
+    if llegada_esperada is not None and ticket.en_area_desde != llegada_esperada:
+        return None
     if ticket.estado != Estado.RECIBIDO or ticket.tomado_por_id or ticket.alerta_sin_tomar_en:
         return None
     Ticket.objects.filter(pk=ticket.pk).update(alerta_sin_tomar_en=ahora)

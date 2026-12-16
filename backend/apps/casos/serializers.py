@@ -11,7 +11,7 @@ class NotificacionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Notificacion
         fields = ["id", "titulo", "detalle", "caso", "enlace", "leida", "creada"]
-        read_only_fields = ["creada"]
+        read_only_fields = ["creada", "enlace"]
 
 
 class ValorCampoSerializer(serializers.ModelSerializer):

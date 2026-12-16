@@ -50,7 +50,9 @@ def alertar_sin_tomar(ahora=None):
             continue
         with transaction.atomic():
             destinatarios = _destinatarios(ticket)
-            if not destinatarios or motor.registrar_alerta_sin_tomar(ticket, ahora) is None:
+            llegada = ticket.en_area_desde
+            if not destinatarios or motor.registrar_alerta_sin_tomar(
+                    ticket, ahora, llegada_esperada=llegada) is None:
                 continue
             transcurridos = max((ahora - ticket.en_area_desde).days, 0)
             Notificacion.objects.bulk_create([
