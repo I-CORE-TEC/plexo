@@ -16,7 +16,6 @@ export default function ParametrosCompras({ ruta, scope, onClose }) {
     try {
       await api.put(ruta, {
         minimo_presupuestos: Number(datos.get("minimo")),
-        umbral_gerencia: datos.get("umbral") || null,
         vigencia_entrega_dias: Number(datos.get("vigencia")),
         aviso_entrega_email: datos.has("aviso_email"),
         motivos_excepcion: datos.get("motivos").split(/\r?\n/).map((linea) => linea.trim()).filter(Boolean),
@@ -34,11 +33,8 @@ export default function ParametrosCompras({ ruta, scope, onClose }) {
     {consulta.isLoading && <Spinner label="Cargando parámetros…" />}
     {consulta.data && <form onSubmit={guardar}>
       <fieldset disabled={ocupado} className="space-y-3">
-        <Field label="Mínimo de proveedores con presupuesto"><Input name="minimo" type="number" min={1} max={32767}
+        <Field label="Mínimo de proveedores con presupuesto" ayuda="De 0 a 5. Con 0 se puede elegir proveedor sin cargar presupuestos."><Input name="minimo" type="number" min={0} max={5}
           required defaultValue={consulta.data.minimo_presupuestos} /></Field>
-        <Field label="Monto desde el que aprueba Gerencia (ARS)" ayuda="Vacío aplica las demás reglas de aprobación únicamente.">
-          <Input name="umbral" type="number" min="0.01" step="0.01" defaultValue={consulta.data.umbral_gerencia ?? ""} />
-        </Field>
         <Field label="Motivos para hacer una excepción" ayuda="Escribí un motivo por línea.">
           <Textarea name="motivos" defaultValue={consulta.data.motivos_excepcion.join("\n")} rows={6} />
         </Field>

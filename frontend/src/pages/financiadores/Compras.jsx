@@ -24,6 +24,7 @@ const MOTIVOS = {
 const ACCIONES = {
   presupuesto_cargado: "Presupuesto cargado", presupuesto_elegido: "Proveedor elegido",
   gerencia_aprobo: "Gerencia aprobó la selección", gerencia_rechazo: "Gerencia rechazó la selección",
+  gerencia_marcada: "Marca de Gerencia activada", gerencia_desmarcada: "Marca de Gerencia retirada",
   seleccion_retirada: "Selección retirada", orden_preparada: "Orden preparada", orden_emitida: "Orden emitida", orden_anulada: "Orden anulada",
   entrega_renovada: "Autorización de entrega renovada", entrega_emitida: "Autorización de entrega emitida",
   entrega_espera_pago: "Esperando pago anticipado", entrega_enviada: "Entrega habilitada para retiro",
@@ -123,6 +124,7 @@ function FichaCompra({ ruta, scope, id, seccionInicial, onClose, actualizarBande
   const [motivo, setMotivo] = useState("");
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
+  const [marcando, setMarcando] = useState(false);
   const consulta = useQuery({ queryKey: [...scope, "detalle", id], queryFn: () => api.get(ruta), gcTime: 0 });
   const c = consulta.data;
   async function confirmar(e) {
@@ -138,6 +140,18 @@ function FichaCompra({ ruta, scope, id, seccionInicial, onClose, actualizarBande
       setError(err);
     } finally {
       setGuardando(false);
+    }
+  }
+  async function marcarGerencia(requiere) {
+    setMarcando(true);
+    setError(null);
+    try {
+      await api.post(`${ruta}marca-gerencia/`, { requiere_gerencia: requiere });
+      await Promise.all([consulta.refetch(), actualizarBandeja()]);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setMarcando(false);
     }
   }
   async function descargarOficio() {
@@ -164,6 +178,9 @@ function FichaCompra({ ruta, scope, id, seccionInicial, onClose, actualizarBande
             <div><dt>Matrícula del prescriptor</dt><dd>{[c.matricula_numero, c.matricula_tipo, c.matricula_provincia].filter(Boolean).join(" · ")}</dd></div>
             {c.amparo_limite && <div><dt>Fecha límite del amparo</dt><dd>{fecha(c.amparo_limite)}</dd></div>}
           </dl>
+          <p>Aprobación de Gerencia · {c.requiere_gerencia ? "Requerida (marca de Auditoría)" : "No requerida"}</p>
+          {c.puede_marcar_gerencia && <Checkbox label="Requiere aprobación de Gerencia" checked={c.requiere_gerencia}
+            disabled={marcando} onChange={(e) => marcarGerencia(e.target.checked)} />}
           {c.tiene_oficio && c.puede_descargar_oficio && <Button variant="secondary" onClick={descargarOficio}>Descargar oficio judicial</Button>}
         </>}
         {seccion === "Recupero" && <>

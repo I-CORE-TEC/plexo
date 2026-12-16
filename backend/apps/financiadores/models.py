@@ -714,6 +714,9 @@ class Proveedor(models.Model):
     condicion_iva = models.CharField(max_length=80)
     rubros = models.JSONField(default=list)
     contacto = models.CharField(max_length=160, blank=True)
+    ingresos_brutos = models.CharField(max_length=40, blank=True, default="", db_default="")
+    # [{"area": "presupuesto"|"facturacion"|"tesoreria", "nombre", "telefono", "correo"}]
+    contactos = models.JSONField(default=list, blank=True)
     correo_ordenes = models.EmailField()
     modalidad = models.CharField(max_length=20, choices=Modalidad.choices)
     plazo_dias = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -800,6 +803,8 @@ class CasoCompra(models.Model):
     cantidad = models.PositiveIntegerField()
     fecha_retiro = models.DateField()
     estado = models.CharField(max_length=24, choices=Estado.choices, default=Estado.POR_COTIZAR)
+    # Auditoría decide por caso si la elección de proveedor pasa por Gerencia (#381).
+    requiere_gerencia = models.BooleanField(default=False, db_default=False)
     motivo_anulacion = models.CharField(max_length=30, choices=MotivoAnulacion.choices, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
 
@@ -831,7 +836,6 @@ def motivos_compra_iniciales():
 class ParametrosCompras(models.Model):
     financiador = models.OneToOneField(Financiador, related_name="parametros_compras", on_delete=models.PROTECT)
     minimo_presupuestos = models.PositiveSmallIntegerField(default=3)
-    umbral_gerencia = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     motivos_excepcion = models.JSONField(default=motivos_compra_iniciales)
     vigencia_entrega_dias = models.PositiveSmallIntegerField(default=30, db_default=30)
     aviso_entrega_email = models.BooleanField(default=True, db_default=True)
@@ -844,12 +848,22 @@ class PresupuestoCompra(models.Model):
     plazo_entrega = models.PositiveSmallIntegerField()
     modalidad = models.CharField(max_length=20, choices=Proveedor.Modalidad.choices)
     plazo_pago = models.PositiveSmallIntegerField(null=True, blank=True)
-    documento_ruta = models.CharField(max_length=255)
+    documento_ruta = models.CharField(max_length=255, blank=True)
+    # Precio informado al elegir proveedor sin presupuestos cargados (mínimo 0 o urgencia).
+    directo = models.BooleanField(default=False, db_default=False)
     cargado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["total", "pk"]
+
+
+class MotivoEleccionCompra(models.TextChoices):
+    PRECIO = "precio", "Precio"
+    RAPIDEZ = "rapidez", "Rapidez"
+    STOCK = "stock", "Stock"
+    FARMACIA_CERCANA = "farmacia_cercana", "Farmacia cercana"
+    OTRO = "otro", "Otro"
 
 
 class SeleccionCompra(models.Model):
@@ -865,8 +879,12 @@ class SeleccionCompra(models.Model):
     estado = models.CharField(max_length=12, choices=Estado.choices)
     motivo_excepcion = models.CharField(max_length=160, blank=True)
     motivo_otro_precio = models.CharField(max_length=500, blank=True)
-    requiere_por_monto = models.BooleanField()
+    motivo_eleccion = models.CharField(max_length=20, choices=MotivoEleccionCompra.choices, blank=True)
+    motivo_eleccion_detalle = models.CharField(max_length=300, blank=True)
+    # Histórico: la aprobación por monto se retiró en #381; las selecciones nuevas quedan en False.
+    requiere_por_monto = models.BooleanField(default=False)
     requiere_por_precio = models.BooleanField()
+    requiere_por_auditoria = models.BooleanField(default=False, db_default=False)
     elegida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", on_delete=models.PROTECT)
     decidida_por = models.ForeignKey(settings.AUTH_USER_MODEL, related_name="+", null=True, on_delete=models.PROTECT)
     motivo_decision = models.CharField(max_length=500, blank=True)

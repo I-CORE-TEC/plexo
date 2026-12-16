@@ -3,7 +3,7 @@ import { Button, Checkbox, Field, Input, Select } from "@/components/ui";
 export const TIPOS_COMPRA = { medicamento: "Medicamento", protesis: "Prótesis", ortesis: "Órtesis" };
 
 export function datosCompraIniciales(tipo = "") {
-  return { tipo_producto: tipo, tiene_recupero: "", matricula_tipo: "nacional", urgente: false, periodos: [] };
+  return { tipo_producto: tipo, tiene_recupero: "", matricula_tipo: "nacional", urgente: false, requiere_gerencia: false, periodos: [] };
 }
 
 export default function DatosPedidoCompra({ datos, cambiar, solicitud, desde, hasta, adjuntos, cambiarAdjunto }) {
@@ -41,6 +41,8 @@ export default function DatosPedidoCompra({ datos, cambiar, solicitud, desde, ha
     </div>
     <Checkbox label="Pedido urgente" checked={solicitud.urgente || datos.urgente} disabled={solicitud.urgente}
       onChange={(e) => cambiar("urgente", e.target.checked)} />
+    <Checkbox label="Requiere aprobación de Gerencia" checked={Boolean(datos.requiere_gerencia)}
+      onChange={(e) => cambiar("requiere_gerencia", e.target.checked)} />
     {solicitud.amparo_limite ? <p>Amparo registrado · Fecha límite {solicitud.amparo_limite.split("-").reverse().join("/")}</p> : <>
       <Field label="Fecha límite del amparo judicial"><Input type="date" value={datos.amparo_limite || ""}
         onChange={(e) => cambiar("amparo_limite", e.target.value)} /></Field>
