@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>PLEXO · OSTEL · Auditoría Médica y Autorizaciones · v2</title>
+<meta name="claude:search" content="Documento funcional del módulo de auditoría y autorizaciones de una obra social: prácticas, internaciones, medicamentos de alto costo y prótesis, con auditoría administrativa, médica, odontológica, Servicio Social y Gerencia. Se recorre con un índice lateral oscuro: mapa por actores, estados, seis flujos con diagramas, siete pantallas propuestas en mockup, reglas de negocio y definiciones a validar. Es una especificación funcional o análisis de requerimientos.">
+<style>
+/* Tokens tomados de frontend/src/styles/tokens.css (tema claro). */
+:root{--accent:#7031c7;--accent-hover:#5b25a6;--accent-soft:#f7f2fd;--accent-100:#e0ccf7;--teal:#007a70;--ink:#1d1930;--medio:#463f63;--muted:#5e5680;--border:#e3ddf2;--canvas:#f8f6fd;--surface:#fff;--info-bg:#ebf9fc;--info-fg:#0a6173;--warn-bg:#fef3c6;--warn-fg:#7b3306;--ok-bg:#e6f6ef;--ok-fg:#0b5d3b;--danger:#9f0712;--danger-bg:#fdecec}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}a{color:var(--accent);text-underline-offset:3px}a:focus-visible{outline:3px solid var(--accent);outline-offset:4px}.skip{position:absolute;left:12px;top:-100px;background:white;padding:12px;z-index:2}.skip:focus{top:12px}.layout{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:100vh}.index{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:32px 22px;background:var(--surface);border-right:1px solid var(--border)}.brand{font-size:25px;font-weight:800;letter-spacing:.08em;color:var(--accent)}.small,.eyebrow{font-size:12px;letter-spacing:.06em}.eyebrow{text-transform:uppercase;font-weight:700;color:var(--muted)}.index h2{font-size:12px;text-transform:uppercase;margin-top:28px;color:var(--muted)}.index a{display:block;padding:7px 0;text-decoration:none;color:var(--ink);font-size:14px}.index a:hover{color:var(--accent)}main{min-width:0;max-width:1440px;width:100%;padding:48px clamp(20px,4vw,64px)}h1,h2,h3,p{margin-top:0}h1{font-size:clamp(30px,4vw,44px);line-height:1.15;letter-spacing:-.035em;margin-bottom:18px}h2{font-size:26px;line-height:1.25}h3{font-size:18px}section{margin-bottom:56px;scroll-margin-top:24px}.intro{max-width:860px;font-size:18px;color:var(--muted)}.meta,.links{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:18px}.badge{display:inline-block;border-radius:7px;padding:3px 10px;font-size:12px;font-weight:650;background:var(--info-bg);color:var(--info-fg)}.pending{background:var(--warn-bg);color:var(--warn-fg)}.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:24px;margin:20px 0}.notes{border-left:3px solid var(--accent);padding:10px 18px;color:var(--medio);font-size:14px}.notes p:last-child{margin-bottom:0}.section-id{color:var(--accent);margin-right:10px}.flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);gap:14px;align-items:stretch}.flow.four{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr)}.step{border:1px solid var(--border);border-radius:10px;padding:16px;background:var(--accent-soft)}.step p{font-size:14px;margin:8px 0 0}.step .who{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700;margin-bottom:4px}.step.decision{background:#fff;border:2px solid var(--accent)}.step.end{background:var(--ok-bg);border-color:#b7e3cd}.arrow{color:var(--accent);font-size:24px;align-self:center}.branch{border:1px dashed var(--accent);padding:14px 16px;margin-top:14px;border-radius:10px;font-size:15px}.branch.alt{border-color:var(--warn-fg);background:#fffbeb}.flow-text{font-size:14px;color:var(--muted);margin:20px 0 0}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px}caption{text-align:left;font-weight:600;margin:16px 0}th,td{text-align:left;padding:12px;border-bottom:1px solid var(--border);vertical-align:top}th{color:var(--muted);font-size:12px}footer{border-top:1px solid var(--border);padding-top:20px;color:var(--muted);font-size:13px}
+ul.tight{margin:0;padding-left:20px}ul.tight li{margin:4px 0}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.glos dt{font-weight:700}.glos dd{margin:0 0 12px;color:var(--medio);font-size:15px}
+/* Mapa por actores */
+.lanes{display:grid;grid-template-columns:150px repeat(6,minmax(120px,1fr));gap:6px;font-size:13px;min-width:980px}.lanes .h{font-weight:700;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:6px}.lanes .lane{font-weight:700;padding:10px 8px;background:var(--canvas);border-radius:8px;display:flex;align-items:center}.lanes .c{padding:8px;border-radius:8px;min-height:44px}.lanes .on{background:var(--accent-soft);border:1px solid var(--accent-100)}.lanes .on b{display:block}.lanes .off{background:transparent}
+.states{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.st{border:1px solid var(--border);border-radius:999px;padding:5px 12px;font-size:13px;background:#fff;font-weight:600}.st.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:#b7e3cd}.st.warn{background:var(--warn-bg);color:var(--warn-fg);border-color:#f5dc8c}.st.bad{background:var(--danger-bg);color:var(--danger);border-color:#f3c1c1}.st-arrow{color:var(--accent)}
+/* Mockups */
+.mock{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff;margin:20px 0;box-shadow:0 8px 24px -16px rgba(29,25,48,.35)}.mock-bar{display:flex;gap:8px;align-items:center;padding:10px 14px;background:var(--ink);color:#fff;font-size:13px}.mock-bar .logo{font-weight:800;letter-spacing:.08em}.mock-bar .ctx{color:#c9c0e0;margin-left:auto}.mock-body{display:grid;grid-template-columns:180px minmax(0,1fr);min-height:320px}.mock-nav{background:#faf8fe;border-right:1px solid var(--border);padding:14px 10px;font-size:13px}.mock-nav span{display:block;padding:7px 10px;border-radius:7px;color:var(--medio)}.mock-nav span.act{background:var(--accent-soft);color:var(--accent);font-weight:700;box-shadow:inset 3px 0 var(--accent)}.mock-main{padding:18px 20px;min-width:0;font-size:14px}.mock-main h4{margin:0 0 4px;font-size:18px}.mock-sub{color:var(--muted);font-size:13px;margin-bottom:14px}.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.fld{border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:13px;color:var(--muted);background:#fff}.btn{display:inline-block;border-radius:8px;padding:7px 12px;font-size:13px;font-weight:650;border:1px solid var(--accent);color:var(--accent);background:#fff}.btn.pri{background:var(--accent);color:#fff}.btn.ghost{border-color:var(--border);color:var(--medio)}.mt{width:100%;border-collapse:collapse;font-size:13px}.mt th{background:#faf8fe;font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding:8px}.mt td{padding:9px 8px}.chip{display:inline-block;border-radius:6px;padding:2px 8px;font-size:11.5px;font-weight:700;background:var(--info-bg);color:var(--info-fg);white-space:nowrap}.chip.warn{background:var(--warn-bg);color:var(--warn-fg)}.chip.ok{background:var(--ok-bg);color:var(--ok-fg)}.chip.bad{background:var(--danger-bg);color:var(--danger)}.chip.vio{background:var(--accent-soft);color:var(--accent)}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}.kpi{border:1px solid var(--border);border-radius:10px;padding:10px 12px}.kpi b{display:block;font-size:22px}.kpi span{font-size:12px;color:var(--muted)}.panel{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:12px}.panel h5{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 10px;font-size:13px}.kv dt{color:var(--muted)}.kv dd{margin:0}.check li{list-style:none;margin:5px 0}.check{padding-left:0;margin:0;font-size:13px}.alertbar{background:var(--danger-bg);color:var(--danger);border:1px solid #f3c1c1;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:650;margin-bottom:12px}.doc{border:1px solid var(--border);border-radius:8px;padding:18px 22px;max-width:640px;margin:0 auto;font-size:13px;background:#fff}.doc .dh{display:flex;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:12px}.doc .sig{margin-top:22px;display:flex;justify-content:flex-end}.doc .sig div{border-top:1px solid var(--ink);padding-top:4px;min-width:200px;text-align:center;font-size:12px}.cmp td.best{background:var(--ok-bg)}.label-prop{font-size:12px;color:var(--muted);margin-top:-8px}
+/* Índice */
+.index{display:flex;flex-direction:column;background:var(--ink);color:#fff;overflow:hidden}.index>.brand{color:#fff;flex-shrink:0}.index>.small{color:#c9c0e0;flex-shrink:0;margin-bottom:0}.index-menu{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#76618e transparent}.index-menu summary{display:none}.index h2{color:#c9c0e0;letter-spacing:.1em;font-size:10px;margin:22px 10px 6px}.index a{color:#e3ddf2;padding:7px 12px;border:1px solid transparent;border-radius:8px;margin:2px 0;line-height:1.4;font-size:13.5px}.index a:hover{background:#302742;color:#fff}.index a:focus-visible{outline-color:#e0ccf7;outline-offset:-3px}.index a[aria-current="location"]{background:#46305e;color:#fff;border-color:#76618e;font-weight:700;box-shadow:inset 3px 0 #e0ccf7}
+@media(max-width:1100px){.flow.four{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}.flow.four .arrow:nth-of-type(4n+4){display:none}.kpis{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.index{position:static;height:auto;border-right:0;padding:20px}.index-menu{overflow:visible}.index-menu summary{display:block;cursor:pointer;padding:10px 12px;border:1px solid #76618e;border-radius:8px;list-style-position:inside}main{padding:28px 18px}.flow,.flow.four{grid-template-columns:1fr}.arrow{transform:rotate(90deg);justify-self:center}.flow.four .arrow{display:block!important}.grid2,.grid3{grid-template-columns:1fr}.mock-body{grid-template-columns:1fr}.mock-nav{display:none}.mock-main{overflow-x:auto}.kv{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{html{scroll-behavior:auto}body{background:white;font-size:10.5pt}.layout{display:block}.index,.skip{display:none}main{max-width:none;padding:0}section{margin-bottom:22px}h1{font-size:26pt}.card,.step,.notes,.mock,.panel{break-inside:avoid}h2,h3{break-after:avoid}.table-wrap{overflow:visible}.lanes{min-width:0;font-size:9pt}th,td{overflow-wrap:anywhere}.flow{gap:6px}a{color:inherit}.mock{box-shadow:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#contenido">Ir al contenido</a>
+<div class="layout">
+<nav class="index" aria-label="Índice del documento">
+  <div class="brand">PLEXO</div>
+  <p class="small">OSTEL · Auditoría Médica y Autorizaciones · v2</p>
+  <details class="index-menu" open><summary>Explorar el documento</summary>
+  <h2>Resumen</h2>
+  <a href="#presentacion">Presentación y alcance</a>
+  <a href="#mapa">Mapa del módulo y estados</a>
+  <a href="#actores">Actores y permisos</a>
+  <h2>Flujos</h2>
+  <a href="#f1">F1 · Ingreso y auditoría administrativa</a>
+  <a href="#f2">F2 · Auditoría profesional y Gerencia</a>
+  <a href="#f3">F3 · Prestador, cierre y comprobante</a>
+  <a href="#f4">F4 · Internaciones y auditoría de terreno</a>
+  <a href="#f5">F5 · Medicamentos de alto costo y prótesis</a>
+  <a href="#f6">F6 · Urgencias, vencimientos y excepciones</a>
+  <h2>Pantallas (propuesta)</h2>
+  <a href="#p1">P1 · Bandeja de autorizaciones</a>
+  <a href="#p2">P2 · Ficha y validaciones</a>
+  <a href="#p3">P3 · Dictamen y prestador</a>
+  <a href="#p4">P4 · Comprobante de autorización</a>
+  <a href="#p5">P5 · Internación</a>
+  <a href="#p6">P6 · Parámetros de auditoría</a>
+  <a href="#p7">P7 · Reportes</a>
+  <h2>Definiciones</h2>
+  <a href="#reglas">Reglas de negocio</a>
+  <a href="#base">Punto de partida en PLEXO</a>
+  <a href="#integracion">Relación con otros módulos</a>
+  <a href="#normativa">Marco normativo</a>
+  <a href="#decisiones">Definiciones a validar</a>
+  <a href="#plan">Plan, entregables y aceptación</a>
+  <a href="#pendientes">Pendientes y riesgos</a>
+  </details>
+</nav>
+
+<main id="contenido">
+
+<!-- ===================== PRESENTACIÓN ===================== -->
+<section id="presentacion" aria-labelledby="titulo">
+  <p class="eyebrow">Documento funcional · Módulo 3 · Etapa 1</p>
+  <h1 id="titulo">Auditoría Médica y Autorizaciones</h1>
+  <div class="meta"><span>Versión 2</span><span class="badge pending">Reemplaza al documento parcial del 20/11/2026</span></div>
+  <p class="intro">Cada pedido de autorización entra por Mesa de Entradas y recorre las áreas que tienen que intervenir: Auditoría Administrativa valida afiliación, cobertura y documentación; Auditoría Médica, Odontológica o Servicio Social evalúan el caso; Gerencia decide las excepciones. PLEXO muestra en qué área está cada pedido, quién lo resolvió y por qué, sugiere el prestador según convenio y domicilio del afiliado, y emite el comprobante de autorización.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Qué resuelve</h2>
+      <ul class="tight">
+        <li>Una bandeja por área con todos los pedidos de autorización, ordenados por urgencia y por plazo.</li>
+        <li>Validación automática contra el padrón <strong>a la fecha de la solicitud</strong>: vigencia, período de gracia por motivo de baja, plan, topes, coseguro y capitación.</li>
+        <li>Circuito entre <strong>Auditoría Administrativa, Médica, Odontológica, Servicio Social y Gerencia</strong>, con observaciones, rechazos con motivo y cierre administrativo.</li>
+        <li><strong>Prestador sugerido</strong> según convenios vigentes, cercanía al domicilio del afiliado y arancel.</li>
+        <li>Comprobante de autorización numerado, con vigencia, y nota de negativa para el afiliado.</li>
+        <li>Internaciones con <strong>auditoría de terreno</strong> e informe para Liquidaciones.</li>
+        <li>Pase a Compras de los medicamentos de alto costo y las prótesis autorizados.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Qué queda fuera</h2>
+      <ul class="tight">
+        <li>Facturación de prestadores, débitos, retenciones y cierre del período: corresponden a Liquidaciones (Módulo 4) y a la parte contable (Módulo 8).</li>
+        <li>Circuito completo de reintegros al afiliado: lo lleva el Módulo 4. Auditoría sólo emite el dictamen de los reintegros complejos que le derivan.</li>
+        <li>Validación del CBU y pago: Tesorería.</li>
+        <li>Prestaciones por discapacidad e integración escolar: Servicio Social las identifica y las deriva al Módulo 5.</li>
+        <li>Criterios clínicos automáticos: PLEXO no decide si una práctica corresponde. Muestra la información y el auditor resuelve.</li>
+        <li>Firma digital certificada: la decisión queda firmada por el usuario que la toma, con fecha y hora en el historial.</li>
+        <li>Intercambio en línea con prestadores (portal de prestadores) y lectura automática de documentos.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Vocabulario del módulo</h2>
+    <dl class="glos grid2">
+      <div><dt>Solicitud de autorización</dt><dd>El pedido de una práctica, una internación, un medicamento de alto costo o una prótesis para un afiliado, desde que entra por Mesa de Entradas hasta que se cierra.</dd>
+      <dt>Auditoría Administrativa</dt><dd>Área que recibe la solicitud, controla la documentación, la afiliación y la cobertura, la deriva si hace falta y cierra el proceso.</dd>
+      <dt>Auditoría profesional</dt><dd>La evaluación de un médico, un odontólogo o un profesional de Servicio Social sobre la pertinencia del pedido.</dd>
+      <dt>Prestación capitada</dt><dd>Práctica que un prestador cubre por un pago fijo por afiliado, dentro de un contrato de cápita y una zona. No se autoriza a otro prestador salvo excepción.</dd></div>
+      <div><dt>Rechazo conformado</dt><dd>Constancia del prestador capitado de que no puede realizar la prestación. Habilita a autorizarla a otro prestador.</dd>
+      <dt>Auditoría de terreno</dt><dd>Visita de un auditor médico al afiliado internado. Su informe acompaña la factura de la internación en Liquidaciones.</dd>
+      <dt>Comprobante de autorización</dt><dd>Documento numerado que habilita al prestador a realizar la prestación al afiliado, con cantidad y vigencia.</dd>
+      <dt>Autorización a posteriori</dt><dd>Autorización que se registra después de una prestación urgente que no podía esperar.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<!-- ===================== MAPA ===================== -->
+<section id="mapa" aria-labelledby="titulo-mapa">
+  <p class="eyebrow">Cómo está planteado</p>
+  <h2 id="titulo-mapa">Mapa del módulo: quién hace qué, de punta a punta</h2>
+  <p>Auditoría Administrativa es la dueña de la solicitud: la recibe, la deriva y la cierra. Las demás áreas intervienen en un paso y la devuelven. Cada columna corresponde a un flujo de este documento.</p>
+  <div class="card table-wrap">
+    <div class="lanes" role="table" aria-label="Pasos del circuito por actor y por flujo">
+      <div class="h" role="columnheader">Actor</div><div class="h" role="columnheader">F1 · Ingreso</div><div class="h" role="columnheader">F2 · Dictamen</div><div class="h" role="columnheader">F3 · Cierre</div><div class="h" role="columnheader">F4 · Internación</div><div class="h" role="columnheader">F5 · Alto costo</div><div class="h" role="columnheader">F6 · Urgencias</div>
+
+      <div class="lane">Mesa de Entradas</div><div class="c on"><b>Recibe el pedido</b>Digital o presencial. Marca urgencia o amparo.</div><div class="c off"></div><div class="c on"><b>Entrega el resultado</b>Comprobante o nota de negativa al afiliado.</div><div class="c off"></div><div class="c off"></div><div class="c on"><b>Coloca la alerta</b>Al recibir el pedido.</div>
+
+      <div class="lane">Auditoría Administrativa</div><div class="c on"><b>Controla y valida</b>Documentación, padrón, cobertura, topes y capitación.</div><div class="c on"><b>Clasifica y deriva</b>O resuelve si no requiere dictamen.</div><div class="c on"><b>Cierra</b>Emite el comprobante.</div><div class="c on"><b>Carga la internación</b>Datos de ingreso e institución.</div><div class="c off"></div><div class="c on"><b>Regulariza</b>Autorización a posteriori.</div>
+
+      <div class="lane">Auditoría Médica u Odontológica</div><div class="c off"></div><div class="c on"><b>Evalúa</b>Autoriza, observa, rechaza o deriva a Gerencia.</div><div class="c on"><b>Elige el prestador</b>Entre los sugeridos.</div><div class="c on"><b>Audita en terreno</b>Informe con fecha y observaciones.</div><div class="c on"><b>Autoriza e indica recupero</b>Y si pasa por Gerencia.</div><div class="c off"></div>
+
+      <div class="lane">Servicio Social</div><div class="c off"></div><div class="c on"><b>Evalúa</b>Discapacidad e integración. Deriva al Módulo 5.</div><div class="c on"><b>Elige el prestador</b>Según domicilio.</div><div class="c off"></div><div class="c off"></div><div class="c off"></div>
+
+      <div class="lane">Gerencia</div><div class="c on"><b>Libera capitadas</b>Sin rechazo conformado.</div><div class="c on"><b>Decide excepciones</b>Autoriza o rechaza.</div><div class="c off"></div><div class="c off"></div><div class="c on"><b>Aprueba</b>Cuando Auditoría lo marca.</div><div class="c off"></div>
+
+      <div class="lane">Otros módulos</div><div class="c on"><b>Padrón (M1)</b>Derechos a la fecha.</div><div class="c off"></div><div class="c on"><b>Liquidaciones (M4)</b>Recibe lo autorizado.</div><div class="c on"><b>Liquidaciones (M4)</b>Recibe el informe.</div><div class="c on"><b>Compras (M6)</b>Crea el caso de compra.</div><div class="c off"></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Estados de la solicitud</h3>
+      <div class="states" aria-label="Secuencia de estados de la solicitud">
+        <span class="st">Ingresada</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">En auditoría administrativa</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">En auditoría profesional</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">En Gerencia</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">En cierre</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st ok">Autorizada</span><span class="st-arrow" aria-hidden="true">/</span>
+        <span class="st ok">Autorizada parcial</span><span class="st-arrow" aria-hidden="true">/</span>
+        <span class="st bad">Rechazada</span>
+      </div>
+      <p class="flow-text">Salidas laterales: <span class="st warn">Observada</span> (pendiente de información del afiliado o del prestador; vuelve al área que la observó), <span class="st bad">Anulada</span> con motivo. «En Gerencia» aparece sólo si un área la deriva o si es capitada sin rechazo conformado.</p>
+    </div>
+    <div class="card">
+      <h3>Estados de una autorización emitida</h3>
+      <div class="states" aria-label="Secuencia de estados de una autorización emitida">
+        <span class="st ok">Vigente</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st">Usada parcialmente</span><span class="st-arrow" aria-hidden="true">→</span>
+        <span class="st ok">Usada</span>
+      </div>
+      <p class="flow-text">Salidas laterales: <span class="st bad">Vencida</span> sin usar a los 30 días de la solicitud (configurable) y <span class="st bad">Anulada</span> con motivo. Para seguir hace falta una solicitud nueva, que queda enlazada a la anterior.</p>
+    </div>
+  </div>
+  <div class="notes"><p>Las etapas muestran <strong>en qué área está</strong> la solicitud; el estado muestra <strong>cómo terminó</strong>. Una solicitud puede pasar varias veces por la misma área (por ejemplo, observada por Auditoría Médica, completada por el afiliado y vuelta a evaluar), y cada paso queda en el historial con quién, cuándo y por qué.</p></div>
+</section>
+
+<!-- ===================== ACTORES ===================== -->
+<section id="actores" aria-labelledby="titulo-actores">
+  <p class="eyebrow">Quién interviene</p>
+  <h2 id="titulo-actores">Actores y permisos</h2>
+  <p>Según OSTEL auditan médicos, odontólogos, profesionales de Servicio Social y administrativos especializados. Los permisos se asignan por persona. Cada perfil es un punto de partida que OSTEL puede ajustar.</p>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Perfil</th><th>Qué hace en el módulo</th><th>Permisos principales</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Mesa de Entradas</strong></td><td>Recibe el pedido digital o presencial, adjunta la documentación, coloca la alerta de urgencia o amparo y entrega el resultado al afiliado.</td><td>Crear solicitud desde el ticket · Adjuntar · Marcar alerta · Ver estado (en Módulo 2)</td></tr>
+        <tr><td><strong>Auditor Administrativo</strong></td><td>Controla la documentación, revisa las validaciones de padrón y cobertura, clasifica, deriva, resuelve lo que no requiere dictamen profesional, carga internaciones y cierra.</td><td>Ver bandeja · Observar · Derivar · Resolver sin dictamen · Cerrar y emitir comprobante · Anular</td></tr>
+        <tr><td><strong>Auditor Médico</strong></td><td>Evalúa prácticas, internaciones, medicamentos y prótesis. Elige el prestador, hace la auditoría de terreno e indica recupero y paso por Gerencia en alto costo.</td><td>Leer documentación clínica · Dictaminar · Elegir prestador · Informe de terreno · Derivar a Gerencia</td></tr>
+        <tr><td><strong>Auditor Odontológico</strong></td><td>Lo mismo que el Auditor Médico, para prestaciones odontológicas.</td><td>Igual al Auditor Médico, para su área</td></tr>
+        <tr><td><strong>Servicio Social</strong></td><td>Evalúa pedidos de discapacidad e integración, elige el prestador según domicilio y deriva al Módulo 5 lo que es integración.</td><td>Leer documentación · Dictaminar · Elegir prestador · Derivar a Integración</td></tr>
+        <tr><td><strong>Gerencia</strong></td><td>Decide las excepciones que le derivan y libera prestaciones capitadas sin rechazo conformado.</td><td>Autorizar o rechazar excepciones</td></tr>
+        <tr><td><strong>Consulta</strong></td><td>Liquidaciones, Compras o Contabilidad ven solicitudes y autorizaciones sin modificarlas y sin acceso al contenido clínico.</td><td>Sólo lectura administrativa</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="notes"><p><strong>Contenido clínico reservado:</strong> la indicación médica, los estudios y la historia clínica sólo los ven los perfiles profesionales designados. Leer y resolver son permisos separados, como ya funciona hoy en PLEXO. Los motivos y observaciones administrativas no deben contener datos clínicos.</p>
+  <p><strong>Separación de funciones:</strong> quien deriva una solicitud a Gerencia no puede aprobarla como Gerencia.</p></div>
+</section>
+
+<!-- ===================== F1 ===================== -->
+<section id="f1" aria-labelledby="titulo-f1">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f1"><span class="section-id">F1</span>Ingreso y auditoría administrativa</h2>
+  <p>El pedido entra por Mesa de Entradas, en forma digital o presencial. Auditoría Administrativa controla la documentación y PLEXO muestra el resultado de las validaciones de afiliación y cobertura para decidir el paso siguiente.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F1">
+      <div class="step"><span class="who">Mesa de Entradas</span><strong>1. Recibe el pedido</strong><p>Desde el ticket: afiliado, tipo de pedido, indicación médica y adjuntos. Si corresponde, marca <em>Urgente</em> o <em>Amparo</em>.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">PLEXO</span><strong>2. Valida</strong><p>Padrón a la fecha de solicitud, plan, tope, coseguro, capitación y si la prestación requiere autorización. <a href="#p2">Ver P2</a></p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">Auditoría Administrativa</span><strong>3. Controla la documentación</strong><p>Indicación completa y no vencida, y lo que pida el tipo de pedido. Marca OK o la observa.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">Auditoría Administrativa</span><strong>4. Clasifica y deriva</strong><p>Auditoría Médica, Odontológica o Servicio Social (F2), o resuelve si la prestación no requiere dictamen.</p></div>
+    </div>
+    <div class="branch alt"><strong>Si falta documentación:</strong> la solicitud queda «Observada» con el detalle de lo que falta y el ticket vuelve a Mesa de Entradas para avisar al afiliado. Al completarse, vuelve a Auditoría Administrativa.</div>
+    <div class="branch alt"><strong>Si la prestación está capitada:</strong> se pide el rechazo conformado del prestador capitado. Con el rechazo adjunto sigue el circuito; sin él, sólo Gerencia puede liberarla.</div>
+    <div class="branch alt"><strong>Si el afiliado no tiene cobertura a la fecha de la solicitud</strong> (o el plan no cubre la prestación, o superó el tope): PLEXO lo advierte con el motivo. Auditoría Administrativa rechaza o deriva a Gerencia como excepción.</div>
+    <div class="branch"><strong>Si la prestación no requiere autorización:</strong> PLEXO lo informa al cargar el pedido y no se abre solicitud. Mesa de Entradas se lo comunica al afiliado.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> Mesa de Entradas recibe → PLEXO valida padrón y cobertura → Auditoría Administrativa controla documentación (falta: observada · capitada sin rechazo: Gerencia · sin cobertura: rechazo o excepción) → clasifica y deriva al área profesional o resuelve.</p>
+  </div>
+  <div class="notes">
+    <p><strong>Qué se carga:</strong> fecha de solicitud, afiliado (nombre, número, sexo, edad, plan, grupo familiar), tipo de pedido (práctica ambulatoria, internación, medicamento de alto costo, prótesis u órtesis, odontología), prestaciones del nomenclador con cantidad, médico solicitante y matrícula, diagnóstico con código CIE-10 (opcional: lo puede completar otra área), prestador propuesto por el afiliado si lo hay, y adjuntos.</p>
+    <p><strong>Afiliados en trámite:</strong> un Futuro Afiliado puede pedir autorizaciones: según OSTEL tiene cobertura completa desde que inicia el trámite. PLEXO lo muestra con la marca «En trámite».</p>
+    <p><strong>Afiliados con CUD:</strong> la ficha muestra el CUD y su vencimiento, tomados del padrón. Si está vencido, PLEXO lo advierte.</p>
+  </div>
+</section>
+
+<!-- ===================== F2 ===================== -->
+<section id="f2" aria-labelledby="titulo-f2">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f2"><span class="section-id">F2</span>Auditoría profesional y Gerencia</h2>
+  <p>El área profesional evalúa el caso con la documentación clínica. Puede autorizar, pedir más información, rechazar con motivo o derivar a Gerencia. En todos los casos la solicitud vuelve a Auditoría Administrativa para el cierre.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F2">
+      <div class="step"><span class="who">Auditoría Médica, Odontológica o Servicio Social</span><strong>1. Toma la solicitud</strong><p>Desde la bandeja de su área. Ve la documentación clínica y las validaciones de F1.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">Profesional</span><strong>2. Dictamina</strong><p>Autoriza (total o parcial), observa, rechaza con motivo o deriva a Gerencia. <a href="#p3">Ver P3</a></p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">Profesional</span><strong>3. Elige el prestador</strong><p>Entre los que PLEXO sugiere según convenio, domicilio y arancel (F3).</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">PLEXO</span><strong>4. Devuelve a Auditoría Administrativa</strong><p>La solicitud queda «En cierre».</p></div>
+    </div>
+    <div class="branch"><strong>Si deriva a Gerencia:</strong> el profesional indica el motivo. Gerencia autoriza o rechaza; si autoriza, la solicitud vuelve al paso 3. El paso por Gerencia lo decide el área según el caso, no un monto.</div>
+    <div class="branch alt"><strong>Si observa:</strong> la solicitud queda «Observada» con lo que falta (por ejemplo, un estudio que avale la patología). Al completarse, vuelve al mismo profesional.</div>
+    <div class="branch alt"><strong>Si rechaza:</strong> el motivo se elige de una lista y se puede ampliar con texto. Pasa a Auditoría Administrativa, que cierra con la nota de negativa.</div>
+    <div class="branch"><strong>Servicio Social e integración:</strong> si el pedido es de integración, Servicio Social lo marca y lo deriva al Módulo 5. La solicitud queda cerrada como «Derivada a Integración».</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> el área toma la solicitud → dictamina (observa: vuelve al afiliado · deriva: Gerencia decide · rechaza: cierre con negativa · integración: Módulo 5) → autoriza y elige prestador → vuelve a Auditoría Administrativa para el cierre.</p>
+  </div>
+  <div class="notes">
+    <p><strong>Dictamen de reintegros:</strong> cuando Liquidaciones (Módulo 4) deriva un reintegro complejo o una excepción, llega a esta bandeja como una solicitud de tipo «Reintegro». El profesional o Gerencia dictamina y la devuelve a Liquidaciones. El resto del circuito del reintegro sigue en el Módulo 4.</p>
+  </div>
+</section>
+
+<!-- ===================== F3 ===================== -->
+<section id="f3" aria-labelledby="titulo-f3">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f3"><span class="section-id">F3</span>Prestador, cierre y comprobante de autorización</h2>
+  <p>La auditoría determina qué prestador hace la prestación, según los contratos vigentes en la zona donde vive el afiliado. Auditoría Administrativa cierra el proceso, PLEXO emite el comprobante y Mesa de Entradas se lo entrega al afiliado.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F3">
+      <div class="step"><span class="who">PLEXO</span><strong>1. Sugiere prestadores</strong><p>Con convenio vigente para esas prestaciones, ordenados por cercanía al domicilio del afiliado y por arancel.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">Profesional</span><strong>2. Elige</strong><p>Si no elige el primero de la lista, indica el motivo.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">Auditoría Administrativa</span><strong>3. Cierra</strong><p>Revisa que esté completa y cierra. La solicitud queda «Autorizada» o «Rechazada».</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">PLEXO → Mesa de Entradas</span><strong>4. Emite y avisa</strong><p>Comprobante AUT-AAAA-NNNN o nota de negativa, en el ticket del afiliado. <a href="#p4">Ver P4</a></p></div>
+    </div>
+    <div class="branch alt"><strong>Si no hay prestador con convenio en la zona:</strong> PLEXO amplía la búsqueda al resto de los prestadores con convenio y lo indica. Si no hay ninguno, el profesional deriva a Gerencia.</div>
+    <div class="branch"><strong>Prestaciones que resuelve Auditoría Administrativa sola</strong> (las que no requieren dictamen profesional): elige el prestador ella misma y cierra en el mismo paso.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> PLEXO sugiere prestadores por cercanía y arancel → el profesional elige (motivo si no es el primero; sin prestador: Gerencia) → Auditoría Administrativa cierra → PLEXO emite comprobante o negativa y avisa por el ticket.</p>
+  </div>
+  <div class="notes">
+    <p><strong>El comprobante lleva:</strong> número, fecha de solicitud y de autorización, afiliado (nombre, documento, número, plan), prestaciones con código del nomenclador y cantidad autorizada, prestador e institución, coseguro a cargo del afiliado si corresponde, vigencia, observaciones para el prestador y usuario que autorizó.</p>
+    <p><strong>Vigencia:</strong> según OSTEL, la prestación debe realizarse dentro de los 30 días de la fecha de solicitud (configurable). Vencida sin usar, la autorización pasa a «Vencida».</p>
+    <p><strong>Para Liquidaciones:</strong> cada autorización emitida queda disponible para el control de la factura del prestador (Módulo 4): número, prestador, prestaciones, cantidad y vigencia.</p>
+  </div>
+</section>
+
+<!-- ===================== F4 ===================== -->
+<section id="f4" aria-labelledby="titulo-f4">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f4"><span class="section-id">F4</span>Internaciones y auditoría de terreno</h2>
+  <p>Las internaciones llegan por envío electrónico del prestador o se cargan a mano. Además del circuito de F1 a F3, Auditoría Médica decide si requiere auditoría de terreno y carga su informe, que viaja a Liquidaciones para el momento del pago.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F4">
+      <div class="step"><span class="who">Mesa de Entradas o Auditoría Administrativa</span><strong>1. Registra la internación</strong><p>Fecha, afiliado, institución (pública o privada), médico solicitante y diagnóstico CIE-10. <a href="#p5">Ver P5</a></p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">PLEXO + Auditoría Administrativa</span><strong>2. Valida</strong><p>Padrón, plan y capitación (con rechazo conformado del prestador de cápita si corresponde).</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">Auditoría Médica</span><strong>3. ¿Auditoría de terreno?</strong><p>Sí o no. Si sí, queda la tarea pendiente en su bandeja.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">Auditoría Médica</span><strong>4. Carga el informe</strong><p>Fecha de la visita, observaciones y auditor. Pasa a Liquidaciones.</p></div>
+    </div>
+    <div class="branch"><strong>Internación de urgencia:</strong> se registra cuando el prestador la informa y se autoriza a posteriori (F6). La auditoría de terreno puede hacerse con el afiliado todavía internado.</div>
+    <div class="branch alt"><strong>Prórroga de la internación:</strong> se registra como una nueva solicitud enlazada a la internación, con los días pedidos.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> registrar internación → validar padrón, plan y capitación → ¿auditoría de terreno? sí: visita e informe · no: sigue → autorizar (F2 y F3) → el informe queda disponible para Liquidaciones.</p>
+  </div>
+  <div class="notes">
+    <p><strong>Ingreso electrónico:</strong> mientras no exista el portal de prestadores, el envío electrónico del prestador llega por correo o por el canal digital de Mesa de Entradas y se carga a partir del ticket. La integración directa queda fuera de esta etapa.</p>
+    <p><strong>Contenido del informe:</strong> el texto clínico del informe es reservado a Auditoría Médica. Liquidaciones ve que existe, su fecha, el auditor y una conclusión administrativa (por ejemplo, «días reconocidos»).</p>
+  </div>
+</section>
+
+<!-- ===================== F5 ===================== -->
+<section id="f5" aria-labelledby="titulo-f5">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f5"><span class="section-id">F5</span>Medicamentos de alto costo y prótesis</h2>
+  <p>Los pedidos de medicamentos de alto costo, prótesis y órtesis siempre pasan por Auditoría Médica. Si los autoriza, no se elige prestador: PLEXO crea el caso de compra en el Módulo 6 y Compras consigue el producto.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow four" aria-label="Pasos del flujo F5">
+      <div class="step"><span class="who">Auditoría Administrativa</span><strong>1. Controla y deriva</strong><p>Como en F1. Medicamentos y prótesis van siempre a Auditoría Médica.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step decision"><span class="who">Auditoría Médica</span><strong>2. Evalúa</strong><p>Autoriza o rechaza. Indica producto, cantidad y, en tratamientos crónicos, los períodos de entrega.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">Auditoría Médica</span><strong>3. Marca recupero y Gerencia</strong><p>Con recupero (y bajo qué resolución) o sin recupero. Si requiere aprobación de Gerencia.</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">PLEXO</span><strong>4. Crea el caso de compra</strong><p>Al cerrar, el caso aparece en la bandeja de Compras «Por cotizar».</p></div>
+    </div>
+    <div class="branch alt"><strong>Si rechaza:</strong> pasa a Auditoría Administrativa, que cierra con la nota de negativa, como dice el documento de OSTEL. No se crea caso de compra.</div>
+    <div class="branch"><strong>Si marca Gerencia:</strong> Gerencia aprueba antes de que se cree el caso de compra. Es la marca que Compras usa para saber si la compra requiere aprobación.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> Auditoría Administrativa controla → Auditoría Médica evalúa (rechaza: cierre con negativa) → autoriza, marca recupero y Gerencia → cierre → PLEXO crea el caso de compra en el Módulo 6.</p>
+  </div>
+  <div class="notes">
+    <p><strong>Ya construido del lado de Compras:</strong> el caso de compra, la marca de recupero y los datos de la prescripción (CUIR, matrícula, diagnóstico) se implementaron en el Módulo 6. Este módulo tiene que entregarlos completos al cerrar la autorización.</p>
+  </div>
+</section>
+
+<!-- ===================== F6 ===================== -->
+<section id="f6" aria-labelledby="titulo-f6">
+  <p class="eyebrow">Flujos</p>
+  <h2 id="titulo-f6"><span class="section-id">F6</span>Urgencias, vencimientos y excepciones</h2>
+  <p>Las urgencias no esperan a la autorización: se prestan y se regularizan después. Una alerta colocada al recibir el pedido lo prioriza en todas las bandejas. Las excepciones permiten anular o renovar sin perder la historia.</p>
+  <span class="badge">Propuesta</span>
+  <div class="card">
+    <div class="flow" aria-label="Pasos del flujo F6">
+      <div class="step"><span class="who">Prestador o Mesa de Entradas</span><strong>1. Informa la urgencia</strong><p>La prestación ya se hizo o se está haciendo (por ejemplo, una internación por guardia).</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><span class="who">Auditoría Administrativa</span><strong>2. Registra a posteriori</strong><p>Hasta el día hábil siguiente (configurable). Marca «A posteriori».</p></div>
+      <span class="arrow" aria-hidden="true">→</span>
+      <div class="step end"><span class="who">Auditoría</span><strong>3. Evalúa y cierra</strong><p>Mismo circuito de F1 a F3, primero en la bandeja.</p></div>
+    </div>
+    <div class="branch alt"><strong>Fuera de plazo:</strong> PLEXO permite registrarla igual, con la marca «Fuera de plazo» y motivo obligatorio. Gerencia decide si la reconoce.</div>
+    <div class="branch alt"><strong>Amparo judicial:</strong> exige el oficio adjunto y la fecha límite que fija el juzgado. La solicitud va primero en todas las bandejas con cuenta regresiva.</div>
+    <div class="branch alt"><strong>Vencimiento:</strong> una autorización no usada dentro de su vigencia pasa a «Vencida». Si el afiliado la necesita, se abre una solicitud nueva enlazada, que puede tomar la documentación de la anterior si sigue vigente.</div>
+    <div class="branch alt"><strong>Anulación:</strong> Auditoría Administrativa anula con motivo (desistimiento, error de carga, baja o fallecimiento del afiliado, cambio de indicación). Nada se borra.</div>
+    <p class="flow-text"><strong>Recorrido textual:</strong> urgencia informada → registro a posteriori dentro del plazo (fuera de plazo: con motivo y Gerencia) → evaluación y cierre con prioridad. Excepciones: amparo con oficio y fecha límite; vencida: solicitud nueva enlazada; anulación con motivo.</p>
+  </div>
+  <div class="notes">
+    <p><strong>Guardia de derivación:</strong> OSTEL comentó que algunas obras sociales tienen una guardia que autoriza las internaciones en el momento. Si OSTEL la tiene, es un usuario de Auditoría con acceso fuera de horario; no cambia el circuito.</p>
+  </div>
+</section>
+
+<!-- ===================== P1 ===================== -->
+<section id="p1" aria-labelledby="titulo-p1">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p1"><span class="section-id">P1</span>Bandeja de autorizaciones</h2>
+  <p>Cada área ve las solicitudes que tiene que mover hoy, primero las urgencias y los amparos, después las que están por vencer su plazo. Relacionada con F1, F2 y F6.</p>
+  <p class="label-prop">Propuesta · Mockup con datos ficticios</p>
+  <div class="mock" role="img" aria-label="Mockup de la bandeja de autorizaciones">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Auditoría</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span class="act">Bandeja</span><span>Internaciones</span><span>Autorizaciones emitidas</span><span>Reportes</span><span>Parámetros</span></div>
+      <div class="mock-main">
+        <h4>Bandeja de Auditoría Médica</h4>
+        <div class="mock-sub">9 solicitudes en el área · 2 con alerta · 1 con plazo vencido</div>
+        <div class="tools"><span class="fld">Buscar afiliado o n.º de solicitud…</span><span class="fld">Área: Auditoría Médica ▾</span><span class="fld">Tipo: Todos ▾</span><span class="fld">☐ Sólo mías</span></div>
+        <div class="table-wrap"><table class="mt">
+          <thead><tr><th>Solicitud</th><th>Alerta</th><th>Afiliado</th><th>Pedido</th><th>Etapa</th><th>Validaciones</th><th>Plazo</th></tr></thead>
+          <tbody>
+            <tr><td>SA-0412</td><td><span class="chip bad">Amparo · vence en 2 días</span></td><td>Pereyra, Lucía</td><td>Prótesis de rodilla</td><td>En auditoría profesional</td><td><span class="chip ok">Sin advertencias</span></td><td>Hoy</td></tr>
+            <tr><td>SA-0409</td><td><span class="chip warn">Urgente · a posteriori</span></td><td>Ruiz, Pablo</td><td>Internación clínica</td><td>En auditoría profesional</td><td><span class="chip warn">Capitada · rechazo adjunto</span></td><td>Hoy</td></tr>
+            <tr><td>SA-0401</td><td>—</td><td>Sosa, Marta</td><td>Resonancia de columna</td><td>Observada</td><td><span class="chip ok">Sin advertencias</span></td><td>Espera al afiliado</td></tr>
+            <tr><td>SA-0398</td><td>—</td><td>Gómez, Ana</td><td>Adalimumab 40 mg × 2</td><td>En Gerencia</td><td><span class="chip warn">Tope anual al 80 %</span></td><td>Mañana</td></tr>
+            <tr><td>SA-0390</td><td>—</td><td>Benítez, Raúl</td><td>Ecografía Doppler</td><td>En auditoría profesional</td><td><span class="chip vio">En trámite de afiliación</span></td><td><span class="chip bad">Vencido hace 1 día</span></td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>Las solicitudes con alerta van siempre primero; después, por plazo de respuesta. El plazo por área es un parámetro. Cada estado y cada advertencia se muestra con texto, no sólo con color. Al abrir una solicitud se ve su ficha (P2) con pestañas: Pedido · Validaciones · Documentación · Dictamen · Comprobante · Historial.</p></div>
+</section>
+
+<!-- ===================== P2 ===================== -->
+<section id="p2" aria-labelledby="titulo-p2">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p2"><span class="section-id">P2</span>Ficha de la solicitud y validaciones</h2>
+  <p>Auditoría Administrativa ve en un solo lugar qué cumple y qué no, y decide si observa, deriva o resuelve. Relacionada con F1.</p>
+  <p class="label-prop">Propuesta · Mockup con datos ficticios</p>
+  <div class="mock" role="img" aria-label="Mockup de la ficha de la solicitud con el panel de validaciones">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Auditoría › SA-0398</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span class="act">Bandeja</span><span>Internaciones</span><span>Autorizaciones emitidas</span><span>Reportes</span><span>Parámetros</span></div>
+      <div class="mock-main">
+        <h4>SA-0398 · Adalimumab 40 mg × 2</h4>
+        <div class="mock-sub">Gómez, Ana · Afiliado 000456/00 · Plan Ejemplo · Solicitada el 04/01/2027 · Medicamento de alto costo</div>
+        <div class="grid2">
+          <div class="panel"><h5>Validaciones a la fecha de solicitud</h5>
+            <ul class="check">
+              <li>✔ Afiliación vigente al 04/01/2027</li>
+              <li>✔ El plan cubre la prestación (cobertura 100 %)</li>
+              <li>⚠ Tope anual: 8 de 10 unidades usadas</li>
+              <li>✔ No está en un contrato capitado</li>
+              <li>✔ Coseguro: no corresponde</li>
+              <li>✔ Requiere autorización (parámetro del plan)</li>
+            </ul></div>
+          <div class="panel"><h5>Documentación</h5>
+            <ul class="check">
+              <li>✔ Indicación médica · emitida el 28/12/2026 · vigente</li>
+              <li>✔ Médico solicitante y matrícula</li>
+              <li>✘ Informe del especialista · pedido el 05/01</li>
+              <li>✔ Diagnóstico CIE-10 cargado</li>
+            </ul></div>
+        </div>
+        <div class="tools"><span class="btn pri">Derivar a Auditoría Médica</span><span class="btn">Observar</span><span class="btn">Derivar a Gerencia</span><span class="btn ghost">Rechazar</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>Las validaciones <strong>advierten, no deciden</strong>: Auditoría Administrativa puede seguir con una advertencia indicando el motivo, que queda en el historial. La indicación médica y los informes se abren sólo con permiso de lectura clínica; acá se ve si están y si están vigentes.</p></div>
+</section>
+
+<!-- ===================== P3 ===================== -->
+<section id="p3" aria-labelledby="titulo-p3">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p3"><span class="section-id">P3</span>Dictamen profesional y elección del prestador</h2>
+  <p>El profesional decide y elige el prestador entre los que PLEXO sugiere. Relacionada con F2 y F3.</p>
+  <p class="label-prop">Propuesta · Mockup con datos ficticios</p>
+  <div class="mock" role="img" aria-label="Mockup del dictamen profesional con la lista de prestadores sugeridos">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Auditoría › SA-0401 › Dictamen</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span class="act">Bandeja</span><span>Internaciones</span><span>Autorizaciones emitidas</span><span>Reportes</span><span>Parámetros</span></div>
+      <div class="mock-main">
+        <h4>Dictamen · Resonancia de columna lumbosacra</h4>
+        <div class="mock-sub">Sosa, Marta · Domicilio: Localidad Ejemplo · Auditoría Médica</div>
+        <div class="tools"><span class="fld">Decisión: Autorizar ▾</span><span class="fld">Cantidad autorizada: 1</span><span class="fld">Motivo u observación para el prestador…</span></div>
+        <div class="table-wrap"><table class="mt cmp">
+          <thead><tr><th>Prestador sugerido</th><th>Distancia</th><th>Arancel convenio</th><th>Convenio</th><th></th></tr></thead>
+          <tbody>
+            <tr><td class="best">Centro de Diagnóstico Ejemplo · más cercano</td><td class="best">3 km</td><td class="best">$ 182.000</td><td class="best">Vigente</td><td class="best"><span class="btn pri">Elegir</span></td></tr>
+            <tr><td>Instituto Modelo Norte</td><td>11 km</td><td>$ 165.500 · menor</td><td>Vigente</td><td><span class="btn">Elegir</span></td></tr>
+            <tr><td>Clínica Demo Sur</td><td>18 km</td><td>$ 190.300</td><td>Vigente</td><td><span class="btn">Elegir</span></td></tr>
+          </tbody>
+        </table></div>
+        <div class="tools"><span class="btn pri">Autorizar y enviar a cierre</span><span class="btn">Observar</span><span class="btn">Derivar a Gerencia</span><span class="btn ghost">Rechazar</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>El orden por cercanía y arancel es una propuesta (D6). Si el profesional elige otro, PLEXO pide el motivo de una lista: cercanía, disponibilidad de turno, complejidad, continuidad del tratamiento, pedido del afiliado, otro con texto. Los montos y nombres son ficticios.</p></div>
+</section>
+
+<!-- ===================== P4 ===================== -->
+<section id="p4" aria-labelledby="titulo-p4">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p4"><span class="section-id">P4</span>Comprobante de autorización</h2>
+  <p>Documento que recibe el afiliado y presenta ante el prestador. Relacionada con F3.</p>
+  <p class="label-prop">Propuesta · Mockup con datos ficticios</p>
+  <div class="mock" role="img" aria-label="Mockup del comprobante de autorización en PDF">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Auditoría › Comprobante AUT-2027-0311</span><span class="ctx">Vista previa del PDF</span></div>
+    <div class="mock-main">
+      <div class="doc">
+        <div class="dh"><strong>OSTEL · Autorización de prestación</strong><span>AUT-2027-0311 · 08/01/2027</span></div>
+        <dl class="kv">
+          <dt>Afiliado</dt><dd>Sosa, Marta · DNI 99.012.345 · Afiliado 000789/01 · Plan Ejemplo</dd>
+          <dt>Prestación</dt><dd>Resonancia magnética de columna lumbosacra · código del nomenclador · cantidad: 1</dd>
+          <dt>Prestador</dt><dd>Centro de Diagnóstico Ejemplo · Av. Ficticia 456</dd>
+          <dt>Coseguro</dt><dd>No corresponde</dd>
+          <dt>Solicitada</dt><dd>02/01/2027</dd>
+          <dt>Vigencia</dt><dd>Hasta el 01/02/2027 (30 días desde la solicitud)</dd>
+          <dt>Observaciones</dt><dd>Presentar con la indicación médica original.</dd>
+        </dl>
+        <div class="sig"><div>Autorizó: Auditoría Médica<br>Cerró: Auditoría Administrativa</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>Al emitirlo, PLEXO lo deja en el ticket del afiliado en Mesa de Entradas y lo envía por correo si el afiliado tiene uno. La <strong>nota de negativa</strong> tiene el mismo formato, con el motivo administrativo del rechazo y sin datos clínicos. El formato final se ajusta con los ejemplos que mande OSTEL.</p></div>
+</section>
+
+<!-- ===================== P5 ===================== -->
+<section id="p5" aria-labelledby="titulo-p5">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p5"><span class="section-id">P5</span>Internación y auditoría de terreno</h2>
+  <p>La ficha de la internación reúne los datos de ingreso, las autorizaciones enlazadas y los informes de terreno. Relacionada con F4.</p>
+  <p class="label-prop">Propuesta · Mockup con datos ficticios</p>
+  <div class="mock" role="img" aria-label="Mockup de la ficha de internación">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Auditoría › Internaciones › INT-0087</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span>Bandeja</span><span class="act">Internaciones</span><span>Autorizaciones emitidas</span><span>Reportes</span><span>Parámetros</span></div>
+      <div class="mock-main">
+        <h4>INT-0087 · Internación clínica</h4>
+        <div class="mock-sub">Ruiz, Pablo · 58 años · M · Afiliado 000321/00 · Ingreso 06/01/2027 · Carga manual</div>
+        <div class="grid2">
+          <div class="panel"><h5>Ingreso</h5>
+            <dl class="kv"><dt>Institución</dt><dd>Sanatorio Ejemplo (privada)</dd><dt>Médico solicitante</dt><dd>Dr. Ejemplo · MN 00000</dd><dt>Diagnóstico</dt><dd>CIE-10 cargado</dd><dt>Capitado</dt><dd>Sí · rechazo conformado del prestador de cápita adjunto</dd><dt>Autorizaciones</dt><dd>SA-0409 (ingreso, a posteriori) · SA-0415 (prórroga)</dd></dl></div>
+          <div class="panel"><h5>Auditoría de terreno</h5>
+            <dl class="kv"><dt>¿Requiere?</dt><dd>Sí · marcada por Auditoría Médica</dd><dt>Visita</dt><dd>07/01/2027</dd><dt>Auditor</dt><dd>Auditor médico (usuario)</dd><dt>Conclusión</dt><dd>Días reconocidos: 4</dd><dt>Observaciones</dt><dd>Reservado a Auditoría Médica</dd><dt>Liquidaciones</dt><dd><span class="chip ok">Informe disponible</span></dd></dl></div>
+        </div>
+        <div class="tools"><span class="btn pri">Cargar informe de terreno</span><span class="btn">Pedir prórroga</span><span class="btn ghost">Registrar alta</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== P6 ===================== -->
+<section id="p6" aria-labelledby="titulo-p6">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p6"><span class="section-id">P6</span>Parámetros de auditoría</h2>
+  <p>OSTEL configura qué requiere autorización, qué área dictamina, los plazos y los contratos capitados, sin cambiar el sistema. Relacionada con todas las reglas.</p>
+  <p class="label-prop">Propuesta · Mockup con datos ficticios</p>
+  <div class="mock" role="img" aria-label="Mockup de los parámetros de auditoría">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Auditoría › Parámetros</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span>Bandeja</span><span>Internaciones</span><span>Autorizaciones emitidas</span><span>Reportes</span><span class="act">Parámetros</span></div>
+      <div class="mock-main">
+        <h4>Prestaciones del nomenclador</h4>
+        <div class="mock-sub">Nomenclador Prestacional Nacional · importado del archivo de OSTEL</div>
+        <div class="tools"><span class="fld">Buscar código o prestación…</span><span class="fld">Plan: Todos ▾</span><span class="btn">Importar nomenclador</span><span class="btn ghost">Plazos y vigencias</span><span class="btn ghost">Contratos capitados</span><span class="btn ghost">Motivos</span></div>
+        <div class="table-wrap"><table class="mt">
+          <thead><tr><th>Prestación</th><th>Plan</th><th>Requiere autorización</th><th>Dictamen</th><th>Cobertura</th><th>Tope</th><th>Capitada</th></tr></thead>
+          <tbody>
+            <tr><td>Resonancia magnética</td><td>Todos</td><td>Sí</td><td>Auditoría Médica</td><td>100 %</td><td>—</td><td>No</td></tr>
+            <tr><td>Consulta médica</td><td>Todos</td><td>No</td><td>—</td><td>Coseguro</td><td>—</td><td>Zona Norte</td></tr>
+            <tr><td>Ecografía</td><td>Plan Ejemplo</td><td>Sí</td><td>Administrativa</td><td>100 %</td><td>4 por año</td><td>No</td></tr>
+            <tr><td>Prótesis de rodilla</td><td>Todos</td><td>Sí</td><td>Auditoría Médica · Compras</td><td>100 %</td><td>—</td><td>No</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p><strong>Plazos y vigencias:</strong> vigencia de la indicación médica, vigencia de la autorización, plazo para autorizar a posteriori y plazo de respuesta por área. <strong>Contratos capitados:</strong> prestador, zona y prestaciones incluidas, con vigencia. <strong>Motivos:</strong> listas de motivos de observación, rechazo, derivación a Gerencia y anulación.</p></div>
+</section>
+
+<!-- ===================== P7 ===================== -->
+<section id="p7" aria-labelledby="titulo-p7">
+  <p class="eyebrow">Pantallas</p>
+  <h2 id="titulo-p7"><span class="section-id">P7</span>Reportes</h2>
+  <p>Gerencia y las jefaturas ven cuánto se pide, cuánto tarda cada área y qué se rechaza. Incluye el listado de afiliados con CUD que pidió OSTEL. Relacionada con F1 a F6.</p>
+  <p class="label-prop">Propuesta · Mockup con datos ficticios</p>
+  <div class="mock" role="img" aria-label="Mockup de los reportes de auditoría">
+    <div class="mock-bar"><span class="logo">PLEXO</span><span>Auditoría › Reportes</span><span class="ctx">OSTEL · Demostración</span></div>
+    <div class="mock-body">
+      <div class="mock-nav"><span>Bandeja</span><span>Internaciones</span><span>Autorizaciones emitidas</span><span class="act">Reportes</span><span>Parámetros</span></div>
+      <div class="mock-main">
+        <h4>Autorizaciones del período</h4>
+        <div class="mock-sub">Período: diciembre de 2026 · Todas las áreas</div>
+        <div class="kpis">
+          <div class="kpi"><b>412</b><span>Solicitudes ingresadas</span></div>
+          <div class="kpi"><b>338</b><span>Autorizadas</span></div>
+          <div class="kpi"><b>41</b><span>Rechazadas</span></div>
+          <div class="kpi"><b>1,8 días</b><span>Tiempo medio de resolución</span></div>
+        </div>
+        <div class="table-wrap"><table class="mt">
+          <thead><tr><th>Área</th><th>Resueltas</th><th>Tiempo medio</th><th>Fuera de plazo</th><th>Observadas</th></tr></thead>
+          <tbody>
+            <tr><td>Auditoría Administrativa</td><td>412</td><td>0,6 días</td><td>3</td><td>29</td></tr>
+            <tr><td>Auditoría Médica</td><td>187</td><td>1,4 días</td><td>8</td><td>22</td></tr>
+            <tr><td>Servicio Social</td><td>34</td><td>2,9 días</td><td>2</td><td>5</td></tr>
+            <tr><td>Gerencia</td><td>12</td><td>1,1 días</td><td>0</td><td>—</td></tr>
+          </tbody>
+        </table></div>
+        <div class="tools"><span class="btn">Exportar a Excel</span><span class="btn ghost">Afiliados con CUD</span><span class="btn ghost">Rechazos por motivo</span><span class="btn ghost">Autorizaciones vencidas sin usar</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes"><p>El <strong>listado de afiliados con CUD</strong> se arma con el CUD y su vencimiento registrados en el padrón (Módulo 1), con filtro por vencidos y por vencer. Los indicadores para Estadísticas (Módulo 7) se definen cuando llegue su documentación.</p></div>
+</section>
+
+<!-- ===================== REGLAS ===================== -->
+<section id="reglas" aria-labelledby="titulo-reglas">
+  <p class="eyebrow">Definiciones</p>
+  <h2 id="titulo-reglas">Reglas de negocio</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>Regla</th><th>Flujo</th></tr></thead>
+      <tbody>
+        <tr><td>R1</td><td>Toda solicitud entra por Mesa de Entradas, en forma digital o presencial, y queda vinculada a su ticket. Auditoría puede cargar una solicitud sin ticket sólo para urgencias a posteriori o internaciones informadas por el prestador.</td><td>F1, F6</td></tr>
+        <tr><td>R2</td><td>No todas las prestaciones requieren autorización. Sólo pasan por el módulo las marcadas «requiere autorización» para el plan del afiliado. Las demás se informan como «no requiere» al cargar el pedido.</td><td>F1</td></tr>
+        <tr><td>R3</td><td>La afiliación se evalúa a la <strong>fecha de la solicitud</strong>, no a la de la autorización ni a la de la prestación.</td><td>F1</td></tr>
+        <tr><td>R4</td><td>Después de una baja se reconoce lo solicitado hasta el fin de cobertura que calcula el padrón según el motivo: renuncia o despido en relación de dependencia, hasta fin del mes de la baja más 3 meses; cambio de obra social, hasta fin de mes; fallecimiento, hasta ese día.</td><td>F1</td></tr>
+        <tr><td>R5</td><td>Un afiliado en trámite (Futuros Afiliados) puede pedir autorizaciones con cobertura completa desde que inicia el trámite.</td><td>F1</td></tr>
+        <tr><td>R6</td><td>PLEXO valida que el plan cubra la prestación, el tope del período (unidades usadas y disponibles) y el coseguro, y lo muestra. Las validaciones advierten; quien sigue con una advertencia indica el motivo.</td><td>F1</td></tr>
+        <tr><td>R7</td><td>Si la prestación está incluida en un contrato capitado vigente para la zona del afiliado, sólo sigue el circuito con el rechazo conformado del prestador capitado adjunto, o con la autorización de Gerencia.</td><td>F1, F4</td></tr>
+        <tr><td>R8</td><td>La indicación médica debe estar completa (afiliado, prestación, diagnóstico, médico, matrícula, firma y fecha) y vigente. Vigencia inicial: 30 días desde su emisión (configurable).</td><td>F1</td></tr>
+        <tr><td>R9</td><td>Auditoría Administrativa clasifica: prácticas e internaciones a Auditoría Médica; odontología a Auditoría Odontológica; discapacidad e integración a Servicio Social; medicamentos de alto costo y prótesis siempre a Auditoría Médica.</td><td>F1, F2, F5</td></tr>
+        <tr><td>R10</td><td>Auditoría Administrativa puede resolver sola las prestaciones marcadas «sin dictamen profesional». Las demás requieren el dictamen del área.</td><td>F1, F3</td></tr>
+        <tr><td>R11</td><td>Decisiones del área profesional: autorizar (total o parcial, con cantidad), observar, rechazar con motivo de una lista o derivar a Gerencia con motivo. El paso por Gerencia lo decide el área según el caso, no un monto.</td><td>F2</td></tr>
+        <tr><td>R12</td><td>Gerencia autoriza o rechaza con motivo. Quien derivó a Gerencia no puede resolver como Gerencia.</td><td>F2</td></tr>
+        <tr><td>R13</td><td>La auditoría determina el prestador. PLEXO sugiere los prestadores con convenio vigente para la prestación, ordenados por cercanía al domicilio del afiliado y por arancel. Elegir otro que no sea el primero exige motivo.</td><td>F3</td></tr>
+        <tr><td>R14</td><td>Toda solicitud la cierra Auditoría Administrativa. El comprobante de autorización o la nota de negativa se emiten recién al cerrar.</td><td>F3</td></tr>
+        <tr><td>R15</td><td>El comprobante tiene número correlativo AUT-AAAA-NNNN y vence a los 30 días de la fecha de solicitud (configurable). Vencido sin usar, no se reabre: se pide de nuevo con una solicitud enlazada.</td><td>F3, F6</td></tr>
+        <tr><td>R16</td><td>Autorizar no es atender, ni facturar, ni pagar. La autorización habilita al prestador; la prestación y su factura se registran y controlan en Liquidaciones.</td><td>F3</td></tr>
+        <tr><td>R17</td><td>En internaciones, Auditoría Médica indica si requiere auditoría de terreno. Si la requiere, el informe (fecha, observaciones, auditor y conclusión administrativa) queda disponible para Liquidaciones.</td><td>F4</td></tr>
+        <tr><td>R18</td><td>Al autorizar un medicamento de alto costo, una prótesis o una órtesis, Auditoría Médica indica obligatoriamente si tiene recupero (y bajo qué resolución) y si requiere Gerencia. Al cerrar se crea el caso de compra.</td><td>F5</td></tr>
+        <tr><td>R19</td><td>Si Servicio Social identifica que el pedido es de integración, lo deriva al Módulo 5 y la solicitud se cierra como «Derivada a Integración».</td><td>F2</td></tr>
+        <tr><td>R20</td><td>Las urgencias no se frenan. Se autorizan a posteriori hasta el día hábil siguiente a la prestación (configurable). Fuera de ese plazo, con motivo y decisión de Gerencia.</td><td>F6</td></tr>
+        <tr><td>R21</td><td>La alerta de urgencia o amparo la coloca quien recibe el pedido y se ve en todas las bandejas. El amparo exige oficio adjunto y fecha límite.</td><td>F6</td></tr>
+        <tr><td>R22</td><td>La documentación clínica sólo la leen los perfiles profesionales designados. Leer y resolver son permisos separados. Los motivos administrativos no contienen datos clínicos.</td><td>Todos</td></tr>
+        <tr><td>R23</td><td>Si el afiliado tiene CUD, la ficha muestra número y vencimiento tomados del padrón, y advierte si está vencido.</td><td>F1, F2</td></tr>
+        <tr><td>R24</td><td>Ninguna solicitud, autorización ni informe se borra: se anula con motivo y queda en el historial con quién, cuándo y qué cambió. La decisión queda firmada por el usuario que la toma, sin firma digital.</td><td>Todos</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===================== BASE ===================== -->
+<section id="base" aria-labelledby="titulo-base">
+  <p class="eyebrow">Definiciones</p>
+  <h2 id="titulo-base">Punto de partida en PLEXO</h2>
+  <p>PLEXO ya tiene un circuito de autorizaciones en producción (solicitud, observación, reenvío, aprobación con cantidad y vigencia, rechazo, vencimiento, uso parcial, lectura clínica protegida). Este módulo <strong>lo extiende; no lo reemplaza</strong>.</p>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Ya existe</th><th>Qué cambia o se agrega</th></tr></thead>
+      <tbody>
+        <tr><td>Solicitud con estados pendiente, observada, aprobada, rechazada, vencida y anulada; revisión e historial inmutable.</td><td>Se agrega la <strong>etapa</strong> (área donde está) y el pase entre áreas. Los estados existentes se conservan.</td></tr>
+        <tr><td>Resolución en un solo paso por un usuario con permiso de resolver.</td><td>Dictamen por área (Médica, Odontológica, Servicio Social), Gerencia y cierre administrativo. Nuevas designaciones por persona.</td></tr>
+        <tr><td>La solicitud nace en una institución con convenio, o se carga a mano con institución y convenio.</td><td>Puede nacer desde el ticket de Mesa de Entradas <strong>sin prestador definido</strong>: el prestador se elige en el dictamen.</td></tr>
+        <tr><td>Reglas de cobertura por plan y prestación: porcentaje, cupo por mes o año y «requiere autorización».</td><td>Se usan para validar cobertura, tope y coseguro. Se agrega «requiere dictamen profesional» y el área.</td></tr>
+        <tr><td>Convenios con aranceles por prestación; domicilio del afiliado con ubicación.</td><td>Se agregan zona o ubicación del prestador y contratos capitados (prestador, zona, prestaciones).</td></tr>
+        <tr><td>Catálogo de prestaciones comunes (código, nombre, categoría).</td><td>Importación del Nomenclador Prestacional Nacional como catálogo.</td></tr>
+        <tr><td>Fin de cobertura por motivo de baja, Futuros Afiliados y CUD con vencimiento en el padrón.</td><td>Se consultan a la fecha de la solicitud.</td></tr>
+        <tr><td>Marca de recupero y caso de compra (Módulo 6).</td><td>El caso se crea al cerrar la solicitud, no al aprobarla.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===================== INTEGRACIÓN ===================== -->
+<section id="integracion" aria-labelledby="titulo-integracion">
+  <p class="eyebrow">Definiciones</p>
+  <h2 id="titulo-integracion">Relación con otros módulos</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Módulo</th><th>Qué recibe Auditoría</th><th>Qué devuelve Auditoría</th></tr></thead>
+      <tbody>
+        <tr><td>M1 · Padrón</td><td>Afiliado, grupo familiar, plan, vigencia a una fecha, fin de cobertura por motivo de baja, estado «en trámite», domicilio y CUD.</td><td>—</td></tr>
+        <tr><td>M2 · Mesa de Entradas</td><td>El ticket del pedido, los adjuntos y la alerta de urgencia o amparo.</td><td>Estado de la solicitud, observaciones para el afiliado, comprobante o nota de negativa en el mismo ticket.</td></tr>
+        <tr><td>M4 · Liquidaciones y Reintegros</td><td>Reintegros complejos o excepciones que necesitan dictamen.</td><td>Autorizaciones emitidas (para controlar la factura del prestador), informes de auditoría de terreno y dictámenes de reintegro.</td></tr>
+        <tr><td>M5 · Integración y Discapacidad</td><td>—</td><td>Pedidos de integración derivados por Servicio Social.</td></tr>
+        <tr><td>M6 · Compras</td><td>Consultas ante cambios (por ejemplo, afiliado sin cobertura o producto discontinuado).</td><td>Autorización de medicamentos, prótesis y órtesis con marca de recupero, marca de Gerencia y datos de la prescripción.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===================== NORMATIVA ===================== -->
+<section id="normativa" aria-labelledby="titulo-normativa">
+  <p class="eyebrow">Definiciones</p>
+  <h2 id="titulo-normativa">Marco normativo</h2>
+  <p>Referencias que encuadran el módulo. Ninguna regla de este documento las aplica en forma automática: se cargan como parámetros que OSTEL valida.</p>
+  <div class="grid2">
+    <div class="card"><h3>Cobertura y afiliación</h3>
+      <ul class="tight">
+        <li>Ley 23.660 de Obras Sociales: continuidad de la cobertura después de la extinción de la relación laboral, que OSTEL aplica como 3 meses.</li>
+        <li>Programa Médico Obligatorio: piso de cobertura. OSTEL indicó usar el <strong>Nomenclador Prestacional Nacional</strong> para arrancar; la versión vigente se toma del archivo que envíe OSTEL.</li>
+        <li>Prestaciones por discapacidad (Ley 24.901) y Certificado Único de Discapacidad: se registran en el padrón y se derivan al Módulo 5.</li>
+      </ul></div>
+    <div class="card"><h3>Datos de salud</h3>
+      <ul class="tight">
+        <li>Ley 25.326 de Protección de Datos Personales: los datos de salud son sensibles. Por eso la lectura clínica es un permiso aparte.</li>
+        <li>Ley 26.529 de Derechos del Paciente: confidencialidad de la información clínica.</li>
+        <li>Receta electrónica (Ley 27.553): cuando la indicación es electrónica se registra su código. Validarlo en línea queda para una etapa futura.</li>
+        <li>Diagnóstico con CIE-10, como pidió OSTEL.</li>
+      </ul></div>
+  </div>
+  <div class="notes"><p>Las referencias normativas necesitan corroboración de OSTEL o de su asesoría antes de convertirse en reglas fijas. Los plazos y topes que dependan de una norma quedan como parámetros editables.</p></div>
+</section>
+
+<!-- ===================== DECISIONES ===================== -->
+<section id="decisiones" aria-labelledby="titulo-decisiones">
+  <p class="eyebrow">Para la reunión</p>
+  <h2 id="titulo-decisiones">Definiciones propuestas para validar</h2>
+  <p>Donde las respuestas de OSTEL dejan una decisión abierta, el documento propone un valor inicial para no frenar el desarrollo. Todos son parámetros: se pueden cambiar sin rehacer el módulo. Ninguno se da por aprobado hasta que OSTEL lo confirme por escrito.</p>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Tema</th><th>Propuesta</th><th>Qué necesitamos de OSTEL</th></tr></thead>
+      <tbody>
+        <tr><td>D1</td><td>Etapas y estados</td><td>Los de la sección «Mapa del módulo».</td><td>Confirmar o indicar los que usan hoy.</td></tr>
+        <tr><td>D2</td><td>Qué requiere autorización</td><td>Una marca por prestación y plan (R2). Mientras no llegue la lista, todo pedido que entra se audita.</td><td>Lista de prácticas y estudios que requieren autorización, por plan.</td></tr>
+        <tr><td>D3</td><td>Qué resuelve Auditoría Administrativa sola</td><td>Una marca por prestación «sin dictamen profesional» (R10). Inicialmente, ninguna.</td><td>Prestaciones que hoy resuelven los administrativos sin médico.</td></tr>
+        <tr><td>D4</td><td>Vigencia de la indicación médica</td><td>30 días desde su emisión (R8).</td><td>Confirmar el plazo.</td></tr>
+        <tr><td>D5</td><td>Vigencia de la autorización</td><td>30 días desde la fecha de solicitud (R15), como respondieron.</td><td>Confirmar que se cuenta desde la solicitud y no desde la autorización.</td></tr>
+        <tr><td>D6</td><td>Prestador sugerido</td><td>Orden por cercanía y luego por arancel, con motivo si no se elige el primero (R13).</td><td>Confirmar el criterio y cómo definen hoy la zona de cada prestador.</td></tr>
+        <tr><td>D7</td><td>Capitación</td><td>Rechazo conformado adjunto o autorización de Gerencia (R7).</td><td>Contratos capitados vigentes: prestador, zona y prestaciones.</td></tr>
+        <tr><td>D8</td><td>Urgencias a posteriori</td><td>Hasta el día hábil siguiente; fuera de plazo, Gerencia (R20).</td><td>Confirmar el plazo y si tienen guardia de derivación.</td></tr>
+        <tr><td>D9</td><td>Motivos</td><td>Listas iniciales de motivos de observación, rechazo, derivación y anulación, editables.</td><td>Motivos de rechazo que usan hoy.</td></tr>
+        <tr><td>D10</td><td>Coseguro</td><td>Se informa en el comprobante. El cobro queda fuera del módulo.</td><td>Confirmar quién y dónde se cobra.</td></tr>
+        <tr><td>D11</td><td>Firma</td><td>Usuario, fecha y hora en el historial, sin firma digital (R24), como se acordó para Compras.</td><td>Confirmar.</td></tr>
+        <tr><td>D12</td><td>Plazo de respuesta por área</td><td>Un parámetro por área para ordenar la bandeja y medir demoras. Valor inicial: 2 días hábiles.</td><td>Plazos que manejan hoy, si los tienen.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===================== PLAN ===================== -->
+<section id="plan" aria-labelledby="titulo-plan">
+  <p class="eyebrow">Ejecución</p>
+  <h2 id="titulo-plan">Plan, entregables y criterios de aceptación</h2>
+  <div class="grid3">
+    <div class="card"><h3>Duración estimada</h3><p>25 días hábiles dentro de la Etapa 1 (días 16 a 40 del plan de referencia). La ubicación exacta se fija en el plan ajustado.</p><p>Taller de validación: 2 días al inicio.</p></div>
+    <div class="card"><h3>Entregables</h3>
+      <ul class="tight">
+        <li>Bandeja por área y ficha con validaciones (P1, P2).</li>
+        <li>Circuito multiárea, dictamen y Gerencia (P3).</li>
+        <li>Prestador sugerido y comprobante (P3, P4).</li>
+        <li>Internaciones y auditoría de terreno (P5).</li>
+        <li>Parámetros y nomenclador (P6).</li>
+        <li>Reportes y listado de CUD (P7).</li>
+      </ul></div>
+    <div class="card"><h3>Criterios de aceptación</h3>
+      <ul class="tight">
+        <li>Una práctica recorre Mesa de Entradas, las tres auditorías y el cierre, y emite el comprobante.</li>
+        <li>Un afiliado dado de baja por despido tiene cobertura para una solicitud dentro de los 3 meses siguientes.</li>
+        <li>Una prestación capitada sin rechazo conformado no avanza sin Gerencia.</li>
+        <li>Una internación con auditoría de terreno deja el informe disponible para Liquidaciones.</li>
+        <li>Una prótesis autorizada crea el caso de compra con su marca de recupero.</li>
+      </ul></div>
+  </div>
+</section>
+
+<!-- ===================== PENDIENTES ===================== -->
+<section id="pendientes" aria-labelledby="titulo-pendientes">
+  <p class="eyebrow">Revisión</p>
+  <h2 id="titulo-pendientes">Pendientes y riesgos</h2>
+  <div class="grid2">
+    <div class="card"><h3>Información que necesitamos de OSTEL</h3>
+      <ul class="tight">
+        <li>Archivo del Nomenclador Prestacional Nacional que usan, con su versión.</li>
+        <li>Prestaciones que requieren autorización y topes anuales y coseguros por plan.</li>
+        <li>Contratos capitados vigentes y convenios con prestadores: prestaciones, aranceles y zona.</li>
+        <li>Motivos de rechazo que usan hoy.</li>
+        <li>Un ejemplo, sin datos personales, de orden de autorización, nota de negativa e informe de auditoría de terreno.</li>
+        <li>Fin de cobertura del motivo 89 y confirmación del 05 (pendiente P-30 del padrón).</li>
+        <li>Respuesta a las definiciones D1 a D12 y referentes de cada área para el taller.</li>
+      </ul></div>
+    <div class="card"><h3>Riesgos</h3>
+      <ul class="tight">
+        <li><strong>Convenios sin zona ni aranceles:</strong> sin esos datos el prestador se elige a mano. Mitigación: la sugerencia se activa cuando se cargan; mientras tanto, lista completa de prestadores con convenio.</li>
+        <li><strong>Nomenclador sin correspondencia:</strong> los códigos de OSTEL pueden no coincidir con el catálogo actual. Mitigación: importación con vista previa y equivalencias.</li>
+        <li><strong>Cambio en el circuito existente:</strong> hoy la solicitud exige prestador al crearse. Mitigación: el cambio es aditivo y conserva las pruebas actuales.</li>
+        <li><strong>Datos clínicos en campos administrativos:</strong> Mitigación: ayudas en pantalla y lectura clínica separada.</li>
+      </ul></div>
+  </div>
+  <div class="card">
+    <h3>Estado de este documento</h3>
+    <p>Borrador para validar con OSTEL. Todos los flujos y las pantallas son <strong>propuestas</strong>: describen la funcionalidad a construir, no algo disponible hoy. Las pantallas son mockups con datos ficticios. Se basa en el documento de OSTEL «Autorizaciones», en sus respuestas al cuestionario «Auditoría y autorizaciones», en la respuesta sobre fin de cobertura por motivo de baja (09/12/2026) y en el circuito de autorizaciones que ya existe en PLEXO.</p>
+  </div>
+  <footer>PLEXO · OSTEL · Módulo 3 · Auditoría Médica y Autorizaciones · Versión 2 · 16/12/2026 · Datos exclusivamente ficticios</footer>
+</section>
+
+</main>
+</div>
+
+<script>
+const menu = document.querySelector('.index-menu');
+const links = [...document.querySelectorAll('.index a')];
+const mobile = matchMedia('(max-width:850px)');
+if (mobile.matches) menu.open = false;
+function marcar(id) {
+  for (const link of links) {
+    if (link.hash === `#${id}`) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+marcar(location.hash.slice(1) || 'presentacion');
+const observer = new IntersectionObserver((entries) => {
+  const visible = entries.filter((entry) => entry.isIntersecting)
+    .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+  if (visible[0]) marcar(visible[0].target.id);
+}, { rootMargin: '-5% 0px -65% 0px', threshold: 0 });
+document.querySelectorAll('main > section').forEach((section) => observer.observe(section));
+for (const link of links) link.addEventListener('click', () => {
+  marcar(link.hash.slice(1));
+  if (mobile.matches) menu.open = false;
+});
+mobile.addEventListener('change', () => { menu.open = !mobile.matches; });
+</script>
+</body>
+</html>
