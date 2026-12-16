@@ -26,11 +26,11 @@ Branch: `feat/issue-381-compras-ajustes-ostel` (base `qa`). Delivery: `single-pr
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T0 | S1–S5 | inline (planner, migration = high-risk item 1) | done | — |
-| T1 | S1, S2, S3 | delegated writer A (parallel) | pending | — |
-| T2 | S5 | delegated writer B (parallel) | pending | — |
-| T3 | S4, S6 | delegated writer C (parallel) | pending | — |
-| T4 | docs + issue + PR | inline | pending | — |
+| T0 | S1–S5 | inline (planner, migration = high-risk item 1) | done | 114c75e, 69257d8 |
+| T1 | S1, S2, S3 | delegated writer A (parallel) | done | 114c75e |
+| T2 | S5 | delegated writer B (parallel) | done | 646fc1e |
+| T3 | S4, S6 | delegated writer C (parallel) | done | 6f8d8a0 |
+| T4 | docs + issue + PR | inline | in progress | 73af1ef |
 
 Route evidence: T1–T3 are independent units with disjoint edit surfaces launched together (Writer trigger (a)); user's Layered delegation sends code writing to cheap-tier writers.
 
@@ -38,3 +38,7 @@ Route evidence: T1–T3 are independent units with disjoint edit surfaces launch
 
 - L1 (2026-12-16, user): "Analiza el issue [381 ](https://github.com/I-CORE-TEC/plexo/issues/381). Haz un plan para su implementacion y orquesta su desarrollo. Documenta todo lo necesario en el issue. Al terminar crea un PR y analizalo, dejalo listo para mergear /goal"
 - L2: T0 model changes + migration `0033_compras_ajustes_ostel`. Baseline after T0: Compras tests fail on removed `umbral_gerencia` (expected, fixed by T1).
+- L3: Writers A/B/C done. Focused suites green (test_ordenes_compra, test_compras, test_proveedores, test_entrega_compra, factura, surge, portal: 184 OK). Frontend: vite build, `npm run auditar`, `node --test` financiadores (18 pass).
+- L4: Peer session (#380) reported the rolling-migration check flagging 0033 (RemoveField + NOT NULL without db_default). Fixed expand-only: `umbral_gerencia` column kept unused, `db_default` on new columns (69257d8). `apps.auditoria.test_migraciones_rolling_aud035` OK.
+- L5: Browser journey (Orca, synthetic seed): parameters 0..5, Auditoría mark toggle + history, direct choice with reason (with mark → En aprobación; without → habilitada, OC emitted), supplier IIBB + 3 contacts persisted, AE PDF shows forma de pago + «Autorizada por». Mobile 390px without overflow. Pre-existing: empty user name prints blank authorizer.
+- L6: Local test env must mirror CI (Postgres 16, no DEBUG, collectstatic, requirements-ci); DEBUG/SQLite produced false accounts failures that also fail on base.
