@@ -919,7 +919,7 @@ class ContratoYListadoTests(ApiBase, TestCase):
         self.assertEqual((len(r.data["results"]), r.data["count"]), (1, 3))
         self.assertEqual(set(r.data["results"][0]), {"id", "codigo", "estado", "estado_etiqueta", "prioridad", "motivo", "area",
                                                     "tipo_solicitante", "solicitante_nombre", "canal", "creado", "actualizado",
-                                                    "cerrado"})
+                                                    "cerrado", "tomado_por", "tomado_en", "en_area_desde"})
 
     def test_comentar_actualiza_la_fecha_de_ultima_actualizacion_y_cerrar_fija_cerrado(self):
         ticket = self.ticket()

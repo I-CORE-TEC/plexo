@@ -123,6 +123,8 @@ CAMPOS_OPERATIVOS = {
     "simulacion.SesionSimulacion": ("superusuario", "cuenta"),
     # Asignación a un área de la ticketera: pertenencia, no autoría.
     "ticketera.IntegranteArea": ("usuario",),
+    # Quién tiene el ticket asignado: estado operativo (la autoría vive en EventoTicket.actor).
+    "ticketera.Ticket": ("tomado_por",),
 }
 
 

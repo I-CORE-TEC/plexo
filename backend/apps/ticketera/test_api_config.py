@@ -123,7 +123,7 @@ class AreasTests(ApiBase, TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(len(r.data), 10)
         soporte = next(a for a in r.data if a["nombre"] == "Soporte PLEXO")
-        self.assertEqual(set(soporte), {"id", "nombre", "activa", "es_mesa_entradas", "integrantes"})
+        self.assertEqual(set(soporte), {"id", "nombre", "activa", "es_mesa_entradas", "roles", "integrantes"})
         self.assertEqual(
             [(i["usuario"], i["nombre"], i["email"], i["rol"], i["referente"]) for i in soporte["integrantes"]],
             [(self.usuarios["auditor"].pk, "Auditor", "auditor@example.test", "auditor", False),
