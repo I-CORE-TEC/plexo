@@ -69,7 +69,7 @@ export function descripcionEvento(evento, contexto) {
   }
 }
 
-const CLAVES_BANDEJA = ["estado", "area", "prioridad", "desde", "hasta", "search", "page", "page_size"];
+const CLAVES_BANDEJA = ["estado", "area", "prioridad", "desde", "hasta", "search", "tomado", "page", "page_size"];
 
 export function parametrosBandeja(filtros = {}) {
   const params = {};
@@ -93,3 +93,16 @@ export const areasFiltro = (contexto) => contexto?.permisos?.ve_todas_las_areas
 
 export const areasDerivables = (contexto, areaActualId) =>
   (contexto?.areas || []).filter((area) => !mismoId(area.id, areaActualId));
+
+export const FILTRO_TOMADO = [{ valor: "no", etiqueta: "Sin tomar" }, { valor: "si", etiqueta: "Tomados" }];
+
+/** «Sin tomar» o «Tomado por X» para la lista. */
+export const etiquetaTomado = (ticket) => ticket?.tomado_por ? `Tomado por ${ticket.tomado_por.nombre}` : "Sin tomar";
+
+/** Línea del detalle; `formato` convierte el ISO en fecha legible. */
+export function textoTomado(ticket, formato) {
+  if (ticket?.tomado_por) {
+    return ticket.tomado_en ? `Tomado por ${ticket.tomado_por.nombre} el ${formato(ticket.tomado_en)}` : `Tomado por ${ticket.tomado_por.nombre}`;
+  }
+  return ticket?.en_area_desde ? `Sin tomar · en el área desde ${formato(ticket.en_area_desde)}` : "Sin tomar";
+}

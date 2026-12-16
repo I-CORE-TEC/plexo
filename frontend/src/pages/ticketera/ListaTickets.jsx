@@ -9,10 +9,10 @@ import { Buscador, LimpiarFiltros } from "@/components/ui/filtros";
 import { Paginacion } from "@/components/ui/paginacion";
 import { fechaHora } from "@/lib/format";
 import { ErrorTicketera } from "./componentes";
-import { areasFiltro, parametrosBandeja, tonoEstado } from "./logicaTicketera";
+import { areasFiltro, etiquetaTomado, FILTRO_TOMADO, parametrosBandeja, tonoEstado } from "./logicaTicketera";
 
-const FILTROS = ["estado", "area", "prioridad", "desde", "hasta", "search"];
-const COLUMNAS = ["Número", "Estado", "Prioridad", "Motivo", "Área", "Solicitante", "Actualizado"];
+const FILTROS = ["estado", "area", "prioridad", "desde", "hasta", "tomado", "search"];
+const COLUMNAS = ["Número", "Estado", "Prioridad", "Motivo", "Área", "Tomado", "Solicitante", "Actualizado"];
 // En móvil cada fila pasa a ser una tarjeta con el rótulo de cada dato; desde md es una tabla.
 const CELDA = "block px-4 py-1 before:mr-2 before:text-xs before:font-semibold before:text-texto-debil before:content-[attr(data-label)] md:table-cell md:py-3 md:before:content-none";
 
@@ -71,6 +71,7 @@ export default function ListaTickets({ vista, financiadorId, usuarioId, contexto
         <div className="w-full sm:w-44"><Field label="Estado"><Select value={filtros.estado} onChange={(e) => actualizar({ estado: e.target.value })}><option value="">Todos</option>{opciones(contexto.estados)}</Select></Field></div>
         <div className="w-full sm:w-48"><Field label="Área"><Select value={filtros.area} onChange={(e) => actualizar({ area: e.target.value })}><option value="">Todas</option>{opciones(areasFiltro(contexto), "id", "nombre")}</Select></Field></div>
         <div className="w-full sm:w-40"><Field label="Prioridad"><Select value={filtros.prioridad} onChange={(e) => actualizar({ prioridad: e.target.value })}><option value="">Todas</option>{opciones(contexto.prioridades)}</Select></Field></div>
+        <div className="w-full sm:w-40"><Field label="Tomado"><Select value={filtros.tomado} onChange={(e) => actualizar({ tomado: e.target.value })}><option value="">Todos</option>{opciones(FILTRO_TOMADO)}</Select></Field></div>
         <div className="w-full sm:w-40"><Field label="Desde"><Input type="date" max={filtros.hasta || undefined} value={filtros.desde} onChange={(e) => actualizar({ desde: e.target.value })} /></Field></div>
         <div className="w-full sm:w-40"><Field label="Hasta"><Input type="date" min={filtros.desde || undefined} value={filtros.hasta} onChange={(e) => actualizar({ hasta: e.target.value })} /></Field></div>
       </>}
@@ -92,6 +93,7 @@ export default function ListaTickets({ vista, financiadorId, usuarioId, contexto
                 <td data-label="Prioridad" className={CELDA}>{t.prioridad === "alta" ? <Badge tone="error">Alta</Badge> : <span className="text-texto-tenue">Normal</span>}</td>
                 <td data-label="Motivo" className={CELDA}>{t.motivo?.nombre}</td>
                 <td data-label="Área" className={CELDA}>{t.area?.nombre}</td>
+                <td data-label="Tomado" className={CELDA}>{t.tomado_por ? <span>{etiquetaTomado(t)}</span> : <Badge tone="amber">{etiquetaTomado(t)}</Badge>}</td>
                 <td data-label="Solicitante" className={CELDA}>{t.solicitante_nombre}</td>
                 <td data-label="Actualizado" className={`${CELDA} md:whitespace-nowrap`}>{fechaHora(t.actualizado)}</td>
               </tr>)}

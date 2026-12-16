@@ -6,7 +6,7 @@ import { Badge, Button, Card, Checkbox, Field, Modal, Select, Spinner, Textarea 
 import { useToast } from "@/components/ui/toast";
 import { fechaHora } from "@/lib/format";
 import { ErrorTicketera, ListaAdjuntos, SelectorArchivos } from "./componentes";
-import { areasDerivables, descripcionEvento, etiqueta, tonoEstado, validarAdjuntos } from "./logicaTicketera";
+import { areasDerivables, descripcionEvento, etiqueta, textoTomado, tonoEstado, validarAdjuntos } from "./logicaTicketera";
 
 const Dato = ({ rotulo, children }) => children ? <div><dt className="text-xs font-medium uppercase tracking-wide text-texto-debil">{rotulo}</dt><dd className="mt-1 break-words text-md">{children}</dd></div> : null;
 const Mensaje = ({ error }) => error ? <p role="alert" className="rounded-md border border-borde bg-badge-error-bg p-3 text-sm text-badge-error-fg">{error.message}</p> : null;
@@ -79,6 +79,7 @@ export default function DetalleTicket({ ticketId, financiadorId, usuarioId, cont
       </div>
       <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
         <Dato rotulo="Área">{ticket.area?.nombre}</Dato>
+        {ticket.en_area_desde !== undefined && <Dato rotulo="Responsable">{textoTomado(ticket, fechaHora)}</Dato>}
         <Dato rotulo="Motivo">{ticket.motivo?.nombre}</Dato>
         <Dato rotulo="Solicitante">{ticket.solicitante_nombre}</Dato>
         <Dato rotulo="Identificación">{ticket.solicitante_identificacion}</Dato>

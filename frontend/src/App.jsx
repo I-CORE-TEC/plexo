@@ -267,7 +267,8 @@ export default function App() {
 
       <Route path="/inicio" element={P(<InicioHome />)} />
       <Route path="/dashboard" element={P(<Dashboard />, "supervision")} />
-      <Route path="/notificaciones" element={P(<Notificaciones />)} />
+      {/* Avisos personales: también los recibe quien solo es miembro de un financiador (#380). */}
+      <Route path="/notificaciones" element={<EnArmazonDeCuenta><Notificaciones /></EnArmazonDeCuenta>} />
       <Route path="/puesto/:id" element={P(<PuestoDetalle />, "casos_operar")} />
 
       {/* TRABAJO */}
