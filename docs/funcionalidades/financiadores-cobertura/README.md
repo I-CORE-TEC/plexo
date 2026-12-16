@@ -379,3 +379,7 @@ autorizaciones, CSV de actividad y registro de accesos del hospital):
 [`guion-demo-portal-financiador.md`](guion-demo-portal-financiador.md). El contrato
 clínico de las autorizaciones adoptado en nombre de OSTEL (#215) está en
 [`contrato-clinico-autorizaciones.md`](contrato-clinico-autorizaciones.md).
+
+Reglas de Compras acordadas con OSTEL (presupuestos 0–5, Gerencia por marca de
+Auditoría, motivo de elección, contactos del proveedor y PDF de la autorización
+de entrega, #381): [`compras-reglas-ostel.md`](compras-reglas-ostel.md).
