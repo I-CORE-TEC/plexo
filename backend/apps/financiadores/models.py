@@ -716,7 +716,7 @@ class Proveedor(models.Model):
     contacto = models.CharField(max_length=160, blank=True)
     ingresos_brutos = models.CharField(max_length=40, blank=True, default="", db_default="")
     # [{"area": "presupuesto"|"facturacion"|"tesoreria", "nombre", "telefono", "correo"}]
-    contactos = models.JSONField(default=list, blank=True)
+    contactos = models.JSONField(default=list, db_default=[], blank=True)
     correo_ordenes = models.EmailField()
     modalidad = models.CharField(max_length=20, choices=Modalidad.choices)
     plazo_dias = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -836,6 +836,9 @@ def motivos_compra_iniciales():
 class ParametrosCompras(models.Model):
     financiador = models.OneToOneField(Financiador, related_name="parametros_compras", on_delete=models.PROTECT)
     minimo_presupuestos = models.PositiveSmallIntegerField(default=3)
+    # Retirado en #381 (Gerencia ya no depende del monto). La columna queda sin uso
+    # para no romper al código viejo durante el deploy rolling; se borra en un release posterior.
+    umbral_gerencia = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     motivos_excepcion = models.JSONField(default=motivos_compra_iniciales)
     vigencia_entrega_dias = models.PositiveSmallIntegerField(default=30, db_default=30)
     aviso_entrega_email = models.BooleanField(default=True, db_default=True)
@@ -879,8 +882,8 @@ class SeleccionCompra(models.Model):
     estado = models.CharField(max_length=12, choices=Estado.choices)
     motivo_excepcion = models.CharField(max_length=160, blank=True)
     motivo_otro_precio = models.CharField(max_length=500, blank=True)
-    motivo_eleccion = models.CharField(max_length=20, choices=MotivoEleccionCompra.choices, blank=True)
-    motivo_eleccion_detalle = models.CharField(max_length=300, blank=True)
+    motivo_eleccion = models.CharField(max_length=20, choices=MotivoEleccionCompra.choices, blank=True, db_default="")
+    motivo_eleccion_detalle = models.CharField(max_length=300, blank=True, db_default="")
     # Histórico: la aprobación por monto se retiró en #381; las selecciones nuevas quedan en False.
     requiere_por_monto = models.BooleanField(default=False)
     requiere_por_precio = models.BooleanField()

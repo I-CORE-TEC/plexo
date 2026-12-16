@@ -29,7 +29,7 @@ Reglas vigentes de Compras después de las reuniones con OSTEL del 11/12/2026 y
 
 ### Gerencia (S2)
 
-- Se eliminó el parámetro `umbral_gerencia`. El monto ya no decide nada.
+- El parámetro `umbral_gerencia` dejó de usarse (ya no se ve ni se edita). El monto ya no decide nada.
 - `CasoCompra.requiere_gerencia` es la marca de Auditoría:
   - Auditoría Médica la pone al aprobar el pedido de compra («Requiere aprobación
     de Gerencia»). Vale para todos los períodos del pedido.
@@ -76,8 +76,9 @@ Gerencia, agrega «Aprobación de Gerencia: nombre».
 
 Migración `financiadores/0033_compras_ajustes_ostel`:
 
-- Elimina `ParametrosCompras.umbral_gerencia` (el valor configurado se pierde).
-- Agrega `CasoCompra.requiere_gerencia`, `PresupuestoCompra.directo`,
+- Es solo aditiva (compatible con deploy rolling): `ParametrosCompras.umbral_gerencia`
+  deja de usarse pero la columna se conserva; se borrará en un release posterior.
+- Agrega, con `db_default`, `CasoCompra.requiere_gerencia`, `PresupuestoCompra.directo`,
   `SeleccionCompra.motivo_eleccion`, `motivo_eleccion_detalle`,
   `requiere_por_auditoria`, `Proveedor.ingresos_brutos` y `Proveedor.contactos`.
 - Las selecciones anteriores conservan `requiere_por_monto` y
