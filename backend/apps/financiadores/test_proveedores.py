@@ -142,6 +142,17 @@ class ProveedoresTests(APITestCase):
         self.assertEqual(sin.data["contactos"], [])
         self.assertEqual(sin.data["ingresos_brutos"], "")
 
+    def test_patch_con_contacto_incompleto_valida_sin_error_interno(self):
+        creado = self.client.post(self.url, self.payload, format="json")
+        detalle = f"{self.url}{creado.data['id']}/"
+        sin_medio = self.client.patch(detalle, {"contactos": [{"area": "tesoreria", "nombre": "Cami"}]}, format="json")
+        self.assertEqual(sin_medio.status_code, 400, sin_medio.data)
+        solo_correo = self.client.patch(detalle, {"contactos": [
+            {"area": "tesoreria", "nombre": "Cami", "correo": "tesoreria@example.test"}]}, format="json")
+        self.assertEqual(solo_correo.status_code, 200, solo_correo.data)
+        self.assertEqual(Proveedor.objects.get(pk=creado.data["id"]).contactos, [
+            {"area": "tesoreria", "nombre": "Cami", "telefono": "", "correo": "tesoreria@example.test"}])
+
     def test_cuenta_corriente_exige_plazo(self):
         sin_plazo = {**self.payload, "modalidad": "cuenta_corriente"}
         self.assertEqual(self.client.post(self.url, sin_plazo, format="json").status_code, 400)

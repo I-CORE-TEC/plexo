@@ -94,5 +94,9 @@ Migración `financiadores/0033_compras_ajustes_ostel`:
 ## Límites conocidos
 
 - Los contactos por área no se importan por Excel.
+- Si Gerencia rechaza una elección directa, el presupuesto directo queda cargado:
+  se puede volver a elegir, pero para cambiar de proveedor hay que cargar
+  presupuestos con PDF.
+- Los contactos por área son opcionales: el sistema no exige uno por cada área.
 - Una selección ya «En aprobación» antes de la migración sigue su curso aunque
   el caso no tenga la marca de Auditoría.

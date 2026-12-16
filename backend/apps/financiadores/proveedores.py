@@ -50,6 +50,9 @@ class ContactoSerializer(serializers.Serializer):
         return super().to_internal_value(datos)
 
     def validate(self, datos):
+        # Con partial=True (PATCH) DRF no aplica los default de los campos anidados.
+        datos.setdefault("telefono", "")
+        datos.setdefault("correo", "")
         if not datos["telefono"] and not datos["correo"]:
             raise ValidationError("Cada contacto necesita un teléfono o un correo.")
         return datos
