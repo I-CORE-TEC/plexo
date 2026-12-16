@@ -78,7 +78,7 @@ def emitir_entrega(org, caso, usuario, orden_id, anterior_id=None):
         "producto": orden.datos_emitidos["producto"], "cantidad": caso.cantidad,
         "droga": caso.pedido.droga, "nombre_comercial": caso.pedido.nombre_comercial,
         "proveedor": orden.datos_emitidos["proveedor"], "correo_proveedor": orden.datos_emitidos["correo"],
-        "lugar": orden.entrega, "firma": usuario.nombre_completo, "cargo": "Jefatura de Compras",
+        "lugar": orden.entrega, "firma": usuario.nombre_completo, "autorizada_por": usuario.nombre_completo, "cargo": "Jefatura de Compras",
     }
     if actual:
         actual.cerrada_en = timezone.now()
@@ -161,8 +161,11 @@ def documento_entrega(entrega):
         f"Lugar de retiro: {item['lugar']}",
         f"Forma de pago: {orden.get_modalidad_display()}" + (f" · {orden.plazo_pago} días" if orden.plazo_pago else ""),
         f"Vigencia hasta el {entrega.vence:%d/%m/%Y}",
-        f"Firma: {item['firma']} · {item['cargo']}",
+        f"Autorizada por: {item.get('autorizada_por') or entrega.emitida_por.nombre_completo} · {item['cargo']}",
     ]
+    seleccion = orden.seleccion
+    if seleccion.decidida_por_id and seleccion.estado in (m.SeleccionCompra.Estado.HABILITADA, m.SeleccionCompra.Estado.CONSUMIDA):
+        lineas.insert(-1, f"Aprobación de Gerencia: {seleccion.decidida_por.nombre_completo}")
     if entrega.retiro_desde:
         lineas.insert(8, f"Retiro desde el {entrega.retiro_desde:%d/%m/%Y}")
     else:
