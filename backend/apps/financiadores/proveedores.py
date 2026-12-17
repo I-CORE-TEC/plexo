@@ -22,7 +22,14 @@ from .importaciones import _leer_archivo, _verificar_zip, limites_importacion
 from .padron import validar_cbu, validar_cuit
 from .permisos import plataforma, requerir_financiador
 
-CAMPOS = ("razon_social", "cuit", "condicion_iva", "rubros", "contacto", "correo_ordenes", "modalidad", "plazo_dias")
+CAMPOS = ("razon_social", "cuit", "condicion_iva", "rubros", "contacto", "correo_ordenes", "modalidad", "plazo_dias", "ingresos_brutos")
+# Columnas de la plantilla Excel (CAMPOS) más los datos que solo se cargan desde la ficha.
+CAMPOS_API = (*CAMPOS, "contactos")
+AREAS_CONTACTO = ("presupuesto", "facturacion", "tesoreria")
+# Columnas opcionales de contacto por área: «Nombre; teléfono; correo».
+CAMPOS_CONTACTO = tuple(f"contacto_{area}" for area in AREAS_CONTACTO)
+CAMPOS_PLANTILLA = (*CAMPOS, *CAMPOS_CONTACTO)
+MAX_CONTACTOS = 15
 SALT = "financiadores.proveedores.v1"
 MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -35,14 +42,36 @@ class PuntoRetiroSerializer(serializers.ModelSerializer):
         fields = ("id", "nombre", "direccion", "activo")
 
 
+class ContactoSerializer(serializers.Serializer):
+    area = serializers.ChoiceField(choices=[("presupuesto", "Presupuesto"), ("facturacion", "Facturación"), ("tesoreria", "Tesorería")])
+    nombre = serializers.CharField(max_length=160)
+    telefono = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    correo = serializers.EmailField(max_length=254, required=False, allow_blank=True, default="")
+
+    def to_internal_value(self, datos):
+        if isinstance(datos, dict) and (extra := set(datos) - set(self.fields)):
+            raise ValidationError({campo: "Campo no admitido." for campo in sorted(extra)})
+        return super().to_internal_value(datos)
+
+    def validate(self, datos):
+        # Con partial=True (PATCH) DRF no aplica los default de los campos anidados.
+        datos.setdefault("telefono", "")
+        datos.setdefault("correo", "")
+        if not datos["telefono"] and not datos["correo"]:
+            raise ValidationError("Cada contacto necesita un teléfono o un correo.")
+        return datos
+
+
 class ProveedorSerializer(serializers.ModelSerializer):
     cuit = serializers.CharField(max_length=16)
     rubros = serializers.ListField(child=serializers.ChoiceField(choices=m.Proveedor.Rubro.choices), min_length=1, max_length=3)
     puntos_retiro = PuntoRetiroSerializer(many=True, required=False, max_length=100)
+    ingresos_brutos = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    contactos = ContactoSerializer(many=True, required=False, max_length=MAX_CONTACTOS)
 
     class Meta:
         model = m.Proveedor
-        fields = ("id", *CAMPOS, "activo", "puntos_retiro")
+        fields = ("id", *CAMPOS_API, "activo", "puntos_retiro")
 
     def validate_cuit(self, valor):
         valor = valor.replace("-", "").replace(" ", "")
@@ -132,6 +161,20 @@ def registrar_cambio(proveedor, usuario, anterior, nuevo, *, bancario=False):
         )
 
 
+def contactos_de_celdas(celdas):
+    """Convierte las celdas «Nombre; teléfono; correo» en contactos; la validación la hace ProveedorSerializer."""
+    contactos = []
+    for area, celda in celdas:
+        if celda.value is None or not str(celda.value).strip():
+            continue
+        partes = [p.strip() for p in str(celda.value).split(";")]
+        if len(partes) > 3:
+            return [], f"El contacto de {area} debe tener el formato «Nombre; teléfono; correo»."
+        nombre, telefono, correo = [*partes, "", ""][:3]
+        contactos.append({"area": area, "nombre": nombre, "telefono": telefono, "correo": correo})
+    return contactos, None
+
+
 def filas_proveedores(contenido, limite, inicio):
     _verificar_zip(contenido, limite, inicio)
     try:
@@ -144,17 +187,24 @@ def filas_proveedores(contenido, limite, inicio):
         hoja = libro["Proveedores"]
         hoja.reset_dimensions()
         filas = hoja.iter_rows()
-        if tuple(c.value for c in next(filas, ())) != CAMPOS:
+        encabezado = tuple(c.value for c in next(filas, ()))
+        if encabezado not in (CAMPOS_PLANTILLA, CAMPOS, CAMPOS[:-1]):
             raise ValidationError("Los encabezados no coinciden con la plantilla de proveedores.")
         for numero, celdas in enumerate(filas, 2):
             if numero > limite["filas"] + 1 or monotonic() - inicio > limite["segundos"]:
                 raise ValidationError("La planilla supera el límite de lectura. Dividila en archivos más chicos.")
             if all(c.value is None for c in celdas):
                 continue
-            if any(c.data_type == "f" for c in celdas) or any(c.value is not None for c in celdas[len(CAMPOS):]):
+            if any(c.data_type == "f" for c in celdas) or any(c.value is not None for c in celdas[len(encabezado):]):
                 yield numero, {}, "Usá solo las columnas de la plantilla y valores sin fórmulas."
                 continue
             datos = {campo: c.value for campo, c in zip(CAMPOS, celdas) if c.value is not None}
+            contactos, error = contactos_de_celdas(zip(AREAS_CONTACTO, celdas[len(CAMPOS):len(encabezado)]))
+            if error:
+                yield numero, {}, error
+                continue
+            if contactos:
+                datos["contactos"] = contactos
             datos["rubros"] = [r.strip().lower() for r in str(datos.get("rubros", "")).split(",") if r.strip()]
             yield numero, datos, None
     finally:
@@ -259,10 +309,12 @@ class ProveedoresMixin:
         libro = Workbook()
         hoja = libro.active
         hoja.title = "Proveedores"
-        hoja.append(CAMPOS)
+        hoja.append(CAMPOS_PLANTILLA)
         guia = libro.create_sheet("Instrucciones")
         guia.append(["Rubros separados por coma: medicamentos, protesis, ortesis."])
         guia.append(["Modalidad: anticipado o cuenta_corriente. Indicá el plazo en días para cuenta corriente."])
+        guia.append(["Ingresos brutos es opcional."])
+        guia.append(["Contactos por área (opcional): «Nombre; teléfono; correo». Teléfono o correo es obligatorio."])
         guia.append(["El CUIT debe tener 11 dígitos. El archivo solo agrega proveedores nuevos."])
         archivo = BytesIO()
         libro.save(archivo)

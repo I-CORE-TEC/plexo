@@ -9,6 +9,7 @@ const DECISION = {
   pendiente: "Pendiente de Gerencia", habilitada: "Habilitada para emitir",
   rechazada: "Rechazada", retirada: "Retirada por Compras", consumida: "Orden emitida",
 };
+const MOTIVOS_ELECCION = { precio: "Precio", rapidez: "Rapidez", stock: "Stock", farmacia_cercana: "Farmacia cercana", otro: "Otro" };
 const importe = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
 const fecha = (valor) => valor?.slice(0, 10).split("-").reverse().join("/");
 
@@ -55,15 +56,15 @@ export default function CotizacionCompra({ ruta, scope, seccion, alCambiar }) {
     {(error || consulta.error) && <p role="alert" className="rounded-md bg-badge-error-bg p-3 text-badge-error-fg">{errorFinanciador(error || consulta.error)}</p>}
     {consulta.isLoading && <Spinner label="Cargando cotización…" />}
     {cotizacion && seccion === "Presupuestos" && <>
-      <p className="text-sm text-texto-debil">Mínimo de proveedores: {cotizacion.parametros.minimo_presupuestos}
-        {cotizacion.parametros.umbral_gerencia && ` · Gerencia a partir de ${importe.format(cotizacion.parametros.umbral_gerencia)}`}</p>
+      <p className="text-sm text-texto-debil">Mínimo de proveedores: {cotizacion.parametros.minimo_presupuestos}</p>
       {cotizacion.presupuestos.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
         <thead><tr>{["Proveedor", "Total", "Entrega", "Modalidad", "Documento"].map((label) => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
         <tbody>{cotizacion.presupuestos.map((p) => <tr key={p.id} className="border-t border-division">
           <td className="p-2">{p.proveedor_nombre}{!p.elegible && <p className="text-texto-debil">Proveedor no elegible</p>}</td>
           <td className="p-2">{importe.format(p.total)} {p.menor_precio && <Badge tone="green">Menor precio</Badge>}</td>
           <td className="p-2">{p.plazo_entrega} días</td><td className="p-2">{MODALIDADES[p.modalidad]}</td>
-          <td className="p-2"><Button size="sm" variant="secondary" onClick={() => descargar(`presupuestos/${p.id}/pdf`, `presupuesto-${p.id}.pdf`)}>PDF</Button></td>
+          <td className="p-2">{p.directo ? "Sin documento (elección directa)"
+            : <Button size="sm" variant="secondary" onClick={() => descargar(`presupuestos/${p.id}/pdf`, `presupuesto-${p.id}.pdf`)}>PDF</Button>}</td>
         </tr>)}</tbody>
       </table></div> : <p className="text-sm text-texto-debil">Todavía no hay presupuestos cargados.</p>}
       {cotizacion.puede_cargar && (cotizacion.proveedores.length
@@ -71,11 +72,15 @@ export default function CotizacionCompra({ ruta, scope, seccion, alCambiar }) {
         : <p className="text-sm text-texto-debil">No hay proveedores activos del rubro de este caso.</p>)}
       {formulario === "cargar" && cotizacion.puede_cargar && <Cargar proveedores={cotizacion.proveedores} ocupado={ocupado} enviar={enviar} />}
       {cotizacion.puede_elegir && cotizacion.presupuestos.some((p) => p.elegible) && <Elegir cotizacion={cotizacion} ocupado={ocupado} enviar={enviar} />}
+      {cotizacion.puede_elegir && cotizacion.sin_presupuestos && (cotizacion.proveedores.length
+        ? <ElegirDirecto cotizacion={cotizacion} ocupado={ocupado} enviar={enviar} />
+        : <p className="text-sm text-texto-debil">No hay proveedores activos del rubro de este caso.</p>)}
       {cotizacion.seleccion && <Card className="space-y-2 p-4">
         <h3 className="font-semibold">Selección de proveedor</h3>
         <p>{cotizacion.seleccion.presupuesto.proveedor_nombre} · {DECISION[cotizacion.seleccion.estado]}</p>
-        {cotizacion.seleccion.requiere_por_precio && <p>Requiere Gerencia por elegir un presupuesto de mayor precio.</p>}
-        {cotizacion.seleccion.requiere_por_monto && <p>Requiere Gerencia por el importe de la compra.</p>}
+        {cotizacion.seleccion.motivo_eleccion && <p>Motivo de elección · {MOTIVOS_ELECCION[cotizacion.seleccion.motivo_eleccion]}
+          {cotizacion.seleccion.motivo_eleccion_detalle && ` · ${cotizacion.seleccion.motivo_eleccion_detalle}`}</p>}
+        {cotizacion.seleccion.requiere_por_auditoria && <p>Requiere aprobación de Gerencia (marca de Auditoría).</p>}
         {cotizacion.seleccion.motivo_decision && <p>Decisión de Gerencia · {cotizacion.seleccion.motivo_decision}</p>}
         {cotizacion.puede_decidir && <MotivoAccion ocupado={ocupado} label="Motivo de la decisión" acciones={[
           ["Aprobar selección", (motivo) => enviar("decision-gerencia", { seleccion_id: cotizacion.seleccion.id, aprobar: true, motivo })],
@@ -138,14 +143,31 @@ function Cargar({ proveedores, ocupado, enviar }) {
   </form>;
 }
 
+function MotivoEleccion({ datos, cambiar }) {
+  return <>
+    <Field label="Motivo de elección"><Select required value={datos.motivo_eleccion} onChange={(e) => cambiar("motivo_eleccion", e.target.value)}>
+      <option value="">Seleccioná un motivo</option>
+      {Object.entries(MOTIVOS_ELECCION).map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}
+    </Select></Field>
+    {datos.motivo_eleccion === "otro" && <Field label="Detalle del motivo de elección">
+      <Textarea required maxLength={300} value={datos.motivo_eleccion_detalle} onChange={(e) => cambiar("motivo_eleccion_detalle", e.target.value)} />
+    </Field>}
+  </>;
+}
+
+const motivoEleccion = (datos) => ({
+  motivo_eleccion: datos.motivo_eleccion,
+  motivo_eleccion_detalle: datos.motivo_eleccion === "otro" ? datos.motivo_eleccion_detalle.trim() : "",
+});
+
 function Elegir({ cotizacion, ocupado, enviar }) {
   const [id, setId] = useState("");
   const [excepcion, setExcepcion] = useState("");
-  const seleccionado = cotizacion.presupuestos.find((p) => String(p.id) === id);
+  const [datos, setDatos] = useState({ motivo_eleccion: "", motivo_eleccion_detalle: "" });
+  const cambiar = (campo, valor) => setDatos((previo) => ({ ...previo, [campo]: valor }));
   return <form className="space-y-3 rounded-md border border-borde p-4" onSubmit={(e) => {
     e.preventDefault();
-    const body = new FormData(e.currentTarget);
-    enviar("elegir-presupuesto", { presupuesto_id: Number(id), motivo_excepcion: excepcion, motivo_otro_precio: body.get("motivo_otro_precio") || "" });
+    enviar("elegir-presupuesto", { presupuesto_id: Number(id), motivo_excepcion: excepcion, ...motivoEleccion(datos) });
   }}>
     <fieldset disabled={ocupado} className="space-y-3">
       <legend className="font-semibold">Elegir proveedor</legend>
@@ -153,11 +175,45 @@ function Elegir({ cotizacion, ocupado, enviar }) {
         <option value="">Seleccioná un presupuesto</option>{cotizacion.presupuestos.filter((p) => p.elegible).map((p) =>
           <option key={p.id} value={p.id}>{p.proveedor_nombre} · {importe.format(p.total)}</option>)}
       </Select></Field>
+      <MotivoEleccion datos={datos} cambiar={cambiar} />
       <Field label="Motivo para seguir con menos presupuestos"><Select value={excepcion} onChange={(e) => setExcepcion(e.target.value)}>
         <option value="">Sin excepción</option>{cotizacion.parametros.motivos_excepcion.map((motivo) => <option key={motivo} value={motivo}>{motivo}</option>)}
       </Select></Field>
-      {seleccionado && !seleccionado.menor_precio && <Field label="Motivo para elegir otro precio"><Textarea required name="motivo_otro_precio" maxLength={500} /></Field>}
-      <Button disabled={!id || ocupado}>Confirmar proveedor</Button>
+      <Button disabled={!id || !datos.motivo_eleccion || ocupado}>Confirmar proveedor</Button>
+    </fieldset>
+  </form>;
+}
+
+function ElegirDirecto({ cotizacion, ocupado, enviar }) {
+  const [datos, setDatos] = useState({ proveedor_id: "", total: "", plazo_entrega: "", modalidad: "anticipado", plazo_pago: "",
+    motivo_eleccion: "", motivo_eleccion_detalle: "", excepcion: "" });
+  function cambiar(campo, valor) {
+    const proveedor = campo === "proveedor_id" && cotizacion.proveedores.find((p) => String(p.id) === valor);
+    setDatos((previo) => ({ ...previo, [campo]: valor, ...(proveedor ? { modalidad: proveedor.modalidad, plazo_pago: proveedor.plazo_pago ?? "" } : {}) }));
+  }
+  return <form className="space-y-3 rounded-md border border-borde p-4" onSubmit={(e) => {
+    e.preventDefault();
+    enviar("elegir-presupuesto", {
+      proveedor_id: Number(datos.proveedor_id), total: datos.total, plazo_entrega: Number(datos.plazo_entrega),
+      modalidad: datos.modalidad, plazo_pago: datos.modalidad === "cuenta_corriente" ? Number(datos.plazo_pago) : null,
+      motivo_excepcion: datos.excepcion, ...motivoEleccion(datos),
+    });
+  }}>
+    <fieldset disabled={ocupado} className="space-y-3">
+      <legend className="font-semibold">Elegir proveedor sin presupuestos</legend>
+      <Field label="Proveedor"><Select value={datos.proveedor_id} required onChange={(e) => cambiar("proveedor_id", e.target.value)}>
+        <option value="">Seleccioná un proveedor</option>{cotizacion.proveedores.map((p) => <option key={p.id} value={p.id}>{p.razon_social}</option>)}
+      </Select></Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Total (ARS)"><Input type="number" required min="0.01" step="0.01" value={datos.total} onChange={(e) => cambiar("total", e.target.value)} /></Field>
+        <Field label="Plazo de entrega en días"><Input type="number" required min={0} max={32767} value={datos.plazo_entrega} onChange={(e) => cambiar("plazo_entrega", e.target.value)} /></Field>
+      </div>
+      <Pago datos={datos} cambiar={cambiar} />
+      <MotivoEleccion datos={datos} cambiar={cambiar} />
+      {cotizacion.parametros.minimo_presupuestos > 0 && <Field label="Motivo para seguir con menos presupuestos"><Select value={datos.excepcion} onChange={(e) => cambiar("excepcion", e.target.value)}>
+        <option value="">Sin excepción</option>{cotizacion.parametros.motivos_excepcion.map((motivo) => <option key={motivo} value={motivo}>{motivo}</option>)}
+      </Select></Field>}
+      <Button disabled={!datos.proveedor_id || !datos.motivo_eleccion || ocupado}>Confirmar proveedor</Button>
     </fieldset>
   </form>;
 }

@@ -1953,7 +1953,7 @@ test("Jefatura elige un presupuesto habilitado y emite una orden desde Compras",
   await page.route("**/api/financiadores/21/compras/60/", (route) => route.fulfill({ json: caso }));
   await page.route("**/api/financiadores/21/compras/60/cotizacion/", (route) => route.fulfill({ json: cotizacion }));
   await page.route("**/api/financiadores/21/compras/60/elegir-presupuesto/", (route) => {
-    expect(route.request().postDataJSON()).toMatchObject({ presupuesto_id: 5, motivo_excepcion: "Proveedor único" });
+    expect(route.request().postDataJSON()).toMatchObject({ presupuesto_id: 5, motivo_excepcion: "Proveedor único", motivo_eleccion: "precio" });
     cotizacion.seleccion = { id: 10, presupuesto, estado: "habilitada" };
     Object.assign(cotizacion, { puede_elegir: false, puede_emitir: true, puntos: [{ id: 7, nombre: "Centro", direccion: "Calle 123" }] });
     return route.fulfill({ json: cotizacion.seleccion });
@@ -1974,6 +1974,8 @@ test("Jefatura elige un presupuesto habilitado y emite una orden desde Compras",
   await expect(ficha.getByText("Menor precio", { exact: true })).toBeVisible();
   await elegirOpcion(ficha.getByRole("combobox", { name: "Presupuesto elegido" }), "5");
   await elegirOpcion(ficha.getByRole("combobox", { name: "Motivo para seguir con menos presupuestos" }), "Proveedor único");
+  await expect(ficha.getByRole("button", { name: "Confirmar proveedor" })).toBeDisabled();
+  await elegirOpcion(ficha.getByRole("combobox", { name: "Motivo de elección" }), "precio");
   await ficha.getByRole("button", { name: "Confirmar proveedor" }).click();
   await expect(ficha.getByText(/Habilitada para emitir/)).toBeVisible();
   await ficha.getByRole("button", { name: "Orden", exact: true }).click();

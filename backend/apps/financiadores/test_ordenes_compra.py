@@ -64,7 +64,13 @@ class OrdenesCompraSetup(AutorizacionSetup):
         }, caso=caso, usuario=usuario or self.cargador, formato="multipart")
 
     def seleccionar(self, presupuesto, caso=None, **motivos):
-        return self.post("elegir-presupuesto", {"presupuesto_id": presupuesto, **motivos}, caso=caso)
+        return self.post("elegir-presupuesto", {"presupuesto_id": presupuesto, "motivo_eleccion": "precio", **motivos}, caso=caso)
+
+    def seleccionar_directo(self, proveedor, caso=None, **datos):
+        return self.post("elegir-presupuesto", {
+            "proveedor_id": proveedor.pk, "total": "500.00", "plazo_entrega": 1, "modalidad": "anticipado",
+            "motivo_eleccion": "rapidez", **datos,
+        }, caso=caso)
 
     def emitir(self, seleccion, caso=None, **datos):
         return self.post("emitir-orden", {
@@ -95,10 +101,13 @@ class OrdenesCompraTests(OrdenesCompraSetup, APITestCase):
 
     def test_otro_precio_lleva_a_gerencia_y_separa_quien_preparo(self):
         [primero, segundo, _] = [self.cotizar(p, 100 * (i + 1)).data for i, p in enumerate(self.proveedores)]
-        self.assertEqual(self.seleccionar(segundo["id"]).status_code, 400)
-        seleccion = self.seleccionar(segundo["id"], motivo_otro_precio="Entrega más rápida")
+        self.caso_compra.requiere_gerencia = True
+        self.caso_compra.save(update_fields=["requiere_gerencia"])
+        seleccion = self.seleccionar(segundo["id"], motivo_eleccion="rapidez")
         self.assertEqual(seleccion.status_code, 200, seleccion.data)
         self.assertTrue(seleccion.data["requiere_por_precio"])
+        self.assertTrue(seleccion.data["requiere_por_auditoria"])
+        self.assertEqual(seleccion.data["motivo_eleccion"], "rapidez")
         self.caso_compra.refresh_from_db()
         self.assertEqual(self.caso_compra.estado, "en_aprobacion")
         preparador = Usuario.objects.create_user("preparador@example.test", "clave")
@@ -117,17 +126,21 @@ class OrdenesCompraTests(OrdenesCompraSetup, APITestCase):
         self.assertEqual(self.post("decision-gerencia", decision, self.cargador).status_code, 403)
         self.assertEqual(self.post("decision-gerencia", decision, preparador).status_code, 403)
         self.assertEqual(self.post("decision-gerencia", decision, self.gerente).data["estado"], "rechazada")
+        self.caso_compra.requiere_gerencia = False
+        self.caso_compra.save(update_fields=["requiere_gerencia"])
         self.assertEqual(self.seleccionar(primero["id"]).data["estado"], "habilitada")
 
-    def test_umbral_numeracion_pdf_anulacion_y_busqueda(self):
-        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=1,
-                                          umbral_gerencia=Decimal("1000000"))
+    def test_marca_de_auditoria_numeracion_pdf_anulacion_y_busqueda(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=1)
+        self.casos[1].requiere_gerencia = True
+        self.casos[1].save(update_fields=["requiere_gerencia"])
         bajo = self.cotizar(self.proveedores[0], 800000).data
         alto = self.cotizar(self.proveedores[1], 1200000, caso=self.casos[1]).data
         seleccion_baja = self.seleccionar(bajo["id"]).data
         self.assertEqual(seleccion_baja["estado"], "habilitada")
         seleccion_alta = self.seleccionar(alto["id"], caso=self.casos[1]).data
-        self.assertTrue(seleccion_alta["requiere_por_monto"])
+        self.assertTrue(seleccion_alta["requiere_por_auditoria"])
+        self.assertFalse(seleccion_alta["requiere_por_monto"])
         self.assertEqual(self.emitir(seleccion_alta["id"], caso=self.casos[1]).status_code, 400)
         decision = {"seleccion_id": seleccion_alta["id"], "aprobar": True, "motivo": "Presupuesto verificado"}
         self.assertEqual(self.post("decision-gerencia", decision, self.gerente, caso=self.casos[1]).status_code, 200)
@@ -158,7 +171,7 @@ class OrdenesCompraTests(OrdenesCompraSetup, APITestCase):
 
     def test_parametros_y_designacion_limitados_al_administrador(self):
         url = f"{self.base}parametros/"
-        valores = {"minimo_presupuestos": 2, "umbral_gerencia": None, "motivos_excepcion": ["Precio acordado"]}
+        valores = {"minimo_presupuestos": 2, "motivos_excepcion": ["Precio acordado"]}
         self.client.force_authenticate(self.cargador)
         self.assertEqual(self.client.put(url, valores, format="json").status_code, 403)
         self.client.force_authenticate(self.jefe)
@@ -170,6 +183,127 @@ class OrdenesCompraTests(OrdenesCompraSetup, APITestCase):
         }, format="json")
         self.assertEqual(respuesta.status_code, 201, respuesta.data)
         self.assertEqual(respuesta.data["perfil_compras"], "jefe")
+
+    def test_cualquier_monto_sin_marca_no_pide_gerencia_y_con_marca_si(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=1)
+        caro = self.cotizar(self.proveedores[0], 90000000).data
+        barato = self.cotizar(self.proveedores[1], 100).data
+        sin_marca = self.seleccionar(caro["id"])
+        self.assertEqual(sin_marca.data["estado"], "habilitada", sin_marca.data)
+        self.assertTrue(sin_marca.data["requiere_por_precio"])
+        self.assertFalse(sin_marca.data["requiere_por_auditoria"])
+        self.post("retirar-seleccion", {"seleccion_id": sin_marca.data["id"], "motivo": "Prueba"})
+        self.caso_compra.requiere_gerencia = True
+        self.caso_compra.save(update_fields=["requiere_gerencia"])
+        con_marca = self.seleccionar(barato["id"])
+        self.assertEqual(con_marca.data["estado"], "pendiente", con_marca.data)
+        self.caso_compra.refresh_from_db()
+        self.assertEqual(self.caso_compra.estado, "en_aprobacion")
+
+    def test_motivo_de_eleccion_obligatorio(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=1)
+        uno = self.cotizar(self.proveedores[0], 100).data
+        self.client.force_authenticate(self.jefe)
+        url = f"{self.base}{self.caso_compra.pk}/elegir-presupuesto/"
+        self.assertEqual(self.client.post(url, {"presupuesto_id": uno["id"]}, format="json").status_code, 400)
+        sin_detalle = self.seleccionar(uno["id"], motivo_eleccion="otro")
+        self.assertEqual(sin_detalle.status_code, 400)
+        self.assertIn("Detallá el motivo de elección.", str(sin_detalle.data))
+        self.assertEqual(self.seleccionar(uno["id"], motivo_eleccion="inventado").status_code, 400)
+        ok = self.seleccionar(uno["id"], motivo_eleccion="otro", motivo_eleccion_detalle="Contrato marco vigente")
+        self.assertEqual(ok.status_code, 200, ok.data)
+        self.assertEqual(ok.data["motivo_eleccion_detalle"], "Contrato marco vigente")
+        evento = self.caso_compra.historial.filter(accion="presupuesto_elegido").get()
+        self.assertEqual(evento.motivo, "Otro: Contrato marco vigente")
+
+    def test_minimo_cero_permite_elegir_proveedor_sin_presupuestos(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=0)
+        directo = self.seleccionar_directo(self.proveedores[0])
+        self.assertEqual(directo.status_code, 200, directo.data)
+        self.assertEqual(directo.data["estado"], "habilitada")
+        self.assertTrue(directo.data["presupuesto"]["directo"])
+        presupuesto = m.PresupuestoCompra.objects.get(pk=directo.data["presupuesto"]["id"])
+        self.assertEqual((presupuesto.documento_ruta, presupuesto.cargado_por), ("", self.jefe))
+        self.assertEqual(self.client.get(f"{self.base}{self.caso_compra.pk}/presupuestos/{presupuesto.pk}/pdf/").status_code, 404)
+        self.assertEqual(self.emitir(directo.data["id"]).status_code, 200)
+
+    def test_tras_rechazo_de_gerencia_se_puede_elegir_otro_proveedor_directo(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=0)
+        self.caso_compra.requiere_gerencia = True
+        self.caso_compra.save(update_fields=["requiere_gerencia"])
+        primero = self.seleccionar_directo(self.proveedores[0])
+        self.assertEqual(primero.status_code, 200, primero.data)
+        rechazo = self.post("decision-gerencia", {"seleccion_id": primero.data["id"], "aprobar": False, "motivo": "Otro proveedor"}, self.gerente)
+        self.assertEqual(rechazo.data["estado"], "rechazada")
+        consulta = self.client.get(f"{self.base}{self.caso_compra.pk}/cotizacion/")
+        self.assertTrue(consulta.data["sin_presupuestos"])
+        segundo = self.seleccionar_directo(self.proveedores[1])
+        self.assertEqual(segundo.status_code, 200, segundo.data)
+        self.assertEqual(segundo.data["presupuesto"]["proveedor"], self.proveedores[1].pk)
+
+    def test_presupuesto_real_cargado_bloquea_la_eleccion_directa_aun_con_un_directo_previo(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=0)
+        self.caso_compra.requiere_gerencia = True
+        self.caso_compra.save(update_fields=["requiere_gerencia"])
+        primero = self.seleccionar_directo(self.proveedores[0])
+        self.post("decision-gerencia", {"seleccion_id": primero.data["id"], "aprobar": False, "motivo": "x"}, self.gerente)
+        self.assertEqual(self.cotizar(self.proveedores[1], 100).status_code, 201)
+        self.assertFalse(self.client.get(f"{self.base}{self.caso_compra.pk}/cotizacion/").data["sin_presupuestos"])
+        self.assertEqual(self.seleccionar_directo(self.proveedores[2]).status_code, 400)
+
+    def test_eleccion_directa_validaciones(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=0)
+        otro = self.proveedores[1]
+        self.assertEqual(self.seleccionar_directo(self.proveedor(7, rubros=["protesis"])).status_code, 400)
+        self.assertEqual(self.seleccionar_directo(otro, modalidad="cuenta_corriente").status_code, 400)
+        self.assertEqual(self.post("elegir-presupuesto", {"proveedor_id": otro.pk, "motivo_eleccion": "precio"}).status_code, 400)
+        ambos = self.seleccionar_directo(otro, presupuesto_id=1)
+        self.assertEqual(ambos.status_code, 400)
+        self.assertEqual(self.seleccionar_directo(otro).status_code, 200)
+        self.assertEqual(m.PresupuestoCompra.objects.filter(caso=self.caso_compra).count(), 1)
+        self.cotizar(self.proveedores[0], 100, caso=self.casos[1])
+        self.assertEqual(self.seleccionar_directo(otro, caso=self.casos[1]).status_code, 400)
+
+    def test_minimo_tres_con_dos_presupuestos_pide_motivo_de_excepcion(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=3)
+        uno = self.cotizar(self.proveedores[0], 100).data
+        self.cotizar(self.proveedores[1], 120)
+        self.assertEqual(self.seleccionar(uno["id"]).status_code, 400)
+        self.assertEqual(self.seleccionar(uno["id"], motivo_excepcion="Proveedor único").status_code, 200)
+
+    def test_parametros_minimo_entre_cero_y_cinco(self):
+        url = f"{self.base}parametros/"
+        self.client.force_authenticate(self.jefe)
+        valores = {"minimo_presupuestos": 0, "motivos_excepcion": ["Proveedor único"]}
+        self.assertEqual(self.client.put(url, valores, format="json").status_code, 200)
+        self.assertEqual(self.client.put(url, {**valores, "minimo_presupuestos": 5}, format="json").status_code, 200)
+        self.assertEqual(self.client.put(url, {**valores, "minimo_presupuestos": 6}, format="json").status_code, 400)
+        self.assertNotIn("umbral_gerencia", self.client.get(url).data)
+
+    def test_marca_gerencia_por_caso(self):
+        ruta = f"{self.base}{self.caso_compra.pk}/"
+        self.client.force_authenticate(self.jefe)
+        self.assertTrue(self.client.get(ruta).data["puede_marcar_gerencia"])
+        self.assertFalse(self.client.get(ruta).data["requiere_gerencia"])
+        marcado = self.post("marca-gerencia", {"requiere_gerencia": True, "motivo": "Monto sensible"})
+        self.assertEqual(marcado.status_code, 200, marcado.data)
+        self.assertTrue(marcado.data["requiere_gerencia"])
+        self.assertEqual(self.caso_compra.historial.filter(accion="gerencia_marcada").count(), 1)
+        self.post("marca-gerencia", {"requiere_gerencia": True})
+        self.assertEqual(self.caso_compra.historial.filter(accion="gerencia_marcada").count(), 1)
+        self.assertEqual(self.post("marca-gerencia", {"requiere_gerencia": True}, self.cargador).status_code, 403)
+        self.assertEqual(self.post("marca-gerencia", {"requiere_gerencia": True}, self.gerente).status_code, 403)
+        self.caso_compra.refresh_from_db()
+        self.assertTrue(self.caso_compra.requiere_gerencia)
+        desmarcado = self.post("marca-gerencia", {"requiere_gerencia": False})
+        self.assertFalse(desmarcado.data["requiere_gerencia"])
+        self.assertTrue(self.caso_compra.historial.filter(accion="gerencia_desmarcada").exists())
+        # Con selección abierta ya no se puede cambiar.
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=1)
+        uno = self.cotizar(self.proveedores[0], 100).data
+        self.seleccionar(uno["id"])
+        self.assertEqual(self.post("marca-gerencia", {"requiere_gerencia": True}).status_code, 400)
+        self.assertFalse(self.client.get(ruta).data["puede_marcar_gerencia"])
 
 
 @skipUnlessDBFeature("has_select_for_update")

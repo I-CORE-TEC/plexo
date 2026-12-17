@@ -30,7 +30,7 @@ class EntregaCompraSetup(OrdenesCompraSetup):
     def orden(self, anticipado=False):
         total = self.cotizar(self.proveedores[0], 100)
         self.assertEqual(total.status_code, 201, total.data)
-        seleccion = self.seleccionar(total.data["id"])
+        seleccion = self.seleccionar(total.data["id"], motivo_eleccion="precio")
         self.assertEqual(seleccion.status_code, 200, seleccion.data)
         modalidad = "anticipado" if anticipado else "cuenta_corriente"
         orden = self.emitir(seleccion.data["id"], modalidad=modalidad, plazo_pago=None if anticipado else 15)
@@ -146,3 +146,73 @@ class EntregaCompraTests(EntregaCompraSetup, APITestCase):
         self.assertIsNotNone(entrega.orden.anulada_en)
         with patch.object(credenciales, "exigir_configuracion_correo"):
             self.assertEqual(credenciales.procesar_solicitud_correo(entrega.correo_proveedor.solicitud), "descartado")
+
+    def pdf_entrega(self, entrega):
+        from .entrega_compra import documento_entrega
+        return documento_entrega(entrega)
+
+    def test_pdf_incluye_forma_de_pago_y_quien_autorizo(self):
+        self.jefe.nombre, self.jefe.apellido = "Marta", "Gómez"
+        self.jefe.save(update_fields=["nombre", "apellido"])
+        orden = self.orden()
+        entrega = m.AutorizacionEntregaCompra.objects.get(pk=self.post("emitir-entrega", {"orden_id": orden}).data["id"])
+        pdf = self.pdf_entrega(entrega)
+        self.assertIn(b"Forma de pago: Cuenta corriente", pdf)
+        self.assertIn("15 días".encode("cp1252"), pdf)
+        self.assertIn("Autorizada por: Marta Gómez · Jefatura de Compras".encode("cp1252"), pdf)
+        self.assertNotIn(b"Aprobaci", pdf)
+        self.jefe.apellido = "Renombrada"
+        self.jefe.save(update_fields=["apellido"])
+        self.assertIn("Autorizada por: Marta Gómez".encode("cp1252"), self.pdf_entrega(entrega))
+        entrega.datos_emitidos.pop("autorizada_por")
+        self.assertIn("Autorizada por: Marta Renombrada".encode("cp1252"), self.pdf_entrega(entrega))
+
+    def test_pdf_sin_nombre_usa_el_correo_como_autorizante(self):
+        self.jefe.nombre = self.jefe.apellido = ""
+        self.jefe.save(update_fields=["nombre", "apellido"])
+        orden = self.orden(anticipado=True)
+        seleccion = m.OrdenCompra.objects.get(pk=orden).seleccion
+        seleccion.decidida_por = self.gerente
+        seleccion.save(update_fields=["decidida_por"])
+        self.gerente.nombre = self.gerente.apellido = ""
+        self.gerente.save(update_fields=["nombre", "apellido"])
+        entrega = m.AutorizacionEntregaCompra.objects.get(pk=self.post("emitir-entrega", {"orden_id": orden}).data["id"])
+        self.assertEqual((entrega.datos_emitidos["firma"], entrega.datos_emitidos["autorizada_por"]), (self.jefe.email, self.jefe.email))
+        pdf = self.pdf_entrega(entrega)
+        self.assertIn(f"Autorizada por: {self.jefe.email} · Jefatura de Compras".encode("cp1252"), pdf)
+        self.assertIn(f"Aprobación de Gerencia: {self.gerente.email}".encode("cp1252"), pdf)
+        entrega.datos_emitidos.pop("autorizada_por")
+        self.assertIn(f"Autorizada por: {self.jefe.email}".encode("cp1252"), self.pdf_entrega(entrega))
+
+    def test_pdf_pago_anticipado_y_aprobacion_de_gerencia(self):
+        orden = self.orden(anticipado=True)
+        seleccion = m.OrdenCompra.objects.get(pk=orden).seleccion
+        seleccion.decidida_por = self.gerente
+        seleccion.save(update_fields=["decidida_por"])
+        self.gerente.nombre, self.gerente.apellido = "Raúl", "Díaz"
+        self.gerente.save(update_fields=["nombre", "apellido"])
+        entrega = m.AutorizacionEntregaCompra.objects.get(pk=self.post("emitir-entrega", {"orden_id": orden}).data["id"])
+        pdf = self.pdf_entrega(entrega)
+        self.assertIn(b"Forma de pago: Pago anticipado", pdf)
+        self.assertIn("Aprobación de Gerencia: Raúl Díaz".encode("cp1252"), pdf)
+
+    def test_renovacion_muestra_al_usuario_que_renueva(self):
+        otro = Usuario.objects.create_user("otro-jefe@example.test", "clave", nombre="Lucía", apellido="Pérez")
+        self.designar(otro, "jefe")
+        orden = self.orden()
+        inicial = self.post("emitir-entrega", {"orden_id": orden}).data
+        with patch.object(timezone, "localdate", return_value=self.hoy + timedelta(days=31)):
+            renovada = self.post("emitir-entrega", {"orden_id": orden, "anterior_id": inicial["id"]}, usuario=otro)
+            self.assertEqual(renovada.status_code, 200, renovada.data)
+        entrega = m.AutorizacionEntregaCompra.objects.get(pk=renovada.data["id"])
+        self.assertIn("Autorizada por: Lucía Pérez".encode("cp1252"), self.pdf_entrega(entrega))
+
+    def test_historial_conserva_quien_emitio_la_oc_y_la_ae(self):
+        orden = self.orden()
+        entrega = self.post("emitir-entrega", {"orden_id": orden}).data
+        historial = self.client.get(self.ruta).data["historial"]
+        por_accion = {e["accion"]: e for e in historial}
+        self.assertEqual(por_accion["orden_emitida"]["usuario"], self.jefe.nombre)
+        self.assertEqual(por_accion["entrega_emitida"]["usuario"], self.jefe.nombre)
+        self.assertEqual(por_accion["entrega_emitida"]["motivo"], entrega["numero"])
+        self.assertTrue(por_accion["orden_emitida"]["motivo"])

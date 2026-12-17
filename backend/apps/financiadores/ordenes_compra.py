@@ -8,7 +8,7 @@ from django.utils import timezone
 from apps.simulacion.contexto import autor_real
 from . import models as m
 from .compras import registrar_evento
-from .permisos import plataforma, requerir_financiador
+from .permisos import plataforma, puede_consultar_prescripciones, requerir_financiador
 
 
 RUBRO_PRODUCTO = {
@@ -92,35 +92,72 @@ def cargar_presupuesto(org, caso, usuario, datos, carga):
     return obj
 
 
-def elegir_presupuesto(org, caso, usuario, presupuesto_id, motivo_excepcion="", motivo_otro_precio=""):
+def presupuesto_directo(org, caso, usuario, proveedor_id, total, plazo_entrega, modalidad, plazo_pago):
+    if proveedor_id not in proveedores_elegibles(org, caso):
+        raise ValidationError("Elegí un proveedor activo del rubro de este caso.")
+    return m.PresupuestoCompra.objects.create(
+        caso=caso, proveedor_id=proveedor_id, total=total, plazo_entrega=plazo_entrega, modalidad=modalidad,
+        plazo_pago=modal_pago(modalidad, plazo_pago), documento_ruta="", directo=True, cargado_por=usuario,
+    )
+
+
+def elegir_presupuesto(org, caso, usuario, motivo_eleccion, motivo_eleccion_detalle="", presupuesto_id=None,
+                       proveedor_id=None, total=None, plazo_entrega=None, modalidad=None, plazo_pago=None,
+                       motivo_excepcion="", motivo_otro_precio=""):
     requerir_perfil(usuario, org, m.PerfilCompras.JEFE)
     exigir_estado(caso, m.CasoCompra.Estado.POR_COTIZAR)
     if seleccion_abierta(caso):
         raise ValidationError("El caso ya tiene un presupuesto elegido.")
+    if motivo_eleccion == m.MotivoEleccionCompra.OTRO and not motivo_eleccion_detalle.strip():
+        raise ValidationError("Detallá el motivo de elección.")
     elegibles = presupuestos_elegibles(org, caso)
-    elegido = elegibles.filter(pk=presupuesto_id).first()
-    if elegido is None:
-        raise ValidationError("El presupuesto debe ser de este caso y de un proveedor activo del rubro.")
+    if (presupuesto_id is None) == (proveedor_id is None):
+        raise ValidationError("Elegí un presupuesto cargado o un proveedor, pero no ambos.")
+    if proveedor_id is not None:
+        # Un directo previo (p. ej. rechazado por Gerencia) no bloquea: solo los presupuestos cargados.
+        if elegibles.filter(directo=False).exists():
+            raise ValidationError("El caso ya tiene presupuestos cargados: elegí uno de ellos.")
+        elegido = presupuesto_directo(org, caso, usuario, proveedor_id, total, plazo_entrega, modalidad, plazo_pago)
+        elegibles = presupuestos_elegibles(org, caso)
+    else:
+        elegido = elegibles.filter(pk=presupuesto_id).first()
+        if elegido is None:
+            raise ValidationError("El presupuesto debe ser de este caso y de un proveedor activo del rubro.")
     config = parametros(org)
-    cantidad = elegibles.order_by().values("proveedor_id").distinct().count()
+    cantidad = elegibles.filter(directo=False).order_by().values("proveedor_id").distinct().count() if presupuesto_id else 0
     excepcion_requerida = cantidad < config.minimo_presupuestos and not (caso.pedido.urgente or caso.pedido.amparo_limite)
     if excepcion_requerida and not motivo_excepcion:
         raise ValidationError("Indicá un motivo para seguir con menos presupuestos que el mínimo.")
     if motivo_excepcion and motivo_excepcion not in config.motivos_excepcion:
         raise ValidationError("Elegí un motivo de excepción configurado para este financiador.")
+    # Informativo: ya no deriva a Gerencia; solo Auditoría decide el pase (#381).
     por_precio = elegido.total > elegibles.first().total
-    if por_precio and not motivo_otro_precio:
-        raise ValidationError("Explicá por qué elegiste un presupuesto que no es el más bajo.")
-    por_monto = config.umbral_gerencia is not None and elegido.total >= config.umbral_gerencia
-    requiere = por_precio or por_monto
+    requiere = caso.requiere_gerencia
     seleccion = m.SeleccionCompra.objects.create(
         caso=caso, presupuesto=elegido, elegida_por=usuario, motivo_excepcion=motivo_excepcion,
-        motivo_otro_precio=motivo_otro_precio, requiere_por_precio=por_precio, requiere_por_monto=por_monto,
+        motivo_otro_precio=motivo_otro_precio, motivo_eleccion=motivo_eleccion,
+        motivo_eleccion_detalle=motivo_eleccion_detalle.strip(), requiere_por_precio=por_precio,
+        requiere_por_monto=False, requiere_por_auditoria=requiere,
         estado=m.SeleccionCompra.Estado.PENDIENTE if requiere else m.SeleccionCompra.Estado.HABILITADA,
     )
     estado = m.CasoCompra.Estado.EN_APROBACION if requiere else caso.estado
-    cambiar_estado(caso, usuario, estado, "presupuesto_elegido", motivo_otro_precio or motivo_excepcion)
+    etiqueta = m.MotivoEleccionCompra(motivo_eleccion).label
+    detalle = f"{etiqueta}: {seleccion.motivo_eleccion_detalle}" if seleccion.motivo_eleccion_detalle else etiqueta
+    cambiar_estado(caso, usuario, estado, "presupuesto_elegido", " · ".join(filter(None, [detalle, motivo_excepcion]))[:500])
     return seleccion
+
+
+def marcar_gerencia(org, caso, usuario, requiere_gerencia, motivo=""):
+    if not puede_consultar_prescripciones(usuario, org.pk):
+        raise PermissionDenied("La marca de Gerencia requiere designación de Auditoría Médica.")
+    exigir_estado(caso, m.CasoCompra.Estado.POR_COTIZAR)
+    if seleccion_abierta(caso):
+        raise ValidationError("El caso ya tiene un proveedor elegido: retirá la selección antes de cambiar la marca.")
+    if caso.requiere_gerencia != requiere_gerencia:
+        caso.requiere_gerencia = requiere_gerencia
+        caso.save(update_fields=["requiere_gerencia"])
+        registrar_evento(caso, usuario, caso.estado, motivo, accion="gerencia_marcada" if requiere_gerencia else "gerencia_desmarcada")
+    return caso
 
 
 def decidir_seleccion(org, caso, usuario, seleccion_id, aprobar, motivo):

@@ -13,8 +13,9 @@ from rest_framework.response import Response
 from . import models as m
 from .compras import dias_amparo, registrar_evento
 from . import entrega_compra
-from .permisos import requerir_financiador
+from .permisos import puede_consultar_prescripciones, requerir_financiador
 from .proveedores import puede_tesoreria
+from . import ordenes_compra as servicio
 from .ordenes_compra import perfil_compras, requerir_perfil
 
 
@@ -71,8 +72,13 @@ class FichaCompraSerializer(CasoCompraSerializer):
     class Meta(CasoCompraSerializer.Meta):
         fields = CasoCompraSerializer.Meta.fields + (
             "resolucion_recupero", "matricula_numero", "matricula_tipo", "matricula_provincia",
-            "tiene_oficio", "motivo_anulacion", "historial",
+            "tiene_oficio", "motivo_anulacion", "requiere_gerencia", "historial",
         )
+
+
+class MarcaGerenciaSerializer(serializers.Serializer):
+    requiere_gerencia = serializers.BooleanField()
+    motivo = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
 
 
 class AnularCasoCompraSerializer(serializers.Serializer):
@@ -148,7 +154,21 @@ class ComprasMixin:
                     and not caso.selecciones.filter(estado__in=["pendiente", "habilitada"]).exists()
                 )),
             "puede_descargar_oficio": rol in ("admin", "operador"),
+            "puede_marcar_gerencia": puede_consultar_prescripciones(request.user, org.pk)
+                and caso.estado == m.CasoCompra.Estado.POR_COTIZAR
+                and not servicio.seleccion_abierta(caso),
         })
+
+    @extend_schema(request=MarcaGerenciaSerializer, responses=FichaCompraSerializer)
+    @action(detail=True, methods=["post"], url_path=r"compras/(?P<compra_id>\d+)/marca-gerencia")
+    def marca_gerencia_compra(self, request, pk=None, compra_id=None):
+        org = self.get_object()
+        requerir_financiador(request.user, org.pk, escritura=True)
+        entrada = MarcaGerenciaSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        caso = servicio.bloquear_operacion(org, casos_financiador(org), compra_id,
+            lambda caso: servicio.marcar_gerencia(org, caso, request.user, **entrada.validated_data))
+        return Response(FichaCompraSerializer(caso).data)
 
     @extend_schema(request=AnularCasoCompraSerializer, responses=FichaCompraSerializer)
     @action(detail=True, methods=["post"], url_path=r"compras/(?P<compra_id>\d+)/anular")

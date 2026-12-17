@@ -75,6 +75,16 @@ class CasosCompraTests(ManualSetup, APITestCase):
         self.assertEqual([e["nuevo"] for e in ficha["historial"]], ["por_cotizar", "anulado"])
         self.assertEqual(ficha["historial"][-1]["motivo"], "desistimiento")
 
+    def test_marca_de_gerencia_del_pedido_se_aplica_a_todos_los_casos(self):
+        solicitud = self.solicitud()
+        periodos = [{"fecha_retiro": (self.hoy + timedelta(days=i * 31)).isoformat(), "cantidad": 1} for i in range(3)]
+        body = self.aprobacion(compra={**self.producto, "periodos": periodos, "requiere_gerencia": True},
+                               vigencia_hasta=self.hoy + timedelta(days=90))
+        self.assertEqual(self.client.post(self.resolver_url(solicitud), body, format="json").status_code, 200)
+        casos = m.CasoCompra.objects.filter(pedido__solicitud=solicitud)
+        self.assertEqual(casos.count(), 3)
+        self.assertTrue(all(c.requiere_gerencia for c in casos))
+
     def test_amparo_prioritario_con_oficio_privado(self):
         normal = self.solicitud()
         respuesta = self.client.post(self.resolver_url(normal), self.aprobacion(compra=self.producto), format="json")

@@ -37,6 +37,7 @@ class PedidoCompraSerializer(serializers.Serializer):
     diagnostico_descripcion = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
     urgente = serializers.BooleanField(required=False, default=False)
     amparo_limite = serializers.DateField(required=False, allow_null=True, default=None)
+    requiere_gerencia = serializers.BooleanField(required=False, default=False)
     periodos = PeriodoCompraSerializer(required=False, many=True, allow_empty=False, max_length=60)
 
 
@@ -135,6 +136,8 @@ def validar_pedido(obj, usuario, datos, archivos, desde, hasta, cantidad):
 
 
 def crear_casos(obj, usuario, pedido, periodos, carga):
+    pedido = dict(pedido)
+    requiere_gerencia = pedido.pop("requiere_gerencia", False)
     rutas = carga.guardar() if carga else {}
     if obj.amparo_oficio_ruta:
         rutas["oficio_ruta"] = obj.amparo_oficio_ruta
@@ -142,7 +145,7 @@ def crear_casos(obj, usuario, pedido, periodos, carga):
         solicitud=obj, **{**pedido, "urgente": obj.urgente or pedido["urgente"]}, **rutas,
     )
     for numero, periodo in enumerate(periodos, 1):
-        caso = m.CasoCompra.objects.create(pedido=pedido, periodo=numero, **periodo)
+        caso = m.CasoCompra.objects.create(pedido=pedido, periodo=numero, requiere_gerencia=requiere_gerencia, **periodo)
         registrar_evento(caso, usuario, "")
         if pedido.tiene_recupero:
             m.LegajoSurge.objects.create(caso=caso, cronico=len(periodos) > 1)

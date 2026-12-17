@@ -20,15 +20,14 @@ from .services import auditar
 
 
 class ParametrosCompraSerializer(serializers.ModelSerializer):
-    minimo_presupuestos = serializers.IntegerField(min_value=1, max_value=32767)
-    umbral_gerencia = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), allow_null=True)
+    minimo_presupuestos = serializers.IntegerField(min_value=0, max_value=5)
     motivos_excepcion = serializers.ListField(child=serializers.CharField(max_length=160), max_length=50)
     vigencia_entrega_dias = serializers.IntegerField(min_value=1, max_value=365, required=False)
     aviso_entrega_email = serializers.BooleanField(required=False)
 
     class Meta:
         model = m.ParametrosCompras
-        fields = ("minimo_presupuestos", "umbral_gerencia", "motivos_excepcion", "vigencia_entrega_dias", "aviso_entrega_email")
+        fields = ("minimo_presupuestos", "motivos_excepcion", "vigencia_entrega_dias", "aviso_entrega_email")
 
     def validate_motivos_excepcion(self, valores):
         if len({v.casefold() for v in valores}) != len(valores):
@@ -51,13 +50,32 @@ class PresupuestoCompraSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = m.PresupuestoCompra
-        fields = ("id", "proveedor", "proveedor_nombre", "total", "plazo_entrega", "modalidad", "plazo_pago", "cargado_por", "creado")
+        fields = ("id", "proveedor", "proveedor_nombre", "total", "plazo_entrega", "modalidad", "plazo_pago", "directo", "cargado_por", "creado")
 
 
 class ElegirPresupuestoSerializer(serializers.Serializer):
-    presupuesto_id = serializers.IntegerField(min_value=1)
+    presupuesto_id = serializers.IntegerField(min_value=1, required=False)
+    proveedor_id = serializers.IntegerField(min_value=1, required=False)
+    total = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    plazo_entrega = serializers.IntegerField(min_value=0, max_value=32767, required=False)
+    modalidad = serializers.ChoiceField(choices=m.Proveedor.Modalidad.choices, required=False)
+    plazo_pago = serializers.IntegerField(min_value=1, max_value=32767, required=False, allow_null=True)
+    motivo_eleccion = serializers.ChoiceField(choices=m.MotivoEleccionCompra.choices, error_messages={
+        "required": "Indicá el motivo de elección.", "invalid_choice": "Indicá el motivo de elección."})
+    motivo_eleccion_detalle = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
     motivo_excepcion = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
     motivo_otro_precio = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+
+    def validate(self, datos):
+        if (("presupuesto_id" in datos) == ("proveedor_id" in datos)):
+            raise serializers.ValidationError("Elegí un presupuesto cargado o un proveedor, pero no ambos.")
+        if "proveedor_id" in datos:
+            faltan = [c for c in ("total", "plazo_entrega", "modalidad") if c not in datos]
+            if faltan:
+                raise serializers.ValidationError({c: "Este campo es requerido." for c in faltan})
+        if datos["motivo_eleccion"] == m.MotivoEleccionCompra.OTRO and not datos["motivo_eleccion_detalle"].strip():
+            raise serializers.ValidationError({"motivo_eleccion_detalle": "Detallá el motivo de elección."})
+        return datos
 
 
 class DecisionSeleccionSerializer(serializers.Serializer):
@@ -90,8 +108,8 @@ class SeleccionCompraSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = m.SeleccionCompra
-        fields = ("id", "presupuesto", "estado", "motivo_excepcion", "motivo_otro_precio", "requiere_por_monto",
-                  "requiere_por_precio", "decidida_por", "motivo_decision", "decidido_en", "preparacion")
+        fields = ("id", "presupuesto", "estado", "motivo_excepcion", "motivo_otro_precio", "motivo_eleccion",
+                  "motivo_eleccion_detalle", "requiere_por_monto", "requiere_por_precio", "requiere_por_auditoria", "decidida_por", "motivo_decision", "decidido_en", "preparacion")
 
 
 class OrdenCompraSerializer(serializers.ModelSerializer):
@@ -129,6 +147,7 @@ def datos_cotizacion(org, caso, usuario):
         "ordenes": OrdenCompraSerializer(caso.ordenes.all(), many=True).data,
         "puntos": list(proveedor_actual.puntos_retiro.filter(activo=True).values("id", "nombre", "direccion"))
             if proveedor_actual and (jefe or puede_preparar) else [],
+        "sin_presupuestos": not any(p.proveedor_id in elegibles and not p.directo for p in presupuestos),
         "puede_cargar": bool(puede_cargar),
         "puede_preparar": puede_preparar,
         "puede_elegir": bool(jefe and por_cotizar and not abierto),
@@ -264,6 +283,8 @@ class OrdenesCompraMixin:
         requerir_financiador(request.user, org.pk)
         obj = get_object_or_404(m.PresupuestoCompra, pk=presupuesto_id, caso_id=compra_id,
                                 caso__pedido__solicitud__financiador=org)
+        if obj.directo or not obj.documento_ruta:
+            raise Http404()
         try:
             archivo = almacenamiento().open(obj.documento_ruta, "rb")
         except FileNotFoundError as exc:
