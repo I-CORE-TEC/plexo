@@ -14,7 +14,8 @@ from .test_api_base import BASE, OTROS, ROLES, SOPORTE, ApiBase
 
 TICKETS = f"{BASE}/tickets/"
 ITEM = {"id", "codigo", "estado", "estado_etiqueta", "prioridad", "motivo", "area", "tipo_solicitante",
-        "solicitante_nombre", "canal", "creado", "actualizado", "cerrado"}
+        "solicitante_nombre", "canal", "creado", "actualizado", "cerrado", "tomado_por", "tomado_en",
+        "en_area_desde"}
 DETALLE = ITEM | {"descripcion", "creado_por", "solicitante_identificacion", "solicitante_contacto",
                   "comentarios", "adjuntos", "historial", "acciones"}
 

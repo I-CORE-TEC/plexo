@@ -2,7 +2,8 @@
 Catálogo de la ticketera de un financiador: carga inicial y configuración (#347).
 
 `asegurar_catalogo` crea, la primera vez que se usa la ticketera, las áreas y
-los motivos del documento «Ticketera PLEXO» (sección 5). Después el catálogo es
+los motivos del documento «Ticketera PLEXO» (sección 5), y cada área nace con
+los roles genéricos (Coordinación, NN1, NN2). Después el catálogo es
 del administrador: los servicios de abajo son lo único que lo cambia, validan
 las reglas y levantan `motor.ErrorTicket` con un mensaje claro. Nada se borra:
 se desactiva, y desactivar no toca los tickets existentes.
@@ -13,7 +14,8 @@ from django.db.models import Max
 from apps.financiadores.models import MembresiaFinanciador
 
 from .models import (
-    AreaTicketera, ContadorTicket, IntegranteArea, MotivoTicket, Ticket, TipoSolicitante,
+    AreaTicketera, ConfiguracionTicketera, ContadorTicket, IntegranteArea, MotivoTicket, RolArea, Ticket,
+    TipoSolicitante,
 )
 from .motor import ErrorTicket
 
@@ -25,6 +27,10 @@ AREAS = (
     MESA_ENTRADAS, "Tesorería", "Liquidaciones", "Autorizaciones", "Auditoría médica", "Compras",
     "Atención al afiliado", "Beneficiarios / Padrón", "Informática", "Soporte PLEXO",
 )
+
+# Roles genéricos de cada área (#380): (nombre, coordinador). Son datos editables;
+# quedan hasta que la organización defina los suyos.
+ROLES_GENERICOS = (("Coordinación", True), ("NN1", False), ("NN2", False))
 
 # (motivo, códigos de tipo de solicitante, área destino). «Otros» va al final y
 # es el único `es_otros`.
@@ -93,6 +99,8 @@ def asegurar_catalogo(financiador):
             )
             for nombre in AREAS
         }
+        for area in areas.values():
+            _sembrar_roles_genericos(area)
         tipos = {t.codigo: t for t in TipoSolicitante.objects.all()}
         for orden, (nombre, codigos, area) in enumerate(MOTIVOS, start=1):
             motivo = MotivoTicket.objects.create(
@@ -101,6 +109,11 @@ def asegurar_catalogo(financiador):
             )
             motivo.tipos.set([tipos[codigo] for codigo in codigos])
     return True
+
+
+def _sembrar_roles_genericos(area):
+    RolArea.objects.bulk_create(
+        [RolArea(area=area, nombre=nombre, coordinador=coordinador) for nombre, coordinador in ROLES_GENERICOS])
 
 
 # --- Validaciones comunes -------------------------------------------------- #
@@ -157,6 +170,7 @@ def crear_area(financiador, *, nombre, activa=True):
             nombre=_nombre_valido(AreaTicketera, financiador, nombre, 120),
         )
         _guardar(area)
+        _sembrar_roles_genericos(area)
     return area
 
 
@@ -169,6 +183,37 @@ def _validar_desactivacion_area(area):
         raise ErrorTicket("El área tiene tickets sin solucionar: derivalos o cerralos primero.")
 
 
+_SIN_DATO = object()
+
+
+def _reemplazar_roles(area, roles):
+    """Los roles del área pasan a ser exactamente `roles` (por nombre).
+
+    Los integrantes de un rol que desaparece quedan sin rol. Un ticket nunca
+    referencia roles, así que el historial no cambia.
+    """
+    pedidos = {}
+    for fila in roles:
+        nombre = " ".join((fila.get("nombre") or "").split())
+        if not nombre:
+            raise ErrorTicket("Indicá un nombre para cada rol.")
+        if len(nombre) > 60:
+            raise ErrorTicket("El nombre del rol no puede superar los 60 caracteres.")
+        if nombre.lower() in pedidos:
+            raise ErrorTicket(f"Hay dos roles con el nombre «{nombre}».")
+        pedidos[nombre.lower()] = (nombre, bool(fila.get("coordinador", False)))
+    if sum(1 for _, coordinador in pedidos.values() if coordinador) > 1:
+        raise ErrorTicket("Un área tiene un solo rol coordinador.")
+    existentes = {r.nombre.lower(): r for r in area.roles.all()}
+    area.roles.exclude(pk__in=[r.pk for clave, r in existentes.items() if clave in pedidos]).delete()
+    area.roles.update(coordinador=False)
+    for clave, (nombre, coordinador) in pedidos.items():
+        RolArea.objects.update_or_create(
+            pk=existentes[clave].pk if clave in existentes else None,
+            defaults={"area": area, "nombre": nombre, "coordinador": coordinador},
+        )
+
+
 def _reemplazar_integrantes(area, integrantes):
     pedidos = {}
     for fila in integrantes:
@@ -178,19 +223,34 @@ def _reemplazar_integrantes(area, integrantes):
             raise ErrorTicket("Cada integrante necesita un usuario válido.") from None
         if usuario_id in pedidos:
             raise ErrorTicket("Una persona no puede figurar dos veces en el área.")
-        pedidos[usuario_id] = bool(fila.get("referente", False))
+        pedidos[usuario_id] = (bool(fila.get("referente", False)), fila.get("rol_area", _SIN_DATO))
     miembros = set(MembresiaFinanciador.objects.filter(
         financiador_id=area.financiador_id, usuario_id__in=pedidos, activo=True, usuario__is_active=True,
     ).values_list("usuario_id", flat=True))
     if set(pedidos) - miembros:
         raise ErrorTicket("Solo pueden integrar el área personas con acceso activo a la organización.")
+    roles = {r.nombre.lower(): r for r in area.roles.all()}
+    resueltos = {}
+    for usuario_id, (_, nombre) in pedidos.items():
+        nombre = " ".join(nombre.split()) if isinstance(nombre, str) else nombre
+        if nombre is _SIN_DATO:
+            continue
+        if not nombre:
+            resueltos[usuario_id] = None
+        elif nombre.lower() in roles:
+            resueltos[usuario_id] = roles[nombre.lower()]
+        else:
+            raise ErrorTicket(f"El rol «{nombre}» no existe en el área.")
     area.integrantes.exclude(usuario_id__in=pedidos).delete()
-    for usuario_id, referente in pedidos.items():
-        IntegranteArea.objects.update_or_create(area=area, usuario_id=usuario_id, defaults={"referente": referente})
+    for usuario_id, (referente, _) in pedidos.items():
+        defaults = {"referente": referente}
+        if usuario_id in resueltos:
+            defaults["rol"] = resueltos[usuario_id]
+        IntegranteArea.objects.update_or_create(area=area, usuario_id=usuario_id, defaults=defaults)
 
 
-def actualizar_area(area, *, nombre=None, activa=None, integrantes=None):
-    """Cambia nombre, estado e integrantes; `integrantes` reemplaza el conjunto."""
+def actualizar_area(area, *, nombre=None, activa=None, integrantes=None, roles=None):
+    """Cambia nombre, estado, roles e integrantes; `roles` e `integrantes` reemplazan el conjunto."""
     with transaction.atomic():
         area = AreaTicketera.objects.select_for_update().get(pk=area.pk)
         if nombre is not None:
@@ -200,9 +260,30 @@ def actualizar_area(area, *, nombre=None, activa=None, integrantes=None):
                 _validar_desactivacion_area(area)
             area.activa = bool(activa)
         _guardar(area)
+        if roles is not None:
+            _reemplazar_roles(area, roles)
         if integrantes is not None:
             _reemplazar_integrantes(area, integrantes)
     return area
+
+
+# --- Parámetros ------------------------------------------------------------ #
+
+def dias_alerta_sin_tomar(financiador):
+    """Días sin tomar antes de avisar al coordinador; 5 si nadie lo configuró."""
+    fila = ConfiguracionTicketera.objects.filter(financiador=financiador).first()
+    return fila.dias_alerta_sin_tomar if fila else ConfiguracionTicketera._meta.get_field(
+        "dias_alerta_sin_tomar").default
+
+
+def actualizar_parametros(financiador, dias):
+    if isinstance(dias, bool) or not isinstance(dias, int) or not 0 <= dias <= 365:
+        raise ErrorTicket("Indicá los días como un número entero entre 0 y 365.")
+    with transaction.atomic():
+        _bloquear_organizacion(financiador)
+        ConfiguracionTicketera.objects.update_or_create(
+            financiador=financiador, defaults={"dias_alerta_sin_tomar": dias})
+    return dias
 
 
 # --- Motivos --------------------------------------------------------------- #

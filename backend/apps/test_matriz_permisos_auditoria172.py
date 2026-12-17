@@ -44,7 +44,7 @@ PERMISO_EN_CODIGO = {
     "procesamiento-finanzas": "ConsultaReporte.fuentes(): mismo control que reportes-finanzas.",
     "reportes-costos": "list() exige admin financiero o concesión en la institución/área pedida (403).",
     **{f"ticketera/{recurso}": "permisos.requerir_alcance por financiador (403) y alcance_de_ticket (404) por objeto; configuración y usuarios solo admin."
-       for recurso in ("contexto", "tickets", "adjuntos", "areas", "motivos", "usuarios")},
+       for recurso in ("contexto", "tickets", "adjuntos", "areas", "motivos", "usuarios", "parametros")},
 }
 
 # Viewsets que acotan por institución en su propio get_queryset/list, sin
@@ -81,6 +81,7 @@ SIN_ALCANCE_EN_QUERYSET = {
     "ticketera/adjuntos": "Por objeto: puede_descargar (alcance_de_ticket y visibilidad del comentario), 404 si no.",
     "ticketera/areas": "Por financiador del objeto: requerir_alcance + configura (solo admin).",
     "ticketera/motivos": "Por financiador del objeto: requerir_alcance + configura (solo admin).",
+    "ticketera/parametros": "Una organización: el financiador pedido, solo admin (requerir_alcance + configura).",
     "ticketera/usuarios": "Membresías del financiador pedido, solo admin (requerir_alcance + configura).",
 }
 

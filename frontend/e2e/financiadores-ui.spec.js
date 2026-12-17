@@ -217,6 +217,7 @@ async function escenario(page, { rol = "admin", falloPlanes = false, mixto = fal
     if (!url.pathname.startsWith("/api/")) return route.continue();
     peticiones.push(path);
     if (path === "/usuarios/me/") return route.fulfill({ json: { id: 9, email: "persona@example.test", nombre_completo: "Operador de prueba", is_superuser: plataforma, capacidades_por_institucion: mixto ? { 2: ["casos_operar", "historia_clinica"] } : {}, roles_por_institucion: mixto ? { 2: ["medico"] } : {}, financiadores: organizaciones.map((o) => ({ ...o, rol, resuelve_autorizaciones: designado, consulta_historia_clinica: designado || rol === "admin" })) } });
+    if (path === "/notificaciones/resumen/") return route.fulfill({ json: { no_leidas: 0, items: [] } });
     if (path === "/instituciones/") return route.fulfill({ json: lista([]) });
     if (path === "/autorizaciones-cobertura/") return route.fulfill({ json: lista([]) });
     if (path === "/financiadores/") return route.fulfill({ json: lista(organizaciones.map((o) => ({ ...o, rol, resuelve_autorizaciones: designado, consulta_historia_clinica: designado || rol === "admin" }))) });
@@ -363,10 +364,11 @@ test("usa el sidebar compartido sin consultar ni mostrar módulos del hospital",
   await expect(menu.getByRole("link", { name: "Planes", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(menu.getByRole("link", { name: "Volver al hospital" })).toHaveAttribute("href", "/inicio");
   await expect(menu.getByRole("link", { name: "Historia clínica" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Notificaciones", exact: true })).toHaveCount(0);
+  // La campana es personal, no un módulo del hospital: avisa al coordinador de la ticketera (#380).
+  await expect(page.getByRole("button", { name: "Notificaciones", exact: true })).toHaveCount(1);
   await expect(page.getByRole("combobox", { name: /Buscar paciente/ })).toHaveCount(0);
   await expect(celdaPlan(page, "Plan Río", "BAS")).toBeVisible();
-  expect(peticiones.every((p) => p === "/usuarios/me/" || p.startsWith("/financiadores/"))).toBe(true);
+  expect(peticiones.every((p) => p === "/usuarios/me/" || p === "/notificaciones/resumen/" || p.startsWith("/financiadores/"))).toBe(true);
   await page.getByRole("button", { name: "Colapsar menú", exact: true }).click();
   await expect(page.getByRole("button", { name: "Expandir menú", exact: true })).toBeVisible();
   await menu.getByRole("link", { name: "Aranceles", exact: true }).click();

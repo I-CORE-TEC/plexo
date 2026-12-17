@@ -68,6 +68,9 @@ class TicketeraTicketItemSerializer(serializers.Serializer):
     creado = serializers.DateTimeField()
     actualizado = serializers.DateTimeField()
     cerrado = serializers.DateTimeField(allow_null=True)
+    tomado_por = TicketeraUsuarioRefSerializer(allow_null=True)
+    tomado_en = serializers.DateTimeField(allow_null=True)
+    en_area_desde = serializers.DateTimeField()
 
 
 class TicketeraComentarioSerializer(serializers.Serializer):
@@ -254,13 +257,23 @@ class TicketeraIntegranteSerializer(serializers.Serializer):
     nombre = serializers.SerializerMethodField()
     email = serializers.CharField(source="usuario.email")
     rol = serializers.SerializerMethodField()
+    rol_area = serializers.SerializerMethodField()
     referente = serializers.BooleanField()
 
     def get_nombre(self, integrante) -> str:
         return nombre_de(integrante.usuario)
 
+    def get_rol_area(self, integrante) -> str | None:
+        return integrante.rol.nombre if integrante.rol_id else None
+
     def get_rol(self, integrante) -> str | None:
         return self.context.get("roles", {}).get(integrante.usuario_id)
+
+
+class TicketeraRolAreaSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    nombre = serializers.CharField()
+    coordinador = serializers.BooleanField()
 
 
 class TicketeraAreaConfigSerializer(serializers.Serializer):
@@ -268,7 +281,12 @@ class TicketeraAreaConfigSerializer(serializers.Serializer):
     nombre = serializers.CharField()
     activa = serializers.BooleanField()
     es_mesa_entradas = serializers.BooleanField()
+    roles = serializers.SerializerMethodField()
     integrantes = serializers.SerializerMethodField()
+
+    @extend_schema_field(TicketeraRolAreaSerializer(many=True))
+    def get_roles(self, area):
+        return TicketeraRolAreaSerializer(area.roles.all(), many=True).data
 
     @extend_schema_field(TicketeraIntegranteSerializer(many=True))
     def get_integrantes(self, area):
@@ -279,12 +297,23 @@ class TicketeraAreaConfigSerializer(serializers.Serializer):
 class TicketeraIntegranteEscrituraSerializer(serializers.Serializer):
     usuario = serializers.IntegerField()
     referente = serializers.BooleanField(required=False, default=False)
+    rol_area = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+
+
+class TicketeraRolEscrituraSerializer(serializers.Serializer):
+    nombre = serializers.CharField(required=False, allow_blank=True, default="")
+    coordinador = serializers.BooleanField(required=False, default=False)
+
+
+class TicketeraParametrosSerializer(serializers.Serializer):
+    dias_alerta_sin_tomar = serializers.IntegerField(min_value=0, max_value=365)
 
 
 class TicketeraAreaEscrituraSerializer(serializers.Serializer):
     financiador = serializers.IntegerField(required=False)
     nombre = serializers.CharField(required=False, allow_blank=True)
     activa = serializers.BooleanField(required=False)
+    roles = TicketeraRolEscrituraSerializer(many=True, required=False)
     integrantes = TicketeraIntegranteEscrituraSerializer(many=True, required=False)
 
 

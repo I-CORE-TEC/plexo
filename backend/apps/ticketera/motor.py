@@ -4,7 +4,7 @@ Reglas del ticket: la única puerta para cambiar estado, área y prioridad (#348
 Cada función valida quién actúa (`PermissionDenied` → 403) y la regla
 (`ErrorTicket` → 400 con el texto), relee el ticket con candado dentro de la
 transacción y deja su evento en el historial. Nada fuera de este módulo hace
-`update` de `estado`, `area` ni `prioridad`.
+`update` de `estado`, `area`, `prioridad`, `tomado_*`, `en_area_desde` ni `alerta_sin_tomar_en`.
 
 Estados: Recibido → En análisis (tomar) → Esperando un dato tuyo (pedir un
 dato) → En análisis (responde quien cargó) → Solucionado (final). Derivar
@@ -144,7 +144,7 @@ def crear(*, financiador, usuario, motivo, descripcion, tipo_solicitante=None,
         if not area.activa:
             raise ErrorTicket("El área de ese motivo no está disponible. Elegí «Otros».")
         ticket = Ticket.objects.create(
-            financiador=financiador, numero=_siguiente_numero(financiador.pk),
+            financiador=financiador, en_area_desde=timezone.now(), numero=_siguiente_numero(financiador.pk),
             tipo_solicitante=tipo_solicitante, motivo=motivo, area=area,
             estado=Estado.RECIBIDO, descripcion=descripcion,
             solicitante_nombre=solicitante_nombre[:160],
@@ -164,10 +164,14 @@ def crear(*, financiador, usuario, motivo, descripcion, tipo_solicitante=None,
 def tomar(ticket, usuario):
     ticket = _bloquear(ticket)
     _alcance_operativo(usuario, ticket)
+    if ticket.tomado_por_id:
+        raise ErrorTicket(f"Este ticket ya lo tomó {ticket.tomado_por.nombre_completo or ticket.tomado_por.email}.")
     if ticket.estado != Estado.RECIBIDO:
         raise ErrorTicket("Solo se toma un ticket recibido.")
     _cambiar_estado(ticket, Estado.EN_ANALISIS, usuario)
-    return _guardar(ticket, ["estado"])
+    ticket.tomado_por = usuario
+    ticket.tomado_en = timezone.now()
+    return _guardar(ticket, ["estado", "tomado_por", "tomado_en"])
 
 
 @transaction.atomic
@@ -212,7 +216,29 @@ def derivar(ticket, usuario, area, motivo):
             estado_anterior=ticket.estado, estado_nuevo=Estado.RECIBIDO, detalle=motivo)
     if ticket.estado != Estado.RECIBIDO:
         _cambiar_estado(ticket, Estado.RECIBIDO, usuario, detalle="Derivado a otra área")
-    return _guardar(ticket, ["area", "estado"])
+    # Llega sin responsable: el historial de quién lo tomó vive en los eventos.
+    ticket.tomado_por = None
+    ticket.tomado_en = None
+    ticket.alerta_sin_tomar_en = None
+    ticket.en_area_desde = timezone.now()
+    return _guardar(ticket, ["area", "estado", "tomado_por", "tomado_en", "alerta_sin_tomar_en", "en_area_desde"])
+
+
+@transaction.atomic
+def registrar_alerta_sin_tomar(ticket, ahora, llegada_esperada=None):
+    """Marca que se avisó por la llegada actual. None si ya no corresponde avisar.
+
+    `llegada_esperada` es la llegada al área con la que se calculó el plazo: si el ticket
+    se derivó mientras tanto, ese plazo ya no vale.
+    """
+    ticket = _bloquear(ticket)
+    if llegada_esperada is not None and ticket.en_area_desde != llegada_esperada:
+        return None
+    if ticket.estado != Estado.RECIBIDO or ticket.tomado_por_id or ticket.alerta_sin_tomar_en:
+        return None
+    Ticket.objects.filter(pk=ticket.pk).update(alerta_sin_tomar_en=ahora)
+    ticket.alerta_sin_tomar_en = ahora
+    return ticket
 
 
 @transaction.atomic
@@ -276,7 +302,7 @@ def acciones(alcance, ticket):
     propio = permisos.es_quien_cargo(alcance, ticket)
     abierto = ticket.estado != Estado.SOLUCIONADO
     return {
-        "tomar": opera and ticket.estado == Estado.RECIBIDO,
+        "tomar": opera and ticket.estado == Estado.RECIBIDO and not ticket.tomado_por_id,
         "comentar": abierto and (opera or propio),
         "comentar_interno": abierto and opera,
         "pedir_dato": opera and ticket.estado == Estado.EN_ANALISIS,

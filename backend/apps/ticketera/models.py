@@ -6,13 +6,16 @@ financiador o una institución, exactamente uno de los dos. La API de este
 corte resuelve solo el financiador; la institución queda admitida por el
 modelo para que la variante hospitalaria no requiera migrar datos.
 
-Ningún código fuera de `motor.py` cambia `estado`, `area` ni `prioridad` de un
-ticket. El historial (`EventoTicket`) y los comentarios no se editan ni se
+Ningún código fuera de `motor.py` cambia `estado`, `area`, `prioridad`, `tomado_*`,
+`en_area_desde` ni `alerta_sin_tomar_en` de un ticket. El historial (`EventoTicket`) y los comentarios no se editan ni se
 borran: el modelo lo rechaza.
 """
 from django.conf import settings
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Now
+from django.utils import timezone
 
 
 class TipoSolicitante(models.Model):
@@ -97,12 +100,36 @@ class AreaTicketera(DeOrganizacion):
         return self.nombre
 
 
+class RolArea(models.Model):
+    """Rol genérico del área (NN1, NN2, Coordinación…): una etiqueta de datos, sin permisos.
+
+    Ningún ticket ni evento lo referencia: cambiar quién lo ocupa no toca el historial.
+    """
+
+    area = models.ForeignKey(AreaTicketera, on_delete=models.CASCADE, related_name="roles")
+    nombre = models.CharField(max_length=60)
+    coordinador = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-coordinador", "nombre", "id"]
+        verbose_name = "rol de área"
+        verbose_name_plural = "roles de área"
+        constraints = [
+            models.UniqueConstraint(fields=["area", "nombre"], name="ticketera_rol_nombre"),
+            models.UniqueConstraint(fields=["area"], condition=Q(coordinador=True), name="ticketera_rol_coordinador"),
+        ]
+
+    def __str__(self):
+        return self.nombre
+
+
 class IntegranteArea(models.Model):
     """Persona asignada a un área; el referente además marca prioridad."""
 
     area = models.ForeignKey(AreaTicketera, on_delete=models.CASCADE, related_name="integrantes")
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="areas_ticketera")
     referente = models.BooleanField(default=False)
+    rol = models.ForeignKey(RolArea, null=True, blank=True, on_delete=models.SET_NULL, related_name="integrantes")
 
     class Meta:
         ordering = ["area_id", "id"]
@@ -156,6 +183,22 @@ class ContadorTicket(DeOrganizacion):
         ]
 
 
+class ConfiguracionTicketera(DeOrganizacion):
+    """Parámetros de la ticketera de una organización (uno por organización)."""
+
+    dias_alerta_sin_tomar = models.PositiveSmallIntegerField(
+        default=5, db_default=5, validators=[MaxValueValidator(365)],
+    )
+
+    class Meta:
+        verbose_name = "configuración de ticketera"
+        verbose_name_plural = "configuraciones de ticketera"
+        constraints = [
+            *DeOrganizacion.Meta.constraints,
+            *_unico_por_dueno([], "ticketera_configuracion"),
+        ]
+
+
 class Ticket(DeOrganizacion):
     class Estado(models.TextChoices):
         RECIBIDO = "recibido", "Recibido"
@@ -188,6 +231,14 @@ class Ticket(DeOrganizacion):
     creado = models.DateTimeField(auto_now_add=True)
     actualizado = models.DateTimeField(auto_now=True)
     cerrado = models.DateTimeField(null=True, blank=True)
+    # Quién lo tomó del área y cuándo; vacío hasta que alguien lo toma (#380).
+    tomado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="tickets_tomados",
+    )
+    tomado_en = models.DateTimeField(null=True, blank=True)
+    # Llegada al área actual (alta o última derivación) y aviso de «sin tomar».
+    en_area_desde = models.DateTimeField(default=timezone.now, db_default=Now())
+    alerta_sin_tomar_en = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-creado", "-id"]

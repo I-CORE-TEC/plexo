@@ -48,7 +48,7 @@ from apps.auditoria.views import AccesoClinicoViewSet
 from apps.red.views import RedViewSet, TrasladoViewSet
 from apps.ticketera.views import (
     TicketeraAdjuntoViewSet, TicketeraAreaViewSet, TicketeraContextoViewSet, TicketeraMotivoViewSet,
-    TicketeraTicketViewSet, TicketeraUsuarioViewSet,
+    TicketeraParametrosViewSet, TicketeraTicketViewSet, TicketeraUsuarioViewSet,
 )
 from apps.farmacia.views import (
     DepositoViewSet, ExistenciaViewSet, InsumoViewSet, LoteViewSet,
@@ -184,3 +184,4 @@ router.register("ticketera/adjuntos", TicketeraAdjuntoViewSet, basename="tickete
 router.register("ticketera/areas", TicketeraAreaViewSet, basename="ticketera-area")
 router.register("ticketera/motivos", TicketeraMotivoViewSet, basename="ticketera-motivo")
 router.register("ticketera/usuarios", TicketeraUsuarioViewSet, basename="ticketera-usuario")
+router.register("ticketera/parametros", TicketeraParametrosViewSet, basename="ticketera-parametros")

@@ -55,3 +55,6 @@ export const crearMotivo = (financiadorId, body) => api.post(`/ticketera/motivos
 export const actualizarMotivo = (id, body) => api.patch(`/ticketera/motivos/${id}/`, body);
 
 export const usuariosTicketera = async (financiadorId) => filasDe(await api.get(`/ticketera/usuarios/${query({ financiador: financiadorId })}`));
+
+export const obtenerParametros = (financiadorId) => api.get(`/ticketera/parametros/${query({ financiador: financiadorId })}`);
+export const guardarParametros = (financiadorId, body) => api.post(`/ticketera/parametros/${query({ financiador: financiadorId })}`, body);

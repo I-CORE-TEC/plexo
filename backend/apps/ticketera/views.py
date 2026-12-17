@@ -33,7 +33,7 @@ from .models import AdjuntoTicket, AreaTicketera, MotivoTicket, Ticket, TipoSoli
 from .serializers import (
     TicketeraAreaConfigSerializer, TicketeraAreaEscrituraSerializer, TicketeraComentarioCrearSerializer,
     TicketeraContextoSerializer, TicketeraDerivarSerializer, TicketeraMotivoConfigSerializer,
-    TicketeraMotivoEscrituraSerializer, TicketeraPedirDatoSerializer, TicketeraPrioridadSerializer,
+    TicketeraMotivoEscrituraSerializer, TicketeraParametrosSerializer, TicketeraPedirDatoSerializer, TicketeraPrioridadSerializer,
     TicketeraSolucionarSerializer, TicketeraTicketCrearSerializer, TicketeraTicketDetalleSerializer,
     TicketeraTicketItemSerializer, TicketeraUsuarioSerializer, nombre_de,
 )
@@ -172,6 +172,10 @@ def _filtrar(qs, parametros):
             if valor is None:
                 raise ErrorPedido(f"El filtro «{campo}» debe ser un número.")
             qs = qs.filter(**{f"{campo}_id": valor})
+    if parametros.get("tomado"):
+        if parametros["tomado"] not in ("si", "no"):
+            raise ErrorPedido("El filtro «tomado» debe ser «si» o «no».")
+        qs = qs.filter(tomado_por__isnull=parametros["tomado"] == "no")
     if parametros.get("desde"):
         qs = qs.filter(creado__date__gte=_fecha(parametros["desde"], "desde"))
     if parametros.get("hasta"):
@@ -193,6 +197,7 @@ PARAMETROS_LISTADO = [
     OpenApiParameter("prioridad", OpenApiTypes.STR, description="`normal` o `alta`."),
     OpenApiParameter("area", OpenApiTypes.INT),
     OpenApiParameter("motivo", OpenApiTypes.INT),
+    OpenApiParameter("tomado", OpenApiTypes.STR, description="`si` (tomados) o `no` (sin tomar)."),
     OpenApiParameter("desde", OpenApiTypes.DATE, description="Día de alta, inclusive."),
     OpenApiParameter("hasta", OpenApiTypes.DATE, description="Día de alta, inclusive."),
     OpenApiParameter("search", OpenApiTypes.STR, description="Código (`T-00012`, `12`), solicitante o descripción."),
@@ -213,7 +218,7 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
 
     def _cargar(self, pk):
         return Ticket.objects.select_related(
-            "motivo", "area", "tipo_solicitante", "creado_por",
+            "motivo", "area", "tipo_solicitante", "creado_por", "tomado_por",
         ).filter(pk=_entero(pk)).first()
 
     def _del_usuario(self, request, pk):
@@ -246,7 +251,7 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
         if vista not in VISTAS:
             raise ErrorPedido("La vista debe ser «mios» o «bandeja».")
         qs = _filtrar(permisos.tickets_visibles(alcance, vista), request.query_params)
-        qs = qs.select_related("motivo", "area", "tipo_solicitante").annotate(
+        qs = qs.select_related("motivo", "area", "tipo_solicitante", "tomado_por").annotate(
             _alta=Case(When(prioridad=Ticket.Prioridad.ALTA, then=Value(0)), default=Value(1),
                        output_field=IntegerField()),
         ).order_by("_alta", "-creado", "-id")
@@ -369,7 +374,7 @@ class TicketeraAreaViewSet(_VistaTicketera, viewsets.GenericViewSet):
     @staticmethod
     def _salida(areas, many=False):
         areas = AreaTicketera.objects.filter(pk__in=[a.pk for a in areas] if many else [areas.pk]) \
-            .prefetch_related("integrantes__usuario")
+            .prefetch_related("integrantes__usuario", "integrantes__rol", "roles")
         areas = list(areas)
         roles = _roles(areas[0].financiador_id) if areas else {}
         datos = TicketeraAreaConfigSerializer(areas, many=True, context={"roles": roles}).data
@@ -399,8 +404,8 @@ class TicketeraAreaViewSet(_VistaTicketera, viewsets.GenericViewSet):
         catalogo.asegurar_catalogo(financiador)
         with transaction.atomic():
             area = catalogo.crear_area(financiador, nombre=datos.get("nombre"), activa=datos.get("activa", True))
-            if datos.get("integrantes") is not None:
-                catalogo.actualizar_area(area, integrantes=datos["integrantes"])
+            if datos.get("integrantes") is not None or datos.get("roles") is not None:
+                catalogo.actualizar_area(area, integrantes=datos.get("integrantes"), roles=datos.get("roles"))
         return Response(self._salida(area), status=status.HTTP_201_CREATED)
 
     @extend_schema(tags=TAG, summary="Detalle de un área", responses=TicketeraAreaConfigSerializer)
@@ -413,8 +418,30 @@ class TicketeraAreaViewSet(_VistaTicketera, viewsets.GenericViewSet):
         area = self._del_admin(request, pk)
         datos = _validar(TicketeraAreaEscrituraSerializer, request, partial=True)
         area = catalogo.actualizar_area(
-            area, nombre=datos.get("nombre"), activa=datos.get("activa"), integrantes=datos.get("integrantes"))
+            area, nombre=datos.get("nombre"), activa=datos.get("activa"), integrantes=datos.get("integrantes"),
+            roles=datos.get("roles"))
         return Response(self._salida(area))
+
+
+class TicketeraParametrosViewSet(_VistaTicketera, viewsets.GenericViewSet):
+    """Parámetros de la organización (hoy: días para avisar de un ticket sin tomar)."""
+
+    serializer_class = TicketeraParametrosSerializer
+    http_method_names = ["get", "post", "head", "options"]
+
+    @extend_schema(tags=TAG, summary="Parámetros de la ticketera (solo administración)", parameters=[FINANCIADOR],
+                   responses=TicketeraParametrosSerializer)
+    def list(self, request):
+        financiador = _organizacion_admin(request, request.query_params.get("financiador"))
+        return Response({"dias_alerta_sin_tomar": catalogo.dias_alerta_sin_tomar(financiador)})
+
+    @extend_schema(tags=TAG, summary="Cambia los parámetros de la ticketera (reemplaza el registro)", parameters=[FINANCIADOR],
+                   request=TicketeraParametrosSerializer, responses=TicketeraParametrosSerializer)
+    def create(self, request):
+        financiador = _organizacion_admin(request, request.query_params.get("financiador"))
+        datos = _validar(TicketeraParametrosSerializer, request)
+        dias = catalogo.actualizar_parametros(financiador, datos["dias_alerta_sin_tomar"])
+        return Response({"dias_alerta_sin_tomar": dias})
 
 
 class TicketeraMotivoViewSet(_VistaTicketera, viewsets.GenericViewSet):

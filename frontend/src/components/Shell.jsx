@@ -97,7 +97,8 @@ function Campana() {
   async function abrir(n) {
     setAbierto(false);
     if (!n.leida) await api.post("/notificaciones/leer/", { ids: [n.id] });
-    if (n.caso) navigate(`/casos/${n.caso}`);
+    if (typeof n.enlace === "string" && n.enlace.startsWith("/") && !n.enlace.startsWith("//")) navigate(n.enlace);
+    else if (n.caso) navigate(`/casos/${n.caso}`);
     recargar();
   }
   async function marcarTodas() { await api.post("/notificaciones/leer/", {}); recargar(); }
@@ -255,7 +256,7 @@ function BotonTema() {
   );
 }
 
-function TopBar({ onAbrirMenu, titulo, contexto, hospital = true, plataforma = false, volverA = "/inicio" }) {
+function TopBar({ onAbrirMenu, titulo, contexto, hospital = true, campana = hospital, plataforma = false, volverA = "/inicio" }) {
   const { logout } = useAuth();
   const { refresco } = useRefresh();
   const location = useLocation();
@@ -292,7 +293,7 @@ function TopBar({ onAbrirMenu, titulo, contexto, hospital = true, plataforma = f
       <div className="flex flex-1 items-center justify-end gap-2.5 md:flex-none">
         {txtRefresco && <span className="hidden whitespace-nowrap text-sm text-texto-tenue lg:inline">{txtRefresco}</span>}
         <BotonTema />
-        {hospital && <Campana />}
+        {campana && <Campana />}
         <button
           onClick={() => { logout(); navigate("/login"); }}
           title="Cerrar sesión"
@@ -743,6 +744,7 @@ export function Shell({ children, financiador = null, plataforma = false, cargan
           titulo={tituloPagina}
           contexto={esPlataforma ? "Plataforma" : esFinanciador ? financiador.nombre : institucion?.nombre || "Institución"}
           hospital={!esFinanciador && !esPlataforma}
+          campana={!esPlataforma}
           plataforma={esPlataforma}
           volverA={esPlataforma ? "/directorio" : esFinanciador ? "/financiadores" : "/inicio"} />
         <div id="contenido-principal" tabIndex={-1} className="relative min-h-0 flex-1 overflow-auto">{children}</div>

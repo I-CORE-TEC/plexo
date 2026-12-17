@@ -6,7 +6,7 @@ import { Badge, Button, Card, Checkbox, Field, Modal, Select, Spinner, Textarea 
 import { useToast } from "@/components/ui/toast";
 import { fechaHora } from "@/lib/format";
 import { ErrorTicketera, ListaAdjuntos, SelectorArchivos } from "./componentes";
-import { areasDerivables, descripcionEvento, etiqueta, tonoEstado, validarAdjuntos } from "./logicaTicketera";
+import { areasDerivables, descripcionEvento, etiqueta, textoTomado, tonoEstado, validarAdjuntos } from "./logicaTicketera";
 
 const Dato = ({ rotulo, children }) => children ? <div><dt className="text-xs font-medium uppercase tracking-wide text-texto-debil">{rotulo}</dt><dd className="mt-1 break-words text-md">{children}</dd></div> : null;
 const Mensaje = ({ error }) => error ? <p role="alert" className="rounded-md border border-borde bg-badge-error-bg p-3 text-sm text-badge-error-fg">{error.message}</p> : null;
@@ -65,6 +65,8 @@ export default function DetalleTicket({ ticketId, financiadorId, usuarioId, cont
     ejecutar("comentarios", body, comentario.archivos, () => setComentario({ texto: "", interno: false, archivos: [] }));
   }
 
+  // El error de un comentario se muestra en su formulario; el de una acción, en la cabecera.
+  const errorDeComentario = accion.variables?.accion === "comentarios";
   const progreso = (nombre, normal, activo) => enCurso === nombre ? activo : normal;
   const hayAcciones = acciones.tomar || acciones.pedir_dato || acciones.solucionar || acciones.derivar || acciones.marcar_prioridad;
 
@@ -72,13 +74,31 @@ export default function DetalleTicket({ ticketId, financiadorId, usuarioId, cont
     <Link to={volver} className="text-sm font-semibold text-accent hover:underline">← Volver a Mesa de entradas</Link>
 
     <Card className="space-y-4 p-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-mono text-xxl font-bold">{ticket.codigo}</h2>
-        <Badge tone={tonoEstado(ticket.estado)}>{ticket.estado_etiqueta}</Badge>
-        {ticket.prioridad === "alta" && <Badge tone="error">Prioridad alta</Badge>}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="font-mono text-xxl font-bold">{ticket.codigo}</h2>
+          <Badge tone={tonoEstado(ticket.estado)}>{ticket.estado_etiqueta}</Badge>
+          {ticket.prioridad === "alta" && <Badge tone="error">Prioridad alta</Badge>}
+        </div>
+        {hayAcciones && <div role="toolbar" aria-label="Acciones del ticket" className="flex flex-wrap items-center gap-2">
+          {/* Primero lo que avanza el ticket; «Solucionar» (no se deshace) al final del grupo. */}
+          {acciones.tomar && <Button disabled={pendiente} onClick={() => ejecutar("tomar", {})}>{progreso("tomar", "Tomar ticket", "Tomando…")}</Button>}
+          {acciones.pedir_dato && <Button variant="secondary" disabled={pendiente} onClick={() => abrir("pedir-dato")}>Pedir un dato</Button>}
+          {acciones.derivar && <Button variant="secondary" disabled={pendiente} onClick={() => abrir("derivar")}>Derivar</Button>}
+          {acciones.solucionar && <Button variant="secondary" disabled={pendiente} onClick={() => abrir("solucionar")}>Solucionar</Button>}
+          {acciones.marcar_prioridad && <div className="flex items-center gap-2 sm:border-l sm:border-division sm:pl-3">
+            <span aria-hidden="true" className="text-sm text-texto-debil">Prioridad</span>
+            <Select className="w-32" aria-label="Prioridad" value={ticket.prioridad} disabled={pendiente} onChange={(e) => e.target.value !== ticket.prioridad && ejecutar("prioridad", { prioridad: e.target.value })}>
+              {contexto.prioridades.map((p) => <option key={p.valor} value={p.valor}>{p.etiqueta}</option>)}
+            </Select>
+          </div>}
+          {enCurso === "prioridad" && <span role="status" className="text-sm text-texto-debil">Guardando…</span>}
+        </div>}
       </div>
+      {!modal && !errorDeComentario && <Mensaje error={accion.error} />}
       <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
         <Dato rotulo="Área">{ticket.area?.nombre}</Dato>
+        {ticket.en_area_desde !== undefined && <Dato rotulo="Responsable">{textoTomado(ticket, fechaHora)}</Dato>}
         <Dato rotulo="Motivo">{ticket.motivo?.nombre}</Dato>
         <Dato rotulo="Solicitante">{ticket.solicitante_nombre}</Dato>
         <Dato rotulo="Identificación">{ticket.solicitante_identificacion}</Dato>
@@ -96,22 +116,6 @@ export default function DetalleTicket({ ticketId, financiadorId, usuarioId, cont
         <ListaAdjuntos adjuntos={ticket.adjuntos} />
       </div>
     </Card>
-
-    {hayAcciones && <Card className="space-y-3 p-4">
-      <h3 className="text-md font-bold">Acciones</h3>
-      {!modal && <Mensaje error={accion.error} />}
-      <div className="flex flex-wrap items-end gap-3">
-        {acciones.tomar && <Button disabled={pendiente} onClick={() => ejecutar("tomar", {})}>{progreso("tomar", "Tomar ticket", "Tomando…")}</Button>}
-        {acciones.pedir_dato && <Button variant="secondary" disabled={pendiente} onClick={() => abrir("pedir-dato")}>Pedir un dato</Button>}
-        {acciones.derivar && <Button variant="secondary" disabled={pendiente} onClick={() => abrir("derivar")}>Derivar</Button>}
-        {acciones.solucionar && <Button variant="secondary" disabled={pendiente} onClick={() => abrir("solucionar")}>Solucionar</Button>}
-        {acciones.marcar_prioridad && <div className="w-44"><Field label="Prioridad">
-          <Select value={ticket.prioridad} disabled={pendiente} onChange={(e) => e.target.value !== ticket.prioridad && ejecutar("prioridad", { prioridad: e.target.value })}>
-            {contexto.prioridades.map((p) => <option key={p.valor} value={p.valor}>{p.etiqueta}</option>)}
-          </Select></Field></div>}
-        {enCurso === "prioridad" && <span role="status" className="text-sm text-texto-debil">Guardando…</span>}
-      </div>
-    </Card>}
 
     <section className="space-y-3" aria-labelledby="titulo-comentarios">
       <h3 id="titulo-comentarios" className="text-lg font-bold">Comentarios</h3>
@@ -132,7 +136,7 @@ export default function DetalleTicket({ ticketId, financiadorId, usuarioId, cont
         <Field label="Nuevo comentario"><Textarea value={comentario.texto} onChange={(e) => setComentario((a) => ({ ...a, texto: e.target.value }))} rows={3} maxLength={5000} required /></Field>
         <SelectorArchivos label="Adjuntar archivos" archivos={comentario.archivos} onChange={(f) => setComentario((a) => ({ ...a, archivos: f }))} config={contexto.adjuntos} errores={erroresComentario} />
         {acciones.comentar_interno && <Checkbox label="Comentario interno (no lo ve el solicitante)" checked={comentario.interno} onChange={(e) => setComentario((a) => ({ ...a, interno: e.target.checked }))} />}
-        {!modal && <Mensaje error={accion.error} />}
+        {!modal && errorDeComentario && <Mensaje error={accion.error} />}
         <Button type="submit" disabled={pendiente || !comentario.texto.trim() || erroresComentario.length > 0}>{progreso("comentarios", "Enviar comentario", "Enviando…")}</Button>
       </form></Card> : ticket.estado === "solucionado" && <p className="text-sm text-texto-suave">Ticket solucionado: no admite más comentarios.</p>}
     </section>

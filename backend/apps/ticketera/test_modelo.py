@@ -135,3 +135,53 @@ class MigracionTicketeraTests(TransactionTestCase):
             )
         finally:
             MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+
+
+@skipUnless(connection.vendor == "postgresql", "Prueba DDL de PostgreSQL.")
+class RellenoSinReferenteTests(TransactionTestCase):
+    """0003 reconstruye llegada al área y quién tomó el ticket desde el historial (#380, S7)."""
+
+    def test_rellena_llegada_y_toma_desde_los_eventos(self):
+        import datetime
+        hora = datetime.datetime(2026, 1, 1, 12, tzinfo=datetime.timezone.utc)
+        try:
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate([("ticketera", "0002_tipos_solicitante")])
+            apps = MigrationExecutor(connection).loader.project_state(
+                [("ticketera", "0002_tipos_solicitante")]).apps
+            Fin = apps.get_model("financiadores", "Financiador")
+            User = apps.get_model("accounts", "Usuario")
+            Area, Motivo = apps.get_model("ticketera", "AreaTicketera"), apps.get_model("ticketera", "MotivoTicket")
+            Tipo, T = apps.get_model("ticketera", "TipoSolicitante"), apps.get_model("ticketera", "Ticket")
+            Ev = apps.get_model("ticketera", "EventoTicket")
+            fin = Fin.objects.create(nombre="Obra social migracion", tipo="obra_social")
+            a = User.objects.create(email="a-mig@example.test", nombre="A")
+            b = User.objects.create(email="b-mig@example.test", nombre="B")
+            area = Area.objects.create(financiador=fin, nombre="Informática")
+            motivo = Motivo.objects.create(financiador=fin, nombre="Acceso", area_destino=area)
+            tipo = Tipo.objects.get_or_create(codigo="personal_interno", defaults={"nombre": "Personal interno"})[0]
+
+            def ticket(numero):
+                return T.objects.create(
+                    financiador=fin, numero=numero, tipo_solicitante=tipo, motivo=motivo, area=area,
+                    descripcion="Prueba", solicitante_nombre="Persona", creado_por=a)
+
+            def evento(t, minutos, tipo_evento, actor, **extra):
+                e = Ev.objects.create(ticket=t, tipo=tipo_evento, actor=actor, **extra)
+                Ev.objects.filter(pk=e.pk).update(creado=hora + datetime.timedelta(minutes=minutos))
+                return hora + datetime.timedelta(minutes=minutos)
+
+            t1, t2 = ticket(1), ticket(2)
+            evento(t1, 0, "alta", a)
+            evento(t1, 1, "cambio_estado", a, estado_anterior="recibido", estado_nuevo="en_analisis")
+            derivacion = evento(t1, 2, "derivacion", a)
+            toma = evento(t1, 3, "cambio_estado", b, estado_anterior="recibido", estado_nuevo="en_analisis")
+            evento(t2, 0, "alta", a)
+            creado2 = T.objects.get(pk=t2.pk).creado
+
+            MigrationExecutor(connection).migrate([("ticketera", "0003_sin_referente")])
+            r1, r2 = Ticket.objects.get(pk=t1.pk), Ticket.objects.get(pk=t2.pk)
+            self.assertEqual((r1.en_area_desde, r1.tomado_por_id, r1.tomado_en), (derivacion, b.pk, toma))
+            self.assertEqual((r2.en_area_desde, r2.tomado_por_id, r2.tomado_en), (creado2, None, None))
+        finally:
+            MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())

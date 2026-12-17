@@ -239,6 +239,8 @@ class Notificacion(models.Model):
     caso = models.ForeignKey(
         Caso, on_delete=models.CASCADE, null=True, blank=True, related_name="notificaciones"
     )
+    # Ruta interna del frontend a la que lleva el aviso (p. ej. un ticket).
+    enlace = models.CharField(max_length=200, blank=True, default="", db_default="")
     leida = models.BooleanField(default=False)
     creada = models.DateTimeField(auto_now_add=True)
 

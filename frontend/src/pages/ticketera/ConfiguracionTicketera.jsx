@@ -7,13 +7,14 @@ import { Badge, Button, Card, Checkbox, Field, Input, Modal, Select, Spinner } f
 import { EstadoError, EstadoVacio } from "@/components/ui/estados";
 import {
   actualizarArea, actualizarMotivo, claveTicketera, crearArea, crearMotivo,
-  listarAreas, listarMotivos, usuariosTicketera,
+  guardarParametros, listarAreas, listarMotivos, obtenerParametros, usuariosTicketera,
 } from "@/api/ticketera";
 import { errorFinanciador } from "@/api/financiadores";
 import { ROLES } from "../financiadores/menuFinanciador";
 import {
-  areasDestino, cuerpoArea, cuerpoMotivo, formularioArea, formularioMotivo, idUsuario,
-  miembrosDisponibles, puedeDesactivarArea, puedeEditarActivoMotivo, validarArea, validarMotivo,
+  areasDestino, cuerpoArea, cuerpoMotivo, formularioArea, formularioMotivo, idUsuario, marcarCoordinador,
+  miembrosDisponibles, puedeDesactivarArea, puedeEditarActivoMotivo, quitarRol, renombrarRol, validarArea,
+  validarDiasAlerta, validarMotivo,
 } from "./configuracion";
 
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
@@ -42,11 +43,14 @@ function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
     const miembro = (miembros.data || []).find((m) => String(idUsuario(m)) === String(usuario));
     if (!miembro) return;
     setForm((f) => ({ ...f, integrantes: [...f.integrantes, {
-      usuario: idUsuario(miembro), nombre: miembro.nombre || miembro.email, email: miembro.email, rol: miembro.rol, referente: false,
+      usuario: idUsuario(miembro), nombre: miembro.nombre || miembro.email, email: miembro.email, rol: miembro.rol, rolArea: "", referente: false,
     }] }));
   };
   const marcarReferente = (usuario, referente) =>
     setForm((f) => ({ ...f, integrantes: f.integrantes.map((i) => (i.usuario === usuario ? { ...i, referente } : i)) }));
+  const asignarRol = (usuario, rolArea) =>
+    setForm((f) => ({ ...f, integrantes: f.integrantes.map((i) => (i.usuario === usuario ? { ...i, rolArea } : i)) }));
+  const agregarRol = () => setForm((f) => ({ ...f, roles: [...f.roles, { nombre: "", coordinador: false }] }));
   const quitar = (usuario) => setForm((f) => ({ ...f, integrantes: f.integrantes.filter((i) => i.usuario !== usuario) }));
   const enviar = (evento) => {
     evento.preventDefault();
@@ -64,7 +68,7 @@ function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
     </>}>
     <form id={formId} onSubmit={enviar} noValidate className="space-y-4">
       <AlertaServidor error={guardar.error} />
-      <Field label="Nombre" error={errores.nombre}>
+      <Field label="Nombre" error={errores.nombre} hint={area ? undefined : "Una delegación del interior se da de alta como un área más."}>
         <Input value={form.nombre} maxLength={120} onChange={(e) => cambiar("nombre", e.target.value)} />
       </Field>
       <div>
@@ -73,6 +77,26 @@ function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
           onChange={(e) => cambiar("activa", e.target.checked)} />
         {bloqueadaActiva && <p id={`${formId}-mesa`} className="mt-1 text-sm text-texto-tenue">La mesa de entradas recibe los tickets de «Otros» y siempre está activa.</p>}
       </div>
+      <section aria-labelledby={`${formId}-roles`} className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h3 id={`${formId}-roles`} className="text-base font-semibold text-texto-suave">Roles</h3>
+          <Button type="button" size="sm" variant="secondary" onClick={agregarRol}>Agregar rol</Button>
+        </div>
+        <p className="text-sm text-texto-debil">Los roles son etiquetas del área (por ejemplo NN1, NN2). El coordinador recibe el aviso si nadie toma un ticket.</p>
+        {form.roles.length === 0
+          ? <p className="text-sm text-texto-debil">Esta área todavía no tiene roles.</p>
+          : <ul className="space-y-2">
+            {form.roles.map((r, idx) => <li key={idx} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_8.5rem_auto]">
+              <Input className="col-span-2 sm:col-span-1" aria-label={`Nombre del rol ${idx + 1}`} value={r.nombre} maxLength={60} placeholder="Nombre del rol"
+                onChange={(e) => setForm((f) => renombrarRol(f, idx, e.target.value))} />
+              <Checkbox label="Coordinador" aria-label={`Coordinador: ${r.nombre || `rol ${idx + 1}`}`} checked={r.coordinador}
+                onChange={(e) => setForm((f) => ({ ...f, roles: marcarCoordinador(f.roles, idx, e.target.checked) }))} />
+              <Button type="button" size="sm" variant="ghost" className="justify-self-end" aria-label={`Quitar rol ${r.nombre || idx + 1}`}
+                onClick={() => setForm((f) => quitarRol(f, idx))}>Quitar</Button>
+            </li>)}
+          </ul>}
+        {errores.roles && <div role="alert" className="text-sm text-badge-error-fg">{errores.roles}</div>}
+      </section>
       <section aria-labelledby={`${formId}-integrantes`} className="space-y-3">
         <h3 id={`${formId}-integrantes`} className="text-base font-semibold text-texto-suave">Integrantes</h3>
         {miembros.isLoading ? <Spinner label="Cargando personas…" /> : miembros.error ? <div role="alert" className="rounded-md border border-borde bg-badge-error-bg p-3 text-sm text-badge-error-fg">
@@ -87,21 +111,69 @@ function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
         {form.integrantes.length === 0
           ? <p className="text-sm text-texto-debil">Esta área todavía no tiene integrantes. Sin integrantes nadie puede trabajar sus tickets, salvo administración.</p>
           : <ul className="divide-y divide-division rounded-md border border-borde">
-            {form.integrantes.map((i) => <li key={i.usuario} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
+            {form.integrantes.map((i) => <li key={i.usuario} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-3 sm:grid-cols-[minmax(0,1fr)_11rem_8.5rem_auto]">
+              <div className="col-span-2 min-w-0 sm:col-span-1">
                 <div className="truncate font-medium text-texto">{i.nombre}</div>
                 <div className="truncate text-sm text-texto-debil">{i.email} · {ROLES[i.rol] || i.rol}</div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <Checkbox label="Referente" aria-label={`Referente: ${i.nombre}`} checked={i.referente}
-                  onChange={(e) => marcarReferente(i.usuario, e.target.checked)} />
-                <Button type="button" size="sm" variant="ghost" aria-label={`Quitar ${i.nombre}`} onClick={() => quitar(i.usuario)}>Quitar</Button>
-              </div>
+              <Select className="col-span-2 w-full sm:col-span-1" aria-label={`Rol de ${i.nombre}`} value={i.rolArea || ""} onChange={(e) => asignarRol(i.usuario, e.target.value)}>
+                <option value="">Sin rol</option>
+                {form.roles.filter((r) => r.nombre.trim()).map((r) => <option key={r.nombre} value={r.nombre.trim()}>{r.nombre.trim()}</option>)}
+              </Select>
+              <Checkbox label="Referente" aria-label={`Referente: ${i.nombre}`} checked={i.referente}
+                onChange={(e) => marcarReferente(i.usuario, e.target.checked)} />
+              <Button type="button" size="sm" variant="ghost" className="justify-self-end" aria-label={`Quitar ${i.nombre}`} onClick={() => quitar(i.usuario)}>Quitar</Button>
             </li>)}
           </ul>}
+        {errores.integrantes && <div role="alert" className="text-sm text-badge-error-fg">{errores.integrantes}</div>}
       </section>
     </form>
   </Modal>;
+}
+
+function TarjetaParametros({ financiadorId, usuarioId }) {
+  const qc = useQueryClient();
+  const id = useId();
+  const clave = claveTicketera(usuarioId, financiadorId, "config", "parametros");
+  const parametros = useQuery({ queryKey: clave, queryFn: () => obtenerParametros(financiadorId) });
+  const [texto, setTexto] = useState(null); // null: sin editar, se muestra el valor del servidor
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const guardar = useMutation({
+    mutationFn: (dias) => guardarParametros(financiadorId, { dias_alerta_sin_tomar: dias }),
+    onSuccess: (datos) => {
+      qc.setQueryData(clave, datos);
+      setTexto(null);
+      setAviso("Parámetros guardados.");
+    },
+  });
+  const valor = texto ?? String(parametros.data?.dias_alerta_sin_tomar ?? "");
+  const enviar = (evento) => {
+    evento.preventDefault();
+    setAviso("");
+    const r = validarDiasAlerta(valor);
+    setError(r.error || "");
+    if (!r.error) guardar.mutate(r.dias);
+  };
+
+  return <Card>
+    <div className="border-b border-division p-4"><h2 className="text-lg font-bold text-texto">Parámetros</h2></div>
+    {parametros.isLoading ? <Spinner label="Cargando parámetros…" />
+      : parametros.error ? <EstadoError error={parametros.error} onReintentar={parametros.refetch} titulo="No se pudieron cargar los parámetros" />
+        : <form onSubmit={enviar} noValidate className="space-y-3 p-4">
+          <AlertaServidor error={guardar.error} />
+          <div className="w-full sm:w-96">
+            <Field label="Días para avisar al coordinador si nadie toma un ticket" error={error} hint="En 0, avisa en la próxima revisión.">
+              <Input id={`${id}-dias`} type="number" inputMode="numeric" min={0} max={365} step={1} value={valor}
+                onChange={(e) => { setTexto(e.target.value); setAviso(""); }} />
+            </Field>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" size="sm" disabled={guardar.isPending}>{guardar.isPending ? "Guardando…" : "Guardar parámetros"}</Button>
+            <p role="status" className={aviso ? "text-sm text-badge-green-fg" : "sr-only"}>{aviso}</p>
+          </div>
+        </form>}
+  </Card>;
 }
 
 function DialogoMotivo({ motivo, areas, tipos, financiadorId, onClose, onGuardado }) {
@@ -241,6 +313,8 @@ export default function ConfiguracionTicketera({ financiadorId, contexto, usuari
               })}
             </ul>}
     </Card>
+
+    <TarjetaParametros financiadorId={financiadorId} usuarioId={usuarioId} />
 
     {dialogo?.tipo === "area" && <DialogoArea key={dialogo.item?.id ?? "nueva"} area={dialogo.item} financiadorId={financiadorId} usuarioId={usuarioId}
       onClose={() => setDialogo(null)} onGuardada={guardado("Área guardada.")} />}
