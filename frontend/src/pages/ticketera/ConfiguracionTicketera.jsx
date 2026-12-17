@@ -86,15 +86,13 @@ function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
         {form.roles.length === 0
           ? <p className="text-sm text-texto-debil">Esta área todavía no tiene roles.</p>
           : <ul className="space-y-2">
-            {form.roles.map((r, idx) => <li key={idx} className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <Input aria-label={`Nombre del rol ${idx + 1}`} value={r.nombre} maxLength={60} placeholder="Nombre del rol"
+            {form.roles.map((r, idx) => <li key={idx} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_8.5rem_auto]">
+              <Input className="col-span-2 sm:col-span-1" aria-label={`Nombre del rol ${idx + 1}`} value={r.nombre} maxLength={60} placeholder="Nombre del rol"
                 onChange={(e) => setForm((f) => renombrarRol(f, idx, e.target.value))} />
-              <div className="flex shrink-0 items-center gap-3">
-                <Checkbox label="Coordinador" aria-label={`Coordinador: ${r.nombre || `rol ${idx + 1}`}`} checked={r.coordinador}
-                  onChange={(e) => setForm((f) => ({ ...f, roles: marcarCoordinador(f.roles, idx, e.target.checked) }))} />
-                <Button type="button" size="sm" variant="ghost" aria-label={`Quitar rol ${r.nombre || idx + 1}`}
-                  onClick={() => setForm((f) => quitarRol(f, idx))}>Quitar</Button>
-              </div>
+              <Checkbox label="Coordinador" aria-label={`Coordinador: ${r.nombre || `rol ${idx + 1}`}`} checked={r.coordinador}
+                onChange={(e) => setForm((f) => ({ ...f, roles: marcarCoordinador(f.roles, idx, e.target.checked) }))} />
+              <Button type="button" size="sm" variant="ghost" className="justify-self-end" aria-label={`Quitar rol ${r.nombre || idx + 1}`}
+                onClick={() => setForm((f) => quitarRol(f, idx))}>Quitar</Button>
             </li>)}
           </ul>}
         {errores.roles && <div role="alert" className="text-sm text-badge-error-fg">{errores.roles}</div>}
@@ -113,20 +111,18 @@ function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
         {form.integrantes.length === 0
           ? <p className="text-sm text-texto-debil">Esta área todavía no tiene integrantes. Sin integrantes nadie puede trabajar sus tickets, salvo administración.</p>
           : <ul className="divide-y divide-division rounded-md border border-borde">
-            {form.integrantes.map((i) => <li key={i.usuario} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
+            {form.integrantes.map((i) => <li key={i.usuario} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-3 sm:grid-cols-[minmax(0,1fr)_11rem_8.5rem_auto]">
+              <div className="col-span-2 min-w-0 sm:col-span-1">
                 <div className="truncate font-medium text-texto">{i.nombre}</div>
                 <div className="truncate text-sm text-texto-debil">{i.email} · {ROLES[i.rol] || i.rol}</div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <Select aria-label={`Rol de ${i.nombre}`} value={i.rolArea || ""} onChange={(e) => asignarRol(i.usuario, e.target.value)}>
-                  <option value="">Sin rol</option>
-                  {form.roles.filter((r) => r.nombre.trim()).map((r) => <option key={r.nombre} value={r.nombre.trim()}>{r.nombre.trim()}</option>)}
-                </Select>
-                <Checkbox label="Referente" aria-label={`Referente: ${i.nombre}`} checked={i.referente}
-                  onChange={(e) => marcarReferente(i.usuario, e.target.checked)} />
-                <Button type="button" size="sm" variant="ghost" aria-label={`Quitar ${i.nombre}`} onClick={() => quitar(i.usuario)}>Quitar</Button>
-              </div>
+              <Select className="col-span-2 w-full sm:col-span-1" aria-label={`Rol de ${i.nombre}`} value={i.rolArea || ""} onChange={(e) => asignarRol(i.usuario, e.target.value)}>
+                <option value="">Sin rol</option>
+                {form.roles.filter((r) => r.nombre.trim()).map((r) => <option key={r.nombre} value={r.nombre.trim()}>{r.nombre.trim()}</option>)}
+              </Select>
+              <Checkbox label="Referente" aria-label={`Referente: ${i.nombre}`} checked={i.referente}
+                onChange={(e) => marcarReferente(i.usuario, e.target.checked)} />
+              <Button type="button" size="sm" variant="ghost" className="justify-self-end" aria-label={`Quitar ${i.nombre}`} onClick={() => quitar(i.usuario)}>Quitar</Button>
             </li>)}
           </ul>}
         {errores.integrantes && <div role="alert" className="text-sm text-badge-error-fg">{errores.integrantes}</div>}
