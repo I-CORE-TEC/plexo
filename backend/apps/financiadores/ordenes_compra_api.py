@@ -147,7 +147,7 @@ def datos_cotizacion(org, caso, usuario):
         "ordenes": OrdenCompraSerializer(caso.ordenes.all(), many=True).data,
         "puntos": list(proveedor_actual.puntos_retiro.filter(activo=True).values("id", "nombre", "direccion"))
             if proveedor_actual and (jefe or puede_preparar) else [],
-        "sin_presupuestos": not any(p.proveedor_id in elegibles for p in presupuestos),
+        "sin_presupuestos": not any(p.proveedor_id in elegibles and not p.directo for p in presupuestos),
         "puede_cargar": bool(puede_cargar),
         "puede_preparar": puede_preparar,
         "puede_elegir": bool(jefe and por_cotizar and not abierto),

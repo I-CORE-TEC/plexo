@@ -114,7 +114,8 @@ def elegir_presupuesto(org, caso, usuario, motivo_eleccion, motivo_eleccion_deta
     if (presupuesto_id is None) == (proveedor_id is None):
         raise ValidationError("Elegí un presupuesto cargado o un proveedor, pero no ambos.")
     if proveedor_id is not None:
-        if elegibles.exists():
+        # Un directo previo (p. ej. rechazado por Gerencia) no bloquea: solo los presupuestos cargados.
+        if elegibles.filter(directo=False).exists():
             raise ValidationError("El caso ya tiene presupuestos cargados: elegí uno de ellos.")
         elegido = presupuesto_directo(org, caso, usuario, proveedor_id, total, plazo_entrega, modalidad, plazo_pago)
         elegibles = presupuestos_elegibles(org, caso)
@@ -123,7 +124,7 @@ def elegir_presupuesto(org, caso, usuario, motivo_eleccion, motivo_eleccion_deta
         if elegido is None:
             raise ValidationError("El presupuesto debe ser de este caso y de un proveedor activo del rubro.")
     config = parametros(org)
-    cantidad = elegibles.order_by().values("proveedor_id").distinct().count() if presupuesto_id else 0
+    cantidad = elegibles.filter(directo=False).order_by().values("proveedor_id").distinct().count() if presupuesto_id else 0
     excepcion_requerida = cantidad < config.minimo_presupuestos and not (caso.pedido.urgente or caso.pedido.amparo_limite)
     if excepcion_requerida and not motivo_excepcion:
         raise ValidationError("Indicá un motivo para seguir con menos presupuestos que el mínimo.")

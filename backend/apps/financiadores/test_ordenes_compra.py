@@ -227,6 +227,30 @@ class OrdenesCompraTests(OrdenesCompraSetup, APITestCase):
         self.assertEqual(self.client.get(f"{self.base}{self.caso_compra.pk}/presupuestos/{presupuesto.pk}/pdf/").status_code, 404)
         self.assertEqual(self.emitir(directo.data["id"]).status_code, 200)
 
+    def test_tras_rechazo_de_gerencia_se_puede_elegir_otro_proveedor_directo(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=0)
+        self.caso_compra.requiere_gerencia = True
+        self.caso_compra.save(update_fields=["requiere_gerencia"])
+        primero = self.seleccionar_directo(self.proveedores[0])
+        self.assertEqual(primero.status_code, 200, primero.data)
+        rechazo = self.post("decision-gerencia", {"seleccion_id": primero.data["id"], "aprobar": False, "motivo": "Otro proveedor"}, self.gerente)
+        self.assertEqual(rechazo.data["estado"], "rechazada")
+        consulta = self.client.get(f"{self.base}{self.caso_compra.pk}/cotizacion/")
+        self.assertTrue(consulta.data["sin_presupuestos"])
+        segundo = self.seleccionar_directo(self.proveedores[1])
+        self.assertEqual(segundo.status_code, 200, segundo.data)
+        self.assertEqual(segundo.data["presupuesto"]["proveedor"], self.proveedores[1].pk)
+
+    def test_presupuesto_real_cargado_bloquea_la_eleccion_directa_aun_con_un_directo_previo(self):
+        m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=0)
+        self.caso_compra.requiere_gerencia = True
+        self.caso_compra.save(update_fields=["requiere_gerencia"])
+        primero = self.seleccionar_directo(self.proveedores[0])
+        self.post("decision-gerencia", {"seleccion_id": primero.data["id"], "aprobar": False, "motivo": "x"}, self.gerente)
+        self.assertEqual(self.cotizar(self.proveedores[1], 100).status_code, 201)
+        self.assertFalse(self.client.get(f"{self.base}{self.caso_compra.pk}/cotizacion/").data["sin_presupuestos"])
+        self.assertEqual(self.seleccionar_directo(self.proveedores[2]).status_code, 400)
+
     def test_eleccion_directa_validaciones(self):
         m.ParametrosCompras.objects.create(financiador=self.financiador, minimo_presupuestos=0)
         otro = self.proveedores[1]

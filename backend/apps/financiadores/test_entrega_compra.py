@@ -167,6 +167,23 @@ class EntregaCompraTests(EntregaCompraSetup, APITestCase):
         entrega.datos_emitidos.pop("autorizada_por")
         self.assertIn("Autorizada por: Marta Renombrada".encode("cp1252"), self.pdf_entrega(entrega))
 
+    def test_pdf_sin_nombre_usa_el_correo_como_autorizante(self):
+        self.jefe.nombre = self.jefe.apellido = ""
+        self.jefe.save(update_fields=["nombre", "apellido"])
+        orden = self.orden(anticipado=True)
+        seleccion = m.OrdenCompra.objects.get(pk=orden).seleccion
+        seleccion.decidida_por = self.gerente
+        seleccion.save(update_fields=["decidida_por"])
+        self.gerente.nombre = self.gerente.apellido = ""
+        self.gerente.save(update_fields=["nombre", "apellido"])
+        entrega = m.AutorizacionEntregaCompra.objects.get(pk=self.post("emitir-entrega", {"orden_id": orden}).data["id"])
+        self.assertEqual((entrega.datos_emitidos["firma"], entrega.datos_emitidos["autorizada_por"]), (self.jefe.email, self.jefe.email))
+        pdf = self.pdf_entrega(entrega)
+        self.assertIn(f"Autorizada por: {self.jefe.email} · Jefatura de Compras".encode("cp1252"), pdf)
+        self.assertIn(f"Aprobación de Gerencia: {self.gerente.email}".encode("cp1252"), pdf)
+        entrega.datos_emitidos.pop("autorizada_por")
+        self.assertIn(f"Autorizada por: {self.jefe.email}".encode("cp1252"), self.pdf_entrega(entrega))
+
     def test_pdf_pago_anticipado_y_aprobacion_de_gerencia(self):
         orden = self.orden(anticipado=True)
         seleccion = m.OrdenCompra.objects.get(pk=orden).seleccion

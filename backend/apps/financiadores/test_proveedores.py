@@ -6,7 +6,7 @@ from rest_framework.test import APITestCase
 
 from apps.accounts.models import Usuario
 from .models import CambioProveedor, Financiador, MembresiaFinanciador, Proveedor
-from .proveedores import CAMPOS
+from .proveedores import CAMPOS, CAMPOS_PLANTILLA
 
 
 def cuit(numero):
@@ -179,3 +179,43 @@ class ProveedoresTests(APITestCase):
         self.assertEqual((proveedor.ingresos_brutos, proveedor.contactos), ("901-55", []))
         plantilla = self.client.get(f"{self.url}plantilla/")
         self.assertEqual(plantilla.status_code, 200)
+
+    def importar(self, encabezado, filas):
+        libro = Workbook()
+        libro.active.title = "Proveedores"
+        libro.active.append(encabezado)
+        for fila in filas:
+            libro.active.append(fila)
+        salida = BytesIO()
+        libro.save(salida)
+        contenido = salida.getvalue()
+        url = f"{self.url}importacion/"
+        vista = self.client.post(url, {"archivo": SimpleUploadedFile("p.xlsx", contenido)}, format="multipart")
+        self.assertEqual(vista.status_code, 200, vista.data)
+        return self.client.post(url, {"archivo": SimpleUploadedFile("p.xlsx", contenido),
+                                      "confirmacion": vista.data["confirmacion"]}, format="multipart")
+
+    def fila(self, numero, *contactos):
+        return ["Farmacia", cuit(numero), "Monotributo", "medicamentos", None, "c@example.test", "anticipado", None, "901-55", *contactos]
+
+    def test_excel_importa_contactos_por_area(self):
+        self.assertEqual(CAMPOS_PLANTILLA[-3:], ("contacto_presupuesto", "contacto_facturacion", "contacto_tesoreria"))
+        resultado = self.importar(CAMPOS_PLANTILLA, [self.fila(2, "Ana Perez; 1155550001; ana@example.test", None, "Cami; ; tesoreria@example.test")])
+        self.assertEqual(resultado.data["creados"], 1, resultado.data)
+        self.assertEqual(Proveedor.objects.get().contactos, [
+            {"area": "presupuesto", "nombre": "Ana Perez", "telefono": "1155550001", "correo": "ana@example.test"},
+            {"area": "tesoreria", "nombre": "Cami", "telefono": "", "correo": "tesoreria@example.test"},
+        ])
+
+    def test_excel_contacto_mal_formado_da_error_de_fila(self):
+        resultado = self.importar(CAMPOS_PLANTILLA, [self.fila(2, "Solo nombre", None, None), self.fila(3, None, "Beto; ; mal-correo", None)])
+        self.assertEqual(resultado.status_code, 200, resultado.data)
+        self.assertEqual(resultado.data["creados"], 0)
+        self.assertEqual([e["fila"] for e in resultado.data["errores"]], [2, 3])
+        self.assertEqual(Proveedor.objects.count(), 0)
+
+    def test_excel_con_encabezados_anteriores_sigue_importando(self):
+        for numero, encabezado in ((2, CAMPOS), (3, CAMPOS[:-1])):
+            fila = self.fila(numero)[:len(encabezado)]
+            self.assertEqual(self.importar(encabezado, [fila]).data["creados"], 1)
+        self.assertEqual(Proveedor.objects.count(), 2)
