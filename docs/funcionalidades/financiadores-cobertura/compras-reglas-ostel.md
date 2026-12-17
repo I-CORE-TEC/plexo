@@ -21,11 +21,18 @@ Reglas vigentes de Compras después de las reuniones con OSTEL del 11/12/2026 y
 - «Parámetros de Compras» acepta un mínimo de 0 a 5 proveedores con presupuesto.
 - Con menos presupuestos que el mínimo hay que indicar un motivo de excepción
   configurado. Los casos urgentes o con amparo no lo piden.
+- Los motivos de excepción se configuran con un buscador: se elige un motivo
+  sugerido (los iniciales y los ya configurados) o se escribe uno nuevo y se
+  elige «Agregar «…»». Los elegidos se ven como etiquetas que se pueden quitar.
+  Hasta 50 motivos de 160 caracteres.
 - Si el caso **no tiene presupuestos cargados**, el Jefe de Compras puede «Elegir
   proveedor sin presupuestos»: informa total, plazo de entrega y modalidad. Queda
   guardado como presupuesto `directo`, sin PDF. Si el mínimo es mayor a 0 (y no
   hay urgencia ni amparo), igual pide el motivo de excepción.
-- Si el caso ya tiene presupuestos, se elige uno de ellos.
+- Si el caso ya tiene presupuestos con PDF, se elige uno de ellos.
+- Los presupuestos `directo` no bloquean una nueva elección directa ni cuentan
+  para el mínimo. Así, si Gerencia rechaza una elección directa, Compras puede
+  elegir otro proveedor directamente.
 
 ### Gerencia (S2)
 
@@ -58,10 +65,14 @@ hay firma digital: queda el usuario emisor (`emitida_por`) y los eventos
 ### Proveedor (S5)
 
 - `ingresos_brutos`: opcional, hasta 40 caracteres. También es una columna
-  opcional de la planilla Excel; las planillas anteriores siguen importando.
+  opcional de la planilla Excel.
 - `contactos`: lista de contactos por área (presupuesto, facturación,
   tesorería). Cada uno lleva nombre y teléfono o correo. Se editan en la ficha
   del proveedor y quedan en su historial de cambios.
+- La planilla Excel suma tres columnas opcionales: `contacto_presupuesto`,
+  `contacto_facturacion` y `contacto_tesoreria`, con el formato
+  `Nombre; teléfono; correo`. Un contacto mal formado da error en su fila. Las
+  planillas anteriores (sin ingresos brutos o sin contactos) siguen importando.
 - La modalidad «Cuenta corriente» (con plazo en días) ya existía junto a «Pago
   anticipado».
 
@@ -70,7 +81,8 @@ hay firma digital: queda el usuario emisor (`emitida_por`) y los eventos
 Incluye «Forma de pago» (modalidad y plazo) y «Autorizada por: nombre · Jefatura
 de Compras». El autorizante se guarda al emitir (`datos_emitidos.autorizada_por`),
 así un cambio de nombre posterior no altera la AE. Si la elección pasó por
-Gerencia, agrega «Aprobación de Gerencia: nombre».
+Gerencia, agrega «Aprobación de Gerencia: nombre». Si el usuario no tiene
+nombre cargado, se muestra su correo.
 
 ## Datos y migración
 
@@ -89,14 +101,12 @@ Migración `financiadores/0033_compras_ajustes_ostel`:
 - Backend: `apps.financiadores.test_ordenes_compra`, `test_compras`,
   `test_proveedores` y `test_entrega_compra` cubren cada criterio de aceptación.
 - Frontend: build de Vite, `npm run auditar` y pruebas `node --test` de
-  financiadores.
+  financiadores (incluye `motivosExcepcion.test.mjs`).
 
 ## Límites conocidos
 
-- Los contactos por área no se importan por Excel.
-- Si Gerencia rechaza una elección directa, el presupuesto directo queda cargado:
-  se puede volver a elegir, pero para cambiar de proveedor hay que cargar
-  presupuestos con PDF.
 - Los contactos por área son opcionales: el sistema no exige uno por cada área.
 - Una selección ya «En aprobación» antes de la migración sigue su curso aunque
   el caso no tenga la marca de Auditoría.
+- La columna `umbral_gerencia` sin uso se borra en un release posterior, cuando
+  ya no quede código viejo corriendo (fase de contracción del deploy rolling).
