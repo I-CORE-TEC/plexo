@@ -53,8 +53,13 @@ class Command(BaseCommand):
         avisados = self._avisar_demoras(ahora, limite, seco)
         from apps.financiadores.esperas import vencer_autorizaciones
         vencidas = vencer_autorizaciones(ahora=ahora, limite=limite, seco=seco)
+        # Tickets sin tomar (#380): corre con este reloj para no sumar un proceso al
+        # worker. Es idempotente y revalida cada ticket bajo candado.
+        from apps.ticketera.alertas import alertar_sin_tomar
+        sin_tomar = 0 if seco else alertar_sin_tomar(ahora=ahora)
 
-        resumen = f"{reactivados} espera(s) reactivada(s) · {avisados} demora(s) avisada(s) · {vencidas} autorización(es) vencida(s)"
+        resumen = (f"{reactivados} espera(s) reactivada(s) · {avisados} demora(s) avisada(s) · "
+                   f"{vencidas} autorización(es) vencida(s) · {sin_tomar} ticket(s) sin tomar avisado(s)")
         prefijo = "[en seco] " if seco else ""
         self.stdout.write(f"{prefijo}{resumen}")
 

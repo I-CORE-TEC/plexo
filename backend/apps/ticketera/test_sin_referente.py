@@ -17,6 +17,44 @@ TICKETS = f"{BASE}/tickets/"
 AREAS = f"{BASE}/areas/"
 PARAMETROS = f"{BASE}/parametros/"
 DIA = datetime.timedelta(days=1)
+GENERICOS = [("Coordinación", True), ("NN1", False), ("NN2", False)]
+
+
+def roles_de(area):
+    return list(area.roles.order_by("nombre").values_list("nombre", "coordinador"))
+
+
+class RolesGenericosTests(ApiBase, TestCase):
+    def test_el_catalogo_inicial_deja_roles_genericos_en_cada_area(self):
+        for area in self.areas.values():
+            with self.subTest(area=area.nombre):
+                self.assertEqual(roles_de(area), GENERICOS)
+
+    def test_un_area_nueva_nace_con_los_roles_genericos(self):
+        r = self.cliente("admin").post(AREAS, {"financiador": self.fin.pk, "nombre": "Delegación Rosario"},
+                                       format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual([(x["nombre"], x["coordinador"]) for x in r.data["roles"]], GENERICOS)
+
+    def test_los_roles_genericos_se_renombran_y_quitan(self):
+        area = self.areas["Soporte PLEXO"]
+        r = self.cliente("admin").patch(f"{AREAS}{area.pk}/", {"roles": [
+            {"nombre": "Jefatura", "coordinador": True}, {"nombre": "NN1", "coordinador": False}]}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(roles_de(area), [("Jefatura", True), ("NN1", False)])
+
+    def test_la_migracion_completa_solo_las_areas_sin_roles(self):
+        import importlib
+
+        from django.apps import apps as registro
+        sembrar = importlib.import_module("apps.ticketera.migrations.0004_roles_genericos").sembrar_roles
+        vacia, propia = self.areas["Informática"], self.areas["Soporte PLEXO"]
+        vacia.roles.all().delete()
+        catalogo.actualizar_area(propia, roles=[{"nombre": "Jefe", "coordinador": True}])
+        sembrar(registro, None)
+        sembrar(registro, None)
+        self.assertEqual(roles_de(vacia), GENERICOS)
+        self.assertEqual(roles_de(propia), [("Jefe", True)])
 
 
 class TomarTests(ApiBase, TestCase):
@@ -107,9 +145,9 @@ class RolesApiTests(ApiBase, TestCase):
                             {"usuario": aud, "referente": False, "rol_area": None}],
         }
 
-    def test_el_listado_trae_roles_vacios_e_integrantes_sin_rol_de_area(self):
+    def test_el_listado_trae_los_roles_genericos_e_integrantes_sin_rol_de_area(self):
         r = self.cliente("admin").get(self.url())
-        self.assertEqual(r.data["roles"], [])
+        self.assertEqual([(x["nombre"], x["coordinador"]) for x in r.data["roles"]], GENERICOS)
         self.assertTrue(all(i["rol_area"] is None for i in r.data["integrantes"]))
         self.assertIn("rol", r.data["integrantes"][0])
 
@@ -156,11 +194,13 @@ class RolesApiTests(ApiBase, TestCase):
             ({"roles": [{"nombre": "NN1"}], "integrantes": [{"usuario": op, "rol_area": "NN9"}]},
              "El rol «NN9» no existe en el área."),
         )
+        antes = list(RolArea.objects.order_by("pk").values_list("pk", "area_id", "nombre", "coordinador"))
         for cuerpo, mensaje in casos:
             with self.subTest(mensaje=mensaje):
                 r = admin.patch(self.url(), cuerpo, format="json")
                 self.assertEqual((r.status_code, r.data), (400, {"detail": mensaje}))
-        self.assertEqual(RolArea.objects.count(), 0)
+        self.assertEqual(
+            list(RolArea.objects.order_by("pk").values_list("pk", "area_id", "nombre", "coordinador")), antes)
 
     def test_cambiar_el_coordinador_y_quitar_roles(self):
         admin = self.cliente("admin")
@@ -354,6 +394,18 @@ class AlertaTests(ApiBase, TestCase):
         ticket = self.ticket()
         self.assertEqual(self.correr(ticket, 5), 1)
         self.assertEqual(self.destinatarios(), ["operador@example.test", "referente@example.test"])
+
+    def test_el_reloj_correr_tiempos_tambien_alerta(self):
+        ticket = self.ticket()
+        Ticket.objects.filter(pk=ticket.pk).update(en_area_desde=timezone.now() - 6 * DIA)
+        call_command("correr_tiempos", "--seco", stdout=StringIO())
+        self.assertEqual(Notificacion.objects.count(), 0)
+        salida = StringIO()
+        call_command("correr_tiempos", stdout=salida)
+        self.assertIn("1 ticket(s) sin tomar avisado(s)", salida.getvalue())
+        self.assertEqual(self.destinatarios(), ["referente@example.test"])
+        call_command("correr_tiempos", stdout=StringIO())
+        self.assertEqual(Notificacion.objects.count(), 1)
 
     def test_comando_y_tarea_periodica(self):
         ticket = self.ticket()

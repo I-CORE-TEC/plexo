@@ -123,7 +123,7 @@ El ticket se asigna a un **area**, nunca a una persona. Hasta que alguien lo tom
 
 - **Tomar** registra quien lo tomo (`tomado_por`) y cuando (`tomado_en`), ademas del evento `cambio_estado`. El resto del area lo ve como «Tomado por X» y no puede volver a tomarlo.
 - **Derivar** deja el ticket **sin tomar** en el area nueva y reinicia `en_area_desde` (la fecha de llegada al area). Quien lo tomo antes sigue en el historial.
-- **Roles genericos** (`RolArea`, por ejemplo NN1 o NN2): son datos del area y se editan en Configuracion. Cada integrante puede tener un rol. Los roles **no dan permisos**: los permisos siguen saliendo de la membresia y del area.
+- **Roles genericos** (`RolArea`): cada area nace con **Coordinacion** (coordinador), **NN1** y **NN2**, tanto en el catalogo inicial como en las areas nuevas. La migracion `0004_roles_genericos` se los agrega a las areas existentes que no tenian ningun rol. Son datos: se renombran, se agregan o se quitan en Configuracion, sin deploy, cuando la organizacion defina los suyos. Cada integrante puede tener un rol. Los roles **no dan permisos**: los permisos siguen saliendo de la membresia y del area.
 - **Coordinador**: es un rol del area marcado como coordinador, con un maximo de uno por area. La alerta llega a quien tenga ese rol en ese momento. Los tickets y eventos guardan personas, no roles: cambiar los integrantes de un rol no altera el historial.
 - **Delegaciones del interior**: se dan de alta como un area mas, desde Configuracion y sin deploy.
 
@@ -136,13 +136,13 @@ El ticket se asigna a un **area**, nunca a una persona. Hasta que alguien lo tom
 | A quien | A los integrantes activos del area con el rol coordinador. Si nadie lo tiene, a los `admin` activos del financiador |
 | Como | Notificacion in-app (campana, `apps.casos.Notificacion`): «Ticket T-00012 sin tomar» |
 | Cuantas veces | Una sola vez por llegada al area (`alerta_sin_tomar_en`). Una derivacion nueva habilita otra alerta |
-| Quien lo corre | La tarea periodica `alertar_tickets_sin_tomar` (`correr_periodicas`). La revision usa dias corridos |
+| Quien lo corre | El reloj `correr_tiempos`, que el worker ya corre cada 120 s: no hace falta sumar un proceso ni tocar la infraestructura. El comando `alertar_tickets_sin_tomar` sigue disponible para correrlo a mano. La revision usa dias corridos |
 
 Prueba manual en QA:
 
 1. Poner el parametro en 0.
 2. Crear un ticket.
-3. Correr `python manage.py alertar_tickets_sin_tomar`.
+3. Esperar la proxima pasada de `correr_tiempos` (unos 2 minutos), o correr `python manage.py alertar_tickets_sin_tomar`.
 4. Revisar la campana del coordinador.
 
 ### Comentarios
@@ -208,9 +208,9 @@ Seccion **Mesa de entradas** del portal del financiador, visible para todo miemb
 | Ruta | Pantalla | Quien la ve |
 |---|---|---|
 | `/financiadores/tickets?vista=mios` | Mis tickets: lista y busqueda por numero | Todo miembro |
-| `/financiadores/tickets?vista=bandeja` | Bandeja: filtros por estado, area, prioridad y fechas, y busqueda por numero, solicitante o descripcion | Integrantes de un area y `admin` |
+| `/financiadores/tickets?vista=bandeja` | Bandeja: una barra con busqueda (numero, solicitante o descripcion), estado y tomado; el boton «Filtros» (con contador) abre el panel plegable con area, prioridad y fechas. El panel arranca abierto si ya hay uno de esos filtros aplicado | Integrantes de un area y `admin` |
 | `/financiadores/tickets` (boton «Nuevo ticket» del encabezado) | Abre un modal: «Para mi» o «A nombre de otra persona» → motivo (filtrado por tipo) → descripcion → adjuntos; al guardar muestra el numero | Todo miembro (la opcion de terceros, solo mesa de entradas y `admin`) |
-| `/financiadores/tickets/:id` | Detalle: estado, area, prioridad, hilo, adjuntos, historial y acciones segun el estado y el permiso | Quien puede ver el ticket |
+| `/financiadores/tickets/:id` | Detalle: las acciones (Tomar, Pedir un dato, Derivar, Solucionar y Prioridad) van en la cabecera del ticket, junto al numero; despues los datos, el hilo, los adjuntos y el historial | Quien puede ver el ticket |
 | `/financiadores/tickets?vista=configuracion` | Configuracion: areas con integrantes y referente, y motivos con tipos y area destino | `admin` |
 
 Las acciones que muestra el detalle las calcula el servidor (`acciones`); el frontend no decide permisos.
@@ -266,7 +266,7 @@ El catalogo (areas, integrantes, motivos) no usa variables: se cambia desde la p
 ## Limitaciones conocidas
 
 - Notificaciones minimas: solo avisa al coordinador cuando un ticket queda sin tomar (#380). El area no se entera de un ticket nuevo y el solicitante no se entera de un pedido de dato, salvo que entren a mirar.
-- La alerta de ticket sin tomar depende de que el worker periodico corra `alertar_tickets_sin_tomar` (ver [workers](../../entornos/workers-railway.md)).
+- La alerta de ticket sin tomar corre dentro de `correr_tiempos`: si ese reloj se detiene, tampoco avisa (ver [workers](../../entornos/workers-railway.md)). La primera pasada despues del deploy avisa de una vez los tickets viejos que siguen sin tomar.
 - El solicitante de un ticket de un tercero es quien lo cargo: la respuesta al pedido de un dato la escribe esa persona de la mesa de entradas, no el tercero.
 - El motivo de una derivacion queda en el historial y lo ve tambien quien cargo el ticket.
 - Un ticket no se reabre; si el problema vuelve, se carga uno nuevo.

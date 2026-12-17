@@ -15,7 +15,7 @@ las suyas (no se scopea por institución).
 | **Caso urgente** llega a un paso de trabajo | a los integrantes de los grupos responsables del nodo | `_correr_automaticos` |
 | **Cancelación** de un caso | al responsable asignado (si no es quien cancela) | `cancelar_caso` |
 
-| **Ticket sin tomar** (ticketera, #380) | a los integrantes con rol coordinador del área; si no hay, a los admin del financiador | `alertar_tickets_sin_tomar` (tarea periódica) |
+| **Ticket sin tomar** (ticketera, #380) | a los integrantes con rol coordinador del área; si no hay, a los admin del financiador | `correr_tiempos` (reloj cada 120 s); también a mano con `alertar_tickets_sin_tomar` |
 
 Helpers: `_notificar(usuario, …)` (individual) y `_notificar_grupo(nodo, …)` (a todo
 el equipo responsable, con `bulk_create`).

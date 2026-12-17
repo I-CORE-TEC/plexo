@@ -2,7 +2,8 @@
 Catálogo de la ticketera de un financiador: carga inicial y configuración (#347).
 
 `asegurar_catalogo` crea, la primera vez que se usa la ticketera, las áreas y
-los motivos del documento «Ticketera PLEXO» (sección 5). Después el catálogo es
+los motivos del documento «Ticketera PLEXO» (sección 5), y cada área nace con
+los roles genéricos (Coordinación, NN1, NN2). Después el catálogo es
 del administrador: los servicios de abajo son lo único que lo cambia, validan
 las reglas y levantan `motor.ErrorTicket` con un mensaje claro. Nada se borra:
 se desactiva, y desactivar no toca los tickets existentes.
@@ -26,6 +27,10 @@ AREAS = (
     MESA_ENTRADAS, "Tesorería", "Liquidaciones", "Autorizaciones", "Auditoría médica", "Compras",
     "Atención al afiliado", "Beneficiarios / Padrón", "Informática", "Soporte PLEXO",
 )
+
+# Roles genéricos de cada área (#380): (nombre, coordinador). Son datos editables;
+# quedan hasta que la organización defina los suyos.
+ROLES_GENERICOS = (("Coordinación", True), ("NN1", False), ("NN2", False))
 
 # (motivo, códigos de tipo de solicitante, área destino). «Otros» va al final y
 # es el único `es_otros`.
@@ -94,6 +99,8 @@ def asegurar_catalogo(financiador):
             )
             for nombre in AREAS
         }
+        for area in areas.values():
+            _sembrar_roles_genericos(area)
         tipos = {t.codigo: t for t in TipoSolicitante.objects.all()}
         for orden, (nombre, codigos, area) in enumerate(MOTIVOS, start=1):
             motivo = MotivoTicket.objects.create(
@@ -102,6 +109,11 @@ def asegurar_catalogo(financiador):
             )
             motivo.tipos.set([tipos[codigo] for codigo in codigos])
     return True
+
+
+def _sembrar_roles_genericos(area):
+    RolArea.objects.bulk_create(
+        [RolArea(area=area, nombre=nombre, coordinador=coordinador) for nombre, coordinador in ROLES_GENERICOS])
 
 
 # --- Validaciones comunes -------------------------------------------------- #
@@ -158,6 +170,7 @@ def crear_area(financiador, *, nombre, activa=True):
             nombre=_nombre_valido(AreaTicketera, financiador, nombre, 120),
         )
         _guardar(area)
+        _sembrar_roles_genericos(area)
     return area
 
 
