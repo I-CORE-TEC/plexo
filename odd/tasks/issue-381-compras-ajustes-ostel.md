@@ -21,6 +21,13 @@ Branch: `feat/issue-381-compras-ajustes-ostel` (base `qa`). Delivery: `single-pr
   Design: `Proveedor.ingresos_brutos`, `Proveedor.contactos` (JSON list `{area, nombre, telefono, correo}`). «Cuenta corriente» already existed (verified, covered by test).
 - **S6 Autorización de entrega.** "el PDF muestra la forma de pago y quién autorizó."
   AC: "El PDF de la AE incluye la forma de pago y el usuario que autorizó."
+- **S7 Motivos de excepción (L7).** "cambia este input, debe ser de los que hemos implementado antes: un input de texto estilo buscador e ir seleccionando de ahi" (screenshot: «Motivos para hacer una excepción» textarea in Parámetros de Compras).
+  Design: reuse `components/ui/SelectorBuscable.jsx`; suggestions = configured motivos + the initial catalog (`motivos_compra_iniciales`), plus «Agregar "<texto>"» for a new one; selected motivos shown as removable chips. API payload unchanged (`motivos_excepcion: string[]`).
+- **S8 Pendientes (L7).** "encargate del resto de pendientes. analiza planifica y desarrolla". Implementable pending items from the first delivery:
+  a) After Gerencia rejects a direct choice, Compras can choose another supplier directly (direct quotes do not block direct choice nor count toward the minimum).
+  b) Supplier contacts by area can be imported from the Excel template (optional columns).
+  c) The AE PDF never prints an empty authorizer: fall back to the user's email when the name is empty.
+  Out of scope (human/later release): OSTEL confirmation of Gerencia-by-price; making contacts per area mandatory (OSTEL decision); dropping the unused `umbral_gerencia` column (contract phase, next release after deploy).
 
 ## Tasks
 
@@ -30,7 +37,10 @@ Branch: `feat/issue-381-compras-ajustes-ostel` (base `qa`). Delivery: `single-pr
 | T1 | S1, S2, S3 | delegated writer A (parallel) | done | 114c75e |
 | T2 | S5 | delegated writer B (parallel) | done | 646fc1e |
 | T3 | S4, S6 | delegated writer C (parallel) | done | 6f8d8a0 |
-| T4 | docs + issue + PR | inline | in progress | 73af1ef |
+| T4 | docs + issue + PR | inline | done | 73af1ef, 6beec75, e522eba, 49dcbf1 |
+| T5 | S7 | delegated writer F (parallel) + parent focus fix | done | fc2c74e, 6fbf3c0 |
+| T6 | S8a–c | delegated writer G (parallel) | done | 5c601d8 |
+| T7 | docs + issue + PR update | inline | done | 8a068c7 |
 
 Route evidence: T1–T3 are independent units with disjoint edit surfaces launched together (Writer trigger (a)); user's Layered delegation sends code writing to cheap-tier writers.
 
@@ -42,3 +52,7 @@ Route evidence: T1–T3 are independent units with disjoint edit surfaces launch
 - L4: Peer session (#380) reported the rolling-migration check flagging 0033 (RemoveField + NOT NULL without db_default). Fixed expand-only: `umbral_gerencia` column kept unused, `db_default` on new columns (69257d8). `apps.auditoria.test_migraciones_rolling_aud035` OK.
 - L5: Browser journey (Orca, synthetic seed): parameters 0..5, Auditoría mark toggle + history, direct choice with reason (with mark → En aprobación; without → habilitada, OC emitted), supplier IIBB + 3 contacts persisted, AE PDF shows forma de pago + «Autorizada por». Mobile 390px without overflow. Pre-existing: empty user name prints blank authorizer.
 - L6: Local test env must mirror CI (Postgres 16, no DEBUG, collectstatic, requirements-ci); DEBUG/SQLite produced false accounts failures that also fail on base.
+- L7 (2026-12-17, user): "1. cambia este input, debe ser de los que hemos implementado antes: un input de texto estilo buscador e ir seleccionando de ahi [Image #1] 2. encargate del resto de pendientes. analiza planifica y desarrolla"
+- L8: PR #392 CI green before L7 (8/8). Independent review fix e522eba (PATCH with partial contact → 500) and e2e reason fix 49dcbf1. T5/T6 launched in parallel (Writer trigger (a): disjoint frontend/backend surfaces; Layered delegation).
+- L9: T5 RED→GREEN `node --test motivosExcepcion.test.mjs` (4 pass); build + `auditar` OK. Parent removed the outer `Field` (SelectorBuscable already renders its label). T6 RED→GREEN per rule; focused suites 38 OK. `apps.financiadores` on local SQLite: 3 errors (test_codigos_financiador superusuario, codpar concurrency) reproduced identically on HEAD → environmental; CI Postgres is the reference.
+- L10: Browser journey (Orca, synthetic seed): motivos search/add/remove/re-add, Enter does not submit, persisted after reload, mobile 390 px without overflow; S8a end to end (direct → Gerencia rejects → second direct choice with another supplier OK). Finding: focus fell to <body> after removing a chip → fixed (focus next chip or the search input); fix verified by build only, not re-run in the browser.
