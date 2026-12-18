@@ -351,6 +351,33 @@ def _autorizaciones_y_copagos(afiliados, persona):
     return autorizaciones, copagos
 
 
+def afiliaciones_de(cuenta, persona=None):
+    """Afiliaciones vigentes que se le muestran a la cuenta y sus vínculos `{afiliado_id: {ciudadano_id}}`.
+
+    Coincide el documento validado, el plan está activo (o no hay plan) y
+    ningún vínculo apunta a un registro descartado por fecha de nacimiento.
+    Es la misma regla para «Mi cobertura» y para saber en qué obra social el
+    afiliado carga tickets (#358).
+    """
+    patron = patron_documento(cuenta.documento)
+    if patron is None:
+        return [], {}
+    persona = persona if persona is not None else persona_de(cuenta)
+    afiliados = list(
+        afiliados_vigentes()
+        .filter(documento__regex=patron)
+        .filter(Q(plan__isnull=True) | Q(plan__activo=True))
+        .select_related("financiador", "plan")
+        .order_by("financiador__nombre", "id")
+    )
+    vinculos = {}
+    for afiliado_id, ciudadano_id in VinculoCiudadano.objects.filter(
+        afiliado__in=afiliados,
+    ).values_list("afiliado_id", "ciudadano_id"):
+        vinculos.setdefault(afiliado_id, set()).add(ciudadano_id)
+    return [a for a in afiliados if not vinculos.get(a.id, set()) & persona.descartados], vinculos
+
+
 class CoberturaView(_DelPaciente):
     @extend_schema(tags=ETIQUETA, summary="Mi cobertura", responses=OpenApiTypes.OBJECT)
     def get(self, request):
@@ -366,25 +393,9 @@ class CoberturaView(_DelPaciente):
           prestación, vigencia y, si se rechazó, el motivo; y el importe reservado
           y el aceptado. Los últimos 20 de cada uno, los más nuevos primero.
         """
-        cuenta = request.user
-        persona = persona_de(cuenta)
-        patron = patron_documento(cuenta.documento)
-        if patron is None:
-            return Response({"coberturas": []})
-        afiliados = list(
-            afiliados_vigentes()
-            .filter(documento__regex=patron)
-            .filter(Q(plan__isnull=True) | Q(plan__activo=True))
-            .select_related("financiador", "plan")
-            .order_by("financiador__nombre", "id")
-        )
-        vinculos = {}
-        for afiliado_id, ciudadano_id in VinculoCiudadano.objects.filter(
-            afiliado__in=afiliados,
-        ).values_list("afiliado_id", "ciudadano_id"):
-            vinculos.setdefault(afiliado_id, set()).add(ciudadano_id)
+        persona = persona_de(request.user)
+        mostradas, vinculos = afiliaciones_de(request.user, persona)
         propios = set(persona.ids)
-        mostradas = [a for a in afiliados if not vinculos.get(a.id, set()) & persona.descartados]
         autorizaciones, copagos = _autorizaciones_y_copagos(mostradas, persona)
         coberturas = []
         for a in mostradas:

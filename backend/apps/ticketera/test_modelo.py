@@ -180,7 +180,10 @@ class RellenoSinReferenteTests(TransactionTestCase):
             creado2 = T.objects.get(pk=t2.pk).creado
 
             MigrationExecutor(connection).migrate([("ticketera", "0003_sin_referente")])
-            r1, r2 = Ticket.objects.get(pk=t1.pk), Ticket.objects.get(pk=t2.pk)
+            # El modelo de esa migración: el actual ya tiene columnas posteriores (#358).
+            T3 = MigrationExecutor(connection).loader.project_state(
+                [("ticketera", "0003_sin_referente")]).apps.get_model("ticketera", "Ticket")
+            r1, r2 = T3.objects.get(pk=t1.pk), T3.objects.get(pk=t2.pk)
             self.assertEqual((r1.en_area_desde, r1.tomado_por_id, r1.tomado_en), (derivacion, b.pk, toma))
             self.assertEqual((r2.en_area_desde, r2.tomado_por_id, r2.tomado_en), (creado2, None, None))
         finally:

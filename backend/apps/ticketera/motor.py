@@ -18,6 +18,8 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.utils import timezone
 
+from apps.portal.models import CuentaPaciente
+
 from . import permisos
 from .models import (
     AdjuntoTicket, AreaTicketera, ComentarioTicket, ContadorTicket, EventoTicket,
@@ -39,8 +41,14 @@ def _bloquear(ticket):
     return Ticket.objects.select_for_update().get(pk=ticket.pk)
 
 
+def _autoria(actor, campo, campo_paciente):
+    """El actor va al campo de usuario o, si es una cuenta del portal (#358), al del paciente."""
+    return {campo_paciente: actor} if isinstance(actor, CuentaPaciente) else {campo: actor}
+
+
 def _evento(ticket, tipo, actor, **campos):
-    return EventoTicket.objects.create(ticket=ticket, tipo=tipo, actor=actor, **campos)
+    return EventoTicket.objects.create(ticket=ticket, tipo=tipo, **_autoria(actor, "actor", "actor_paciente"),
+                                       **campos)
 
 
 def _cambiar_estado(ticket, nuevo, actor, detalle=""):
@@ -60,14 +68,16 @@ def _texto_obligatorio(texto, mensaje):
 def _registrar_adjuntos(ticket, actor, adjuntos, comentario=None):
     interno = bool(comentario and comentario.interno)
     for datos in adjuntos or ():
-        adjunto = AdjuntoTicket.objects.create(ticket=ticket, comentario=comentario, subido_por=actor, **datos)
+        adjunto = AdjuntoTicket.objects.create(ticket=ticket, comentario=comentario,
+                                               **_autoria(actor, "subido_por", "subido_por_paciente"), **datos)
         _evento(ticket, EventoTicket.Tipo.ADJUNTO, actor, adjunto=adjunto, comentario=comentario,
                 detalle=adjunto.nombre, interno=interno)
 
 
 def _comentario(ticket, actor, texto, interno=False, es_pedido_dato=False, adjuntos=()):
     comentario = ComentarioTicket.objects.create(
-        ticket=ticket, autor=actor, texto=texto, interno=interno, es_pedido_dato=es_pedido_dato,
+        ticket=ticket, texto=texto, interno=interno, es_pedido_dato=es_pedido_dato,
+        **_autoria(actor, "autor", "autor_paciente"),
     )
     _evento(ticket, EventoTicket.Tipo.COMENTARIO, actor, comentario=comentario, interno=interno)
     _registrar_adjuntos(ticket, actor, adjuntos, comentario)
@@ -287,13 +297,69 @@ def comentar(ticket, usuario, texto, interno=False, adjuntos=()):
     return _guardar(ticket, [])
 
 
-def lado(ticket, autor_id):
-    """`solicitante` solo si el autor cargó el ticket por la web; si no, `area`.
+# --- Portal del paciente (#358) ------------------------------------------ #
+
+def _nombre_paciente(cuenta):
+    return f"{cuenta.nombre} {cuenta.apellido}".strip() or cuenta.email
+
+
+def crear_desde_portal(*, financiador, cuenta, motivo, descripcion, adjuntos=()):
+    """Alta del afiliado desde el portal: tipo afiliado, canal portal, a su nombre.
+
+    Quien llama ya comprobó que la cuenta tiene identidad validada y cobertura
+    vigente en `financiador` (`portal_tickets.financiadores_de`). El área sale del
+    motivo, igual que en el core.
+    """
+    tipo = TipoSolicitante.objects.get(codigo=TipoSolicitante.AFILIADO)
+    if motivo.financiador_id != financiador.pk or not motivo.activo:
+        raise ErrorTicket("El motivo no está disponible.")
+    if not motivo.tipos.filter(pk=tipo.pk).exists():
+        raise ErrorTicket("El motivo elegido no corresponde a ese tipo de solicitante.")
+    descripcion = _texto_obligatorio(descripcion, "Contá brevemente qué necesitás.")
+
+    with transaction.atomic():
+        area = AreaTicketera.objects.get(pk=motivo.area_destino_id)
+        if not area.activa:
+            raise ErrorTicket("El área de ese motivo no está disponible. Elegí «Otros».")
+        ticket = Ticket.objects.create(
+            financiador=financiador, en_area_desde=timezone.now(), numero=_siguiente_numero(financiador.pk),
+            tipo_solicitante=tipo, motivo=motivo, area=area, estado=Estado.RECIBIDO, descripcion=descripcion,
+            solicitante_nombre=_nombre_paciente(cuenta)[:160],
+            solicitante_identificacion=f"DNI {cuenta.documento}"[:60],
+            solicitante_contacto=cuenta.email[:160],
+            canal=Ticket.Canal.PORTAL, cuenta_paciente=cuenta,
+        )
+        _evento(ticket, EventoTicket.Tipo.ALTA, cuenta, estado_nuevo=Estado.RECIBIDO,
+                area_nueva=area, detalle=f"Canal: {ticket.get_canal_display()}")
+        _registrar_adjuntos(ticket, cuenta, adjuntos)
+    return ticket
+
+
+@transaction.atomic
+def comentar_desde_portal(ticket, cuenta, texto, adjuntos=()):
+    """Comentario del afiliado en su ticket: nunca interno; responde un pedido de dato."""
+    ticket = _bloquear(ticket)
+    if ticket.cuenta_paciente_id != cuenta.pk:
+        raise PermissionDenied("No podés comentar este ticket.")
+    texto = _texto_obligatorio(texto, "El comentario no puede estar vacío.")
+    if ticket.estado == Estado.SOLUCIONADO:
+        raise ErrorTicket("El ticket está solucionado y no admite comentarios.")
+    _comentario(ticket, cuenta, texto, adjuntos=adjuntos)
+    if ticket.estado == Estado.ESPERANDO_DATO:
+        _cambiar_estado(ticket, Estado.EN_ANALISIS, cuenta, detalle="Respondió el solicitante")
+        return _guardar(ticket, ["estado"])
+    return _guardar(ticket, [])
+
+
+def lado(ticket, autor_id, autor_paciente_id=None):
+    """`solicitante` si el autor cargó el ticket por la web o desde el portal; si no, `area`.
 
     En los tickets a nombre de terceros quien comenta es siempre personal.
     """
+    if autor_paciente_id is not None:
+        return "solicitante" if autor_paciente_id == ticket.cuenta_paciente_id else "area"
     web = ticket.canal == Ticket.Canal.WEB
-    return "solicitante" if web and autor_id == ticket.creado_por_id else "area"
+    return "solicitante" if web and autor_id is not None and autor_id == ticket.creado_por_id else "area"
 
 
 def acciones(alcance, ticket):

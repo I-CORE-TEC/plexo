@@ -264,14 +264,15 @@ ContadorTicket                    │
 | `IntegranteArea` | `area`, `usuario`, `referente`. Único por (`area`, `usuario`) |
 | `MotivoTicket` | `nombre` único por dueño, `area_destino` (PROTECT), `tipos` (M2M a `TipoSolicitante`), `activo`, `es_otros` (a lo sumo uno por dueño), `orden` |
 | `ContadorTicket` | `ultimo`; uno por dueño. Se bloquea con `select_for_update` en cada alta |
-| `Ticket` | `numero` único por dueño (se muestra `T-00001`), `tipo_solicitante`, `motivo`, `area` actual, `estado`, `prioridad`, `descripcion`, `solicitante_nombre` / `_identificacion` / `_contacto`, `canal`, `creado_por`, `creado`, `actualizado`, `cerrado` |
-| `ComentarioTicket` | `autor`, `texto`, `interno`, `es_pedido_dato`. Sin edición |
-| `AdjuntoTicket` | `comentario` (nulo si es del alta), `ruta` única, `nombre`, `content_type`, `tamano`, `sha256`, `subido_por` |
-| `EventoTicket` | `tipo` (`alta`, `cambio_estado`, `derivacion`, `comentario`, `adjunto`, `prioridad`), `actor`, `estado_anterior` / `estado_nuevo`, `area_anterior` / `area_nueva`, `detalle`, `comentario`, `adjunto`, `interno` |
+| `Ticket` | `numero` único por dueño (se muestra `T-00001`), `tipo_solicitante`, `motivo`, `area` actual, `estado`, `prioridad`, `descripcion`, `solicitante_nombre` / `_identificacion` / `_contacto`, `canal` (`web`, `papel`, `mail`, `telefono`, `portal`), `creado_por` **o** `cuenta_paciente` (portal del paciente, #358), `creado`, `actualizado`, `cerrado` |
+| `ComentarioTicket` | `autor` **o** `autor_paciente`, `texto`, `interno`, `es_pedido_dato`. Sin edición |
+| `AdjuntoTicket` | `comentario` (nulo si es del alta), `ruta` única, `nombre`, `content_type`, `tamano`, `sha256`, `subido_por` **o** `subido_por_paciente` |
+| `EventoTicket` | `tipo` (`alta`, `cambio_estado`, `derivacion`, `comentario`, `adjunto`, `prioridad`), `actor` **o** `actor_paciente`, `estado_anterior` / `estado_nuevo`, `area_anterior` / `area_nueva`, `detalle`, `comentario`, `adjunto`, `interno` |
 
 | Invariante | |
 |---|---|
 | Dueño | `AreaTicketera`, `MotivoTicket`, `ContadorTicket` y `Ticket` cuelgan de **un** `Financiador` **o** una `Institucion`, nunca de ambos ni de ninguno (`CheckConstraint`). Hoy sólo se resuelve el financiador; la institución es la extensión prevista. Las unicidades por dueño existen para cada tipo de dueño |
+| Autoría | `Ticket`, `ComentarioTicket`, `AdjuntoTicket` y `EventoTicket` guardan exactamente uno: un `accounts.Usuario` o una `portal.CuentaPaciente` (`CheckConstraint`, migración `0005`) |
 | Número | Secuencial y único por organización; lo asigna `ContadorTicket` bloqueado dentro de la transacción del alta |
 | Estado, área y prioridad | Sólo `ticketera/motor.py` los cambia; ningún otro código hace `update` de esos campos |
 | Historial | `EventoTicket` y `ComentarioTicket` se crean y no se modifican ni se borran: `save` sobre un registro existente, `delete` y `QuerySet.update/delete` levantan error, y la API sólo expone lectura |

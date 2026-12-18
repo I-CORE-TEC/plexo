@@ -13,6 +13,7 @@ No hay roles nuevos ni capacidades nuevas: se reutiliza la membresia del financi
 | Actor | Quien es |
 |---|---|
 | Solicitante | No es un rol: es la persona que cargo el ticket (`creado_por`). Si el pedido es de un tercero, el solicitante en el sistema es quien lo cargo |
+| Afiliado del portal | Cuenta del portal del paciente (`/mi`) con identidad validada y cobertura vigente en la obra social. Carga y sigue sus propios tickets (#358). No es un usuario del sistema ni tiene membresia |
 | Miembro | Cualquier usuario con membresia activa en el financiador |
 | Integrante de area | Miembro asignado a un area. Con rol `operador` o `admin` trabaja los tickets del area; con rol `auditor` solo los mira |
 | Referente | Integrante marcado como referente. Si ademas es operador, marca la prioridad en su area |
@@ -20,7 +21,7 @@ No hay roles nuevos ni capacidades nuevas: se reutiliza la membresia del financi
 | Administracion | Rol `admin` del financiador. Ve y opera todas las areas y configura el catalogo |
 | Soporte PLEXO | Superusuario de plataforma: `rol_financiador` lo trata como `admin` en cualquier financiador activo |
 
-Afiliados, prestadores y terceros sin cuenta **no entran al sistema**: llegan por papel, mail o telefono y los carga la mesa de entradas.
+Prestadores y terceros **no entran al sistema**: llegan por papel, mail o telefono y los carga la mesa de entradas. Los afiliados pueden hacer lo mismo o cargar el ticket ellos desde el portal del paciente (ver «Portal del paciente»).
 
 ## Alcance implementado
 
@@ -31,14 +32,15 @@ Afiliados, prestadores y terceros sin cuenta **no entran al sistema**: llegan po
 - Acciones: tomar, comentar, pedir un dato, solucionar, derivar y marcar prioridad.
 - Adjuntos al crear y al comentar, con limite de tamaño, tipos y cantidad configurables por variable de entorno.
 - Configuracion de areas, integrantes, referentes y motivos sin deploy.
+- Tickets del afiliado desde el portal del paciente: alta, «Mis consultas y reclamos», detalle y respuesta al pedido de un dato (#358).
 
 ## Fuera de alcance
 
 | Tema | Situacion |
 |---|---|
-| Validacion del afiliado contra el padron | No se valida: el nombre y la identificacion del solicitante son texto libre |
+| Validacion del afiliado contra el padron | En el core no se valida: el nombre y la identificacion del solicitante son texto libre. Desde el portal se usa la cobertura vigente del documento validado (ver «Portal del paciente»); la definicion de #345 sigue pendiente |
 | Notificaciones por mail | No hay avisos de ningun tipo. Quien espera una respuesta tiene que entrar a mirar su ticket |
-| Portal del paciente | Los afiliados no tienen acceso. Mejora futura: issue #358 |
+| Acceso propio para prestadores y terceros | No existe; siguen entrando por la mesa de entradas |
 | Variante para instituciones | El modelo la admite (`institucion` como dueño); no hay API ni pantallas |
 | Reabrir un ticket | «Solucionado» es final: no se reabre ni admite comentarios |
 | Consulta publica sin login | No existe |
@@ -201,6 +203,20 @@ Cada comentario lleva la etiqueta «Solicitante» o «Area». Es «Solicitante»
 - Todo motivo tiene al menos un tipo de solicitante.
 - Un area o motivo desactivado deja de ofrecerse en el alta; los integrantes de un area desactivada siguen viendo los tickets cerrados de esa area.
 
+### Portal del paciente (#358)
+
+El afiliado carga y sigue sus tickets desde `/mi` con la sesion del portal (`CuentaPaciente`), nunca con un usuario del sistema.
+
+- **Quien**: cuenta con email verificado e identidad validada.
+- **En que obra social**: solo donde hoy tiene una cobertura vigente por su documento validado. Es la misma regla de «Mi cobertura» (`portal.views_datos.afiliaciones_de`): afiliado vigente (`afiliados_vigentes`), plan activo o sin plan, y sin vinculo a un registro descartado por fecha de nacimiento. Si la cobertura termina, sigue viendo y respondiendo sus tickets, pero no carga nuevos.
+- **Alta**: tipo de solicitante «afiliado», canal «Portal del paciente», solo motivos que admiten afiliado. El area sale del motivo y el numero del mismo contador que el core: llega a la bandeja igual que cualquier ticket. El solicitante queda con nombre y apellido validados, `DNI <documento>` y el email de la cuenta.
+- **Que ve**: solo sus tickets; estado, area, motivo, descripcion, comentarios no internos y adjuntos no internos. No ve el historial ni nombres del personal: los comentarios del area firman con el nombre de la obra social.
+- **Que hace**: responder (texto y adjuntos) mientras el ticket no este solucionado. Si el area habia pedido un dato, el ticket vuelve a «En analisis». Nunca deja comentarios internos.
+- **Lado area**: el ticket se opera igual que los del core. El detalle muestra «Cargado por: el afiliado, desde el portal del paciente» y en comentarios e historial el afiliado figura como `<nombre> (afiliado)`, lado «Solicitante». El canal «portal» no se puede elegir al cargar desde el core.
+- **Autoria en datos**: ticket, comentario, adjunto y evento guardan exactamente uno de los dos: el usuario del sistema o la cuenta del portal (`CheckConstraint`).
+
+Ningun id ajeno se revela: un ticket o adjunto que no es del afiliado responde 404, igual que uno inexistente.
+
 ## Pantallas y rutas
 
 Seccion **Mesa de entradas** del portal del financiador, visible para todo miembro. Mismo menu y mismas organizaciones que el resto del portal.
@@ -214,6 +230,14 @@ Seccion **Mesa de entradas** del portal del financiador, visible para todo miemb
 | `/financiadores/tickets?vista=configuracion` | Configuracion: areas con integrantes y referente, y motivos con tipos y area destino | `admin` |
 
 Las acciones que muestra el detalle las calcula el servidor (`acciones`); el frontend no decide permisos.
+
+Portal del paciente (identidad validada; se entra desde la fila «Mis consultas y reclamos» de `/mi/inicio`):
+
+| Ruta | Pantalla |
+|---|---|
+| `/mi/tickets` | Mis consultas y reclamos: numero, motivo, obra social, estado y ultima actualizacion; resalta las que esperan una respuesta |
+| `/mi/tickets/nuevo` | Obra social (solo si tiene mas de una) → motivo → descripcion → adjuntos; al enviar muestra el numero. Sin cobertura vigente explica por que no puede cargar |
+| `/mi/tickets/:id` | Detalle: aviso destacado cuando la obra social pidio un dato, datos, conversacion, adjuntos y formulario de respuesta |
 
 ## Entidades y endpoints
 
@@ -241,6 +265,17 @@ API bajo `/api/ticketera/`. Listados, alta y contexto reciben `financiador=<id>`
 | `usuarios/` | GET | Miembros activos del financiador, para elegir integrantes (solo `admin`) |
 | `parametros/` | GET, POST | `dias_alerta_sin_tomar` de la organizacion (solo `admin`; recibe `financiador=<id>`) |
 
+Portal del paciente, bajo `/api/mi/tickets/` (token del portal; errores `{detail, codigo}`):
+
+| Endpoint | Metodo | Uso |
+|---|---|---|
+| `contexto/` | GET | Obras sociales con cobertura vigente, cada una con sus motivos para afiliado, y limites de adjuntos |
+| `/` | GET | `{tickets: [...]}` con los tickets propios |
+| `/` | POST | Alta multipart: `financiador`, `motivo`, `descripcion`, `archivos` |
+| `{id}/` | GET | Detalle sin internos y `acciones.comentar` |
+| `{id}/comentarios/` | POST | `texto`, `archivos` |
+| `adjuntos/{id}/` | GET | El archivo, si es propio y no interno |
+
 No hay `DELETE` en ningun recurso. Una regla violada responde 400 con `{detail}`. El historial es solo lectura: no hay endpoint que lo modifique, el modelo rechaza `update` y `delete`, y el admin de Django muestra areas, motivos, tickets y eventos solo para lectura.
 
 ## Configuracion
@@ -261,7 +296,9 @@ El catalogo (areas, integrantes, motivos) no usa variables: se cambia desde la p
 - **Almacenamiento privado** (`config/almacenamiento.py`) y validacion de archivos (`apps/common.py`): los mismos que usan otros adjuntos, sin reutilizar `ArchivoClinico` ni sus vistas.
 - **Casos**: `ItemFila.ticket` es el turno de la fila de espera y no tiene relacion con la ticketera.
 - **Simulacion «Ver como»**: las claves a `Usuario` del modulo estan clasificadas en `apps/simulacion/contexto.py`.
-- No integra padron, correo ni el portal del paciente.
+- **Portal del paciente**: rutas propias bajo `/api/mi/tickets/` (`apps/ticketera/views_portal.py`, registradas en `apps/portal/urls.py`) y la regla de cobertura compartida con «Mi cobertura».
+- **Admin de Django**: tickets y eventos pueden apuntar a una cuenta del portal, asi que su lectura pide motivo y queda en el registro de accesos (`LecturaAuditadaAdmin`, #172).
+- No integra padron ni correo.
 
 ## Limitaciones conocidas
 
@@ -271,6 +308,8 @@ El catalogo (areas, integrantes, motivos) no usa variables: se cambia desde la p
 - El motivo de una derivacion queda en el historial y lo ve tambien quien cargo el ticket.
 - Un ticket no se reabre; si el problema vuelve, se carga uno nuevo.
 - No hay edicion de la descripcion, del motivo ni del solicitante despues del alta.
+- Portal del paciente: el afiliado no recibe aviso cuando el area pide un dato o soluciona; tiene que entrar a mirar. Tampoco ve el historial ni la derivacion entre areas, solo el area actual.
+- La pertenencia del afiliado a la obra social es la cobertura vigente por documento; si #345 define otra validacion contra el padron, cambia en `afiliaciones_de`.
 - La carga inicial del catalogo no se vuelve a ejecutar si la organizacion ya tiene areas: un motivo nuevo del catalogo de referencia se agrega a mano.
 - Tipo de adjunto limitado a lo que se valida por contenido (ver variables).
 - Simulacion «Ver como»: un ticket cargado mientras un superusuario simula una cuenta queda a nombre del superusuario, porque `Ticket.creado_por` es un dato de autoria.
@@ -280,5 +319,6 @@ El catalogo (areas, integrantes, motivos) no usa variables: se cambia desde la p
 - Si «Compras» debe ser destino de algun motivo inicial (hoy existe como area sin motivos).
 - Si la derivacion debe ocultar su motivo al solicitante.
 - Si el area de la mesa de entradas necesita tiempos de respuesta o vencimientos (no hay en esta entrega).
-- Cuando se ofrece la variante para instituciones y el portal del paciente (#358).
+- Cuando se ofrece la variante para instituciones.
+- Si la regla de cobertura vigente alcanza como validacion del afiliado (#345) o hace falta otra.
 - Las areas y coordinadores definitivos de OSTEL (#380 es tentativo; roles NN1/NN2 y delegaciones como areas).

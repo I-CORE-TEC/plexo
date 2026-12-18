@@ -18,6 +18,15 @@ def nombre_de(usuario):
     return usuario.nombre_completo or usuario.email
 
 
+def ref_actor(usuario, paciente):
+    """`{id, nombre}` de quien actuó; la cuenta del portal (#358) va sin id y marcada como afiliado."""
+    if usuario is not None:
+        return {"id": usuario.pk, "nombre": nombre_de(usuario)}
+    if paciente is not None:
+        return {"id": None, "nombre": f"{motor._nombre_paciente(paciente)} (afiliado)"}
+    return None
+
+
 # --- Piezas comunes ------------------------------------------------------ #
 
 class TicketeraReferenciaSerializer(serializers.Serializer):
@@ -26,11 +35,18 @@ class TicketeraReferenciaSerializer(serializers.Serializer):
 
 
 class TicketeraUsuarioRefSerializer(serializers.Serializer):
-    id = serializers.IntegerField()
+    id = serializers.IntegerField(allow_null=True)
     nombre = serializers.SerializerMethodField()
 
     def get_nombre(self, usuario) -> str:
         return nombre_de(usuario)
+
+
+class TicketeraActorRefSerializer(serializers.Serializer):
+    """Usuario del sistema o cuenta del portal del paciente (`id` nulo)."""
+
+    id = serializers.IntegerField(allow_null=True)
+    nombre = serializers.CharField()
 
 
 class TicketeraTipoSolicitanteSerializer(serializers.Serializer):
@@ -75,7 +91,7 @@ class TicketeraTicketItemSerializer(serializers.Serializer):
 
 class TicketeraComentarioSerializer(serializers.Serializer):
     id = serializers.IntegerField()
-    autor = TicketeraUsuarioRefSerializer()
+    autor = serializers.SerializerMethodField()
     lado = serializers.SerializerMethodField()
     texto = serializers.CharField()
     interno = serializers.BooleanField()
@@ -83,8 +99,12 @@ class TicketeraComentarioSerializer(serializers.Serializer):
     creado = serializers.DateTimeField()
     adjuntos = serializers.SerializerMethodField()
 
+    @extend_schema_field(TicketeraActorRefSerializer())
+    def get_autor(self, comentario):
+        return ref_actor(comentario.autor, comentario.autor_paciente)
+
     def get_lado(self, comentario) -> str:
-        return motor.lado(self.context["ticket"], comentario.autor_id)
+        return motor.lado(self.context["ticket"], comentario.autor_id, comentario.autor_paciente_id)
 
     @extend_schema_field(TicketeraAdjuntoSerializer(many=True))
     def get_adjuntos(self, comentario):
@@ -94,13 +114,17 @@ class TicketeraComentarioSerializer(serializers.Serializer):
 class TicketeraEventoSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     tipo = serializers.ChoiceField(choices=EventoTicket.Tipo.choices)
-    actor = TicketeraUsuarioRefSerializer()
+    actor = serializers.SerializerMethodField()
     creado = serializers.DateTimeField()
     estado_anterior = serializers.CharField(allow_blank=True)
     estado_nuevo = serializers.CharField(allow_blank=True)
     area_anterior = TicketeraReferenciaSerializer(allow_null=True)
     area_nueva = TicketeraReferenciaSerializer(allow_null=True)
     detalle = serializers.CharField(allow_blank=True)
+
+    @extend_schema_field(TicketeraActorRefSerializer())
+    def get_actor(self, evento):
+        return ref_actor(evento.actor, evento.actor_paciente)
 
 
 class TicketeraAccionesSerializer(serializers.Serializer):
@@ -117,7 +141,8 @@ class TicketeraTicketDetalleSerializer(TicketeraTicketItemSerializer):
     """El detalle se arma para un usuario: `context["alcance"]` decide qué ve."""
 
     descripcion = serializers.CharField()
-    creado_por = TicketeraUsuarioRefSerializer()
+    # Nulo cuando lo cargó el afiliado desde el portal (#358): el solicitante va en `solicitante_nombre`.
+    creado_por = TicketeraUsuarioRefSerializer(allow_null=True)
     solicitante_identificacion = serializers.CharField(allow_blank=True)
     solicitante_contacto = serializers.CharField(allow_blank=True)
     comentarios = serializers.SerializerMethodField()
@@ -135,7 +160,7 @@ class TicketeraTicketDetalleSerializer(TicketeraTicketItemSerializer):
 
     @extend_schema_field(TicketeraComentarioSerializer(many=True))
     def get_comentarios(self, ticket):
-        comentarios = permisos.comentarios_visibles(self.context["alcance"], ticket).select_related("autor")
+        comentarios = permisos.comentarios_visibles(self.context["alcance"], ticket).select_related("autor", "autor_paciente")
         contexto = {"ticket": ticket, "adjuntos": self._adjuntos_por_comentario(ticket)}
         return TicketeraComentarioSerializer(comentarios, many=True, context=contexto).data
 
@@ -147,7 +172,7 @@ class TicketeraTicketDetalleSerializer(TicketeraTicketItemSerializer):
     @extend_schema_field(TicketeraEventoSerializer(many=True))
     def get_historial(self, ticket):
         eventos = permisos.eventos_visibles(self.context["alcance"], ticket).select_related(
-            "actor", "area_anterior", "area_nueva")
+            "actor", "actor_paciente", "area_anterior", "area_nueva")
         return TicketeraEventoSerializer(eventos, many=True).data
 
     @extend_schema_field(TicketeraAccionesSerializer())
@@ -162,7 +187,10 @@ class TicketeraTicketCrearSerializer(serializers.Serializer):
     tipo_solicitante = serializers.IntegerField(required=False, allow_null=True)
     motivo = serializers.IntegerField()
     descripcion = serializers.CharField(required=False, allow_blank=True, default="")
-    canal = serializers.ChoiceField(choices=Ticket.Canal.choices, default=Ticket.Canal.WEB)
+    # El canal «portal» solo lo usa el portal del paciente (#358); en el core no se elige.
+    canal = serializers.ChoiceField(
+        choices=[c for c in Ticket.Canal.choices if c[0] != Ticket.Canal.PORTAL], default=Ticket.Canal.WEB,
+    )
     solicitante_nombre = serializers.CharField(required=False, allow_blank=True, default="", max_length=160)
     solicitante_identificacion = serializers.CharField(required=False, allow_blank=True, default="", max_length=60)
     solicitante_contacto = serializers.CharField(required=False, allow_blank=True, default="", max_length=160)

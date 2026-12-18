@@ -1,5 +1,7 @@
 from django.urls import path
 
+from apps.ticketera import views_portal as tickets
+
 from . import views, views_datos
 
 urlpatterns = [
@@ -22,4 +24,10 @@ urlpatterns = [
     path("resultados/", views_datos.ResultadosView.as_view(), name="portal_resultados"),
     path("resultados/<int:pk>/archivo/", views_datos.ArchivoResultadoView.as_view(), name="portal_resultado_archivo"),
     path("cobertura/", views_datos.CoberturaView.as_view(), name="portal_cobertura"),
+    # Tickets del afiliado (#358): la ticketera, con la sesión del portal.
+    path("tickets/", tickets.TicketsView.as_view(), name="portal_tickets"),
+    path("tickets/contexto/", tickets.ContextoTicketsView.as_view(), name="portal_tickets_contexto"),
+    path("tickets/<int:pk>/", tickets.TicketView.as_view(), name="portal_ticket"),
+    path("tickets/<int:pk>/comentarios/", tickets.ComentarTicketView.as_view(), name="portal_ticket_comentar"),
+    path("tickets/adjuntos/<int:pk>/", tickets.AdjuntoTicketView.as_view(), name="portal_ticket_adjunto"),
 ]

@@ -1,7 +1,12 @@
-"""Admin de la ticketera: solo lectura. Todo cambio pasa por `motor.py` y `catalogo.py`."""
+"""Admin de la ticketera: solo lectura. Todo cambio pasa por `motor.py` y `catalogo.py`.
+
+Ticket y evento pueden apuntar a una cuenta del portal del paciente (#358): son
+datos de pacientes, así que su lectura pide motivo y queda registrada (#172).
+"""
 from django.contrib import admin
 
 from apps.admin_alcance import AlcanceInstitucionalAdmin
+from apps.admin_lecturas import LecturaAuditadaAdmin
 
 from .models import AreaTicketera, EventoTicket, MotivoTicket, Ticket
 
@@ -32,13 +37,13 @@ class MotivoTicketAdmin(SoloLecturaAdmin):
 
 
 @admin.register(Ticket)
-class TicketAdmin(SoloLecturaAdmin):
+class TicketAdmin(LecturaAuditadaAdmin, SoloLecturaAdmin):
     list_display = ("codigo", "financiador", "institucion", "estado", "prioridad", "motivo", "area", "creado")
     list_filter = ("estado", "prioridad", "canal")
     search_fields = ("solicitante_nombre",)
 
 
 @admin.register(EventoTicket)
-class EventoTicketAdmin(SoloLecturaAdmin):
+class EventoTicketAdmin(LecturaAuditadaAdmin, SoloLecturaAdmin):
     list_display = ("ticket", "tipo", "actor", "creado")
     list_filter = ("tipo",)
