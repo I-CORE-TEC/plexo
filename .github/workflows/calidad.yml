@@ -62,6 +62,9 @@ jobs:
       - name: Ticketera (#345)
         run: node --test src/pages/ticketera/logicaTicketera.test.mjs src/pages/ticketera/configuracion.test.mjs
 
+      - name: Circuito de autorizaciones entre áreas (#383)
+        run: node --test src/pages/financiadores/circuito/circuito.test.mjs
+
       - name: Auditor de clases
         # Tailwind escanea el código como texto: una clase mal escrita no rompe el
         # build, simplemente no pinta. Sin esto se descubre mirando la pantalla.
