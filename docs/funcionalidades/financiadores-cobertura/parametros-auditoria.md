@@ -93,3 +93,18 @@ Los helpers de Python viven en `backend/apps/financiadores/auditoria_parametros.
 - Los motivos todavía no se exigen en `resolver`/`anular`, que siguen con texto libre. Los usarán #383, #387 y #390.
 - Los días hábiles no descuentan feriados.
 - El selector de prestaciones del formulario de reglas, que existía antes de este cambio, carga todo el catálogo. Con el Nomenclador completo conviene pasarlo a búsqueda en el servidor, como ya hace el modal de contratos.
+
+## Capturas
+
+Recorrido local con datos ficticios, el 18/12/2026, en [`capturas/issue-385/`](capturas/issue-385/):
+
+| Archivo | Muestra |
+|---|---|
+| `385-01-plazos-desktop.png` / `385-02-plazos-guardados-desktop.png` | Plazos iniciales y vigencia guardada en 45 días |
+| `385-03-zonas-desktop.png` | Zonas creadas y asignadas a un prestador |
+| `385-04-nomenclador-vista-previa-desktop.png` / `385-05-nomenclador-importado-desktop.png` | Vista previa e importación sin duplicados |
+| `385-06-contrato-modal-desktop.png` / `385-07-contratos-desktop.png` | Alta de contrato capitado y listado «Vigente» |
+| `385-08-motivos-desktop.png` | Listas de motivos |
+| `385-09-aprobacion-vigencia-sugerida-desktop.png` | Aprobación precargada a 45 días desde la solicitud |
+| `385-10-regla-dictamen-desktop.png` / `385-11-reglas-listado-desktop.png` | Dictamen en la regla y en el listado |
+| `385-12` a `385-14` `-mobile.png` | Plazos, contratos y nomenclador a 390 px |
