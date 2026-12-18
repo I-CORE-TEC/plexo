@@ -1,13 +1,15 @@
 import { api } from "./client";
 import { filasDe } from "./financiadores";
 import { query } from "./queries";
+import { claveOrganizacion, parametrosOrganizacion } from "@/pages/ticketera/logicaTicketera";
 
 // Contrato S29 (docs de la épica #345). Las rutas son relativas a la base `/api` del cliente.
-export const claveTicketera = (usuarioId, financiadorId, ...resto) => ["ticketera", usuarioId, financiadorId, ...resto];
+// `organizacion` = `{ tipo: "financiador" | "institucion", id }`: la misma API sirve a ambas.
+export const claveTicketera = (usuarioId, organizacion, ...resto) => ["ticketera", usuarioId, claveOrganizacion(organizacion), ...resto];
 
-export const obtenerContexto = (financiadorId) => api.get(`/ticketera/contexto/${query({ financiador: financiadorId })}`);
+export const obtenerContexto = (organizacion) => api.get(`/ticketera/contexto/${query(parametrosOrganizacion(organizacion))}`);
 
-export const listarTickets = (financiadorId, params = {}) => api.get(`/ticketera/tickets/${query({ financiador: financiadorId, ...params })}`);
+export const listarTickets = (organizacion, params = {}) => api.get(`/ticketera/tickets/${query({ ...parametrosOrganizacion(organizacion), ...params })}`);
 
 const CAMPOS_ALTA = ["tipo_solicitante", "motivo", "descripcion", "solicitante_nombre", "solicitante_identificacion", "solicitante_contacto", "canal"];
 
@@ -16,9 +18,9 @@ function agregar(form, clave, valor) {
   form.append(clave, String(valor));
 }
 
-export function crearTicket(financiadorId, datos, archivos = []) {
+export function crearTicket(organizacion, datos, archivos = []) {
   const form = new FormData();
-  form.append("financiador", String(financiadorId));
+  for (const [clave, valor] of Object.entries(parametrosOrganizacion(organizacion))) form.append(clave, String(valor));
   for (const campo of CAMPOS_ALTA) agregar(form, campo, datos[campo]);
   for (const archivo of archivos) form.append("archivos", archivo);
   return api.multipart("/ticketera/tickets/", form);
@@ -46,15 +48,15 @@ async function todasLasFilas(ruta) {
   }
 }
 
-export const listarAreas = (financiadorId) => todasLasFilas(`/ticketera/areas/${query({ financiador: financiadorId })}`);
-export const crearArea = (financiadorId, body) => api.post(`/ticketera/areas/${query({ financiador: financiadorId })}`, { financiador: financiadorId, ...body });
+export const listarAreas = (organizacion) => todasLasFilas(`/ticketera/areas/${query(parametrosOrganizacion(organizacion))}`);
+export const crearArea = (organizacion, body) => api.post(`/ticketera/areas/${query(parametrosOrganizacion(organizacion))}`, { ...parametrosOrganizacion(organizacion), ...body });
 export const actualizarArea = (id, body) => api.patch(`/ticketera/areas/${id}/`, body);
 
-export const listarMotivos = (financiadorId) => todasLasFilas(`/ticketera/motivos/${query({ financiador: financiadorId })}`);
-export const crearMotivo = (financiadorId, body) => api.post(`/ticketera/motivos/${query({ financiador: financiadorId })}`, { financiador: financiadorId, ...body });
+export const listarMotivos = (organizacion) => todasLasFilas(`/ticketera/motivos/${query(parametrosOrganizacion(organizacion))}`);
+export const crearMotivo = (organizacion, body) => api.post(`/ticketera/motivos/${query(parametrosOrganizacion(organizacion))}`, { ...parametrosOrganizacion(organizacion), ...body });
 export const actualizarMotivo = (id, body) => api.patch(`/ticketera/motivos/${id}/`, body);
 
-export const usuariosTicketera = async (financiadorId) => filasDe(await api.get(`/ticketera/usuarios/${query({ financiador: financiadorId })}`));
+export const usuariosTicketera = async (organizacion) => filasDe(await api.get(`/ticketera/usuarios/${query(parametrosOrganizacion(organizacion))}`));
 
-export const obtenerParametros = (financiadorId) => api.get(`/ticketera/parametros/${query({ financiador: financiadorId })}`);
-export const guardarParametros = (financiadorId, body) => api.post(`/ticketera/parametros/${query({ financiador: financiadorId })}`, body);
+export const obtenerParametros = (organizacion) => api.get(`/ticketera/parametros/${query(parametrosOrganizacion(organizacion))}`);
+export const guardarParametros = (organizacion, body) => api.post(`/ticketera/parametros/${query(parametrosOrganizacion(organizacion))}`, body);
