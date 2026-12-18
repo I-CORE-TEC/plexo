@@ -248,6 +248,19 @@ Las rutas de la tabla son las del financiador; en la institucion, `/financiadore
 
 Las acciones que muestra el detalle las calcula el servidor (`acciones`); el frontend no decide permisos.
 
+Capturas de la variante para instituciones (#367), tomadas con datos sinteticos en `capturas/issue-367/`:
+
+| Archivo | Que muestra |
+|---|---|
+| `02-configuracion-hospital-desktop.png` | Configuracion con el catalogo inicial del hospital |
+| `03-editar-area-integrante-desktop.png` | Alta de una integrante en un area |
+| `04-nuevo-ticket-medico-desktop.png` | Alta de ticket de un medico: solo motivos de personal interno |
+| `05-ticket-creado-desktop.png` | Ticket T-00001 creado |
+| `06-bandeja-enfermeria-desktop.png` | Bandeja de la integrante del area |
+| `07-detalle-tomado-desktop.png` | Detalle del ticket tomado |
+| `08-bandeja-mobile.png`, `09-detalle-mobile.png` | Bandeja y detalle en movil |
+| `10-financiador-mismo-id-desktop.png` | Financiador con el mismo id que la institucion: bandeja vacia |
+
 ## Entidades y endpoints
 
 Modelos (app `apps.ticketera`, detalle en [`MODELO-DE-DATOS.md`](../../MODELO-DE-DATOS.md#ticketera--9-modelos)): `TipoSolicitante`, `AreaTicketera`, `IntegranteArea`, `MotivoTicket`, `ContadorTicket`, `Ticket`, `ComentarioTicket`, `AdjuntoTicket`, `EventoTicket`.
