@@ -18,6 +18,7 @@ Base funcional: documento v2 de la épica #382 (F2, P1, R9–R14, R19, R22, D12)
 | Autorizar | `aprobada`, con cantidad y vigencia del dictamen. `cierre=autorizada` o `autorizada_parcial` si la cantidad es menor a la pedida |
 | Rechazar | `rechazada`, `cierre=rechazada` |
 | Integración | `anulada`, `cierre=derivada_integracion` (texto «Derivada a Integración») |
+| Anulación por quien pidió | `anulada`, etapa `cierre`, sin plazo, `cierre` vacío |
 
 **Observada:** queda `observada` y recuerda el área en `etapa_observo`. Al reenviarse vuelve a esa misma área con plazo nuevo.
 
@@ -31,7 +32,7 @@ Base funcional: documento v2 de la épica #382 (F2, P1, R9–R14, R19, R22, D12)
 |---|---|
 | Derivar, cerrar | `auditoria_administrativa` + `resuelve_autorizaciones` |
 | Dictaminar | Designación del área actual (`auditoria_medica`, `auditoria_odontologica`, `auditoria_servicio_social`) + `resuelve_autorizaciones` |
-| Resolver en un paso (circuito en uso) | `auditoria_administrativa` + `resuelve_autorizaciones` (salvo productos de Compras) |
+| Resolver en un paso (circuito en uso) | `auditoria_administrativa` + `resuelve_autorizaciones` (salvo productos de Compras). El circuito está en uso cuando hay al menos una membresía activa de un usuario activo con Auditoría Administrativa. |
 | Resolver Gerencia | `auditoria_gerencia` + `resuelve_autorizaciones`, y **no** ser quien derivó a Gerencia (`derivo_gerencia_por`) |
 | Ver la bandeja de un área | Designación de esa área. Administrativa ve todas |
 | Leer la prescripción (lectura clínica) | Médica, Odontológica o Servicio Social. Administrativa y Gerencia no la dan |

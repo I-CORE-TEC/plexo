@@ -224,6 +224,25 @@ class CircuitoApiTests(CircuitoSetup, APITestCase):
         obj = self.solicitud()
         self.assertEqual(self.post(obj, "resolver", self.medico, decision="rechazar", motivo="Directo").status_code, 200)
 
+    def test_administrativa_inactiva_no_pone_en_uso_el_circuito(self):
+        m.MembresiaFinanciador.objects.filter(financiador=self.financiador).update(auditoria_administrativa=False)
+        self.gerente_y_admin.is_active = False
+        self.gerente_y_admin.save(update_fields=["is_active"])
+        m.MembresiaFinanciador.objects.filter(usuario=self.gerente_y_admin).update(auditoria_administrativa=True)
+        obj = self.solicitud()
+        self.assertEqual(self.post(obj, "resolver", self.medico, decision="rechazar", motivo="Directo").status_code, 200)
+
+    def test_anular_en_un_area_termina_en_cierre_sin_plazo(self):
+        obj = self.solicitud()
+        self.assertEqual(self.post(obj, "derivar", self.operador, area="medica", motivo="Práctica").status_code, 200)
+        obj.refresh_from_db()
+        from .autorizaciones import anular
+        anular(solicitud=obj, usuario=self.usuario, revision=obj.revision, motivo="Orden desistida", clave=uuid4())
+        obj.refresh_from_db()
+        self.assertEqual((obj.estado, obj.etapa, obj.plazo_etapa), ("anulada", "cierre", None))
+        evento = obj.historial.get(accion="anular")
+        self.assertEqual((evento.etapa_anterior, evento.etapa), ("medica", "cierre"))
+
     def test_reintento_exacto_no_duplica_el_pase(self):
         obj = self.solicitud()
         datos = {"revision": obj.revision, "clave": str(uuid4()), "area": "medica", "motivo": "Práctica"}

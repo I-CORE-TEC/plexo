@@ -401,7 +401,11 @@ def anular(*, solicitud, usuario, revision, motivo, clave):
     obj.estado, obj.motivo_resolucion = "anulada", motivo
     obj.revision += 1
     obj.resuelto_por, obj.resuelto_en = usuario, timezone.now()
-    obj.save(update_fields=["estado", "motivo_resolucion", "revision", "resuelto_por", "resuelto_en", "actualizado"])
-    _evento(obj, usuario, clave, "anular", anterior, motivo, peticion)
+    etapa_anterior = obj.etapa
+    obj.etapa, obj.plazo_etapa = m.EtapaAutorizacion.CIERRE, None
+    obj.save(update_fields=[
+        "estado", "motivo_resolucion", "revision", "resuelto_por", "resuelto_en", "actualizado", "etapa", "plazo_etapa",
+    ])
+    _evento(obj, usuario, clave, "anular", anterior, motivo, peticion, etapa_anterior=etapa_anterior)
     efectos_resolucion(obj, usuario)
     return obj

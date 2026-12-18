@@ -105,6 +105,7 @@ def circuito_en_uso(financiador_id):
     """El financiador usa el circuito entre áreas desde que designa Auditoría Administrativa (#383)."""
     return MembresiaFinanciador.objects.filter(
         financiador_id=financiador_id, activo=True, auditoria_administrativa=True,
+        usuario__is_active=True,
     ).exists()
 
 
