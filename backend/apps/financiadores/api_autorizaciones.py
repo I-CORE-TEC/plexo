@@ -121,7 +121,7 @@ class DictaminarAutorizacionSerializer(serializers.Serializer):
     revision = serializers.IntegerField(min_value=1)
     decision = serializers.ChoiceField(choices=circuito.DECISIONES_DICTAMEN)
     motivo = serializers.CharField(max_length=255)
-    motivo_rechazo = serializers.ChoiceField(choices=etapas.MOTIVOS_RECHAZO, required=False, allow_blank=True, default="")
+    motivo_rechazo = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
     cantidad_aprobada = serializers.IntegerField(min_value=1, max_value=100000, required=False)
     vigencia_desde = serializers.DateField(required=False)
     vigencia_hasta = serializers.DateField(required=False)
@@ -167,6 +167,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
     plazo_texto = serializers.SerializerMethodField()
     autorizada_parcial = serializers.BooleanField(read_only=True)
     acciones_circuito = serializers.SerializerMethodField()
+    vigencia_sugerida = serializers.SerializerMethodField()
 
     class Meta:
         model = m.SolicitudAutorizacion
@@ -177,12 +178,23 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
             "justificacion", "urgente", "amparo_limite", "motivo_resolucion", "evidencia", "numero_externo", "creado",
             "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones",
             "etapa", "etapa_texto", "etapa_desde", "plazo_etapa", "etapa_observo", "cierre", "situacion", "alerta",
-            "plazo_texto", "autorizada_parcial", "acciones_circuito"]
+            "plazo_texto", "autorizada_parcial", "acciones_circuito", "vigencia_sugerida"]
 
     def get_cantidades(self, obj) -> dict:
         comprometida, consumida = obj.cantidad_comprometida, obj.cantidad_consumida
         return {"comprometida": comprometida, "consumida": consumida,
                 "disponible": max(0, obj.cantidad_aprobada - comprometida - consumida)}
+
+    def get_vigencia_sugerida(self, obj) -> dict | None:
+        """Vigencia que propone el parámetro del financiador (#385, R15) para una solicitud abierta."""
+        if obj.estado not in obj.ABIERTAS:
+            return None
+        from .auditoria_parametros import parametros, vigencia_autorizacion
+        cache = self.context.setdefault("_parametros_auditoria", {})
+        if obj.financiador_id not in cache:
+            cache[obj.financiador_id] = parametros(obj.financiador)
+        desde, hasta, dias = vigencia_autorizacion(obj, parametros_actuales=cache[obj.financiador_id])
+        return {"desde": desde, "hasta": hasta, "dias": dias}
 
     def get_prestacion_nombre(self, obj) -> str:
         return obj.prestacion.nombre if obj.prestacion_id else obj.comun.nombre
@@ -368,11 +380,10 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 "usuario_nombre": e.usuario.nombre_completo if e.usuario_id else "Sistema",
                 "creado": e.creado} for e in obj.historial.select_related("usuario").all()]
         if detalle and financiador:
-            rechazos = dict(etapas.MOTIVOS_RECHAZO)
             datos["dictamenes"] = [{"id": d.pk, "area": d.area, "area_texto": d.get_area_display(), "decision": d.decision,
                 "decision_texto": d.get_decision_display(), "cantidad": d.cantidad, "vigencia_desde": d.vigencia_desde,
                 "vigencia_hasta": d.vigencia_hasta, "motivo_rechazo": d.motivo_rechazo,
-                "motivo_rechazo_texto": rechazos.get(d.motivo_rechazo, ""), "motivo": d.motivo,
+                "motivo_rechazo_texto": d.motivo_rechazo, "motivo": d.motivo,
                 "usuario_nombre": d.usuario.nombre_completo, "creado": d.creado}
                 for d in obj.dictamenes.select_related("usuario").all()]
         if detalle and financiador and self._resuelve_autorizaciones:
@@ -440,7 +451,7 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
             "areas_designadas": sorted(propias, key=list(DESIGNACION_AREA).index),
             "resuelve_autorizaciones": puede_resolver_autorizaciones(request.user, financiador),
             "destinos_derivar": list(circuito.DESTINOS_DERIVAR),
-            "motivos_rechazo": [{"id": codigo, "nombre": nombre} for codigo, nombre in etapas.MOTIVOS_RECHAZO],
+            "motivos_rechazo": [{"id": texto, "nombre": texto} for texto in etapas.motivos_rechazo(financiador)],
         })
 
     def retrieve(self, request, pk=None):

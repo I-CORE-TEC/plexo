@@ -101,7 +101,7 @@ function DescargaPrescripcion({ id, parametros }) {
 
 function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, bloqueado }) {
   const [accion, setAccion] = useState("");
-  const [formulario, setFormulario] = useState({ decision: "", motivo: "", evidencia: "", numero_externo: "", cantidad_aprobada: String(d.cantidad_solicitada), vigencia_desde: "", vigencia_hasta: "", justificacion: "" });
+  const [formulario, setFormulario] = useState({ decision: "", motivo: "", evidencia: "", numero_externo: "", cantidad_aprobada: String(d.cantidad_solicitada), vigencia_desde: d.vigencia_sugerida?.desde ?? "", vigencia_hasta: d.vigencia_sugerida?.hasta ?? "", justificacion: "" });
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const enVuelo = useRef(false);
@@ -176,6 +176,7 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
           <Field label="Evidencia de la decisión" ayuda={aprobado ? "Obligatoria para aprobar. Referencia o constancia de la revisión administrativa." : "Referencia o constancia de la revisión administrativa, si corresponde."}><Textarea required={aprobado} maxLength={1000} value={formulario.evidencia} onChange={(e) => editar("evidencia", e.target.value)} /></Field>
           <Field label="Número externo (opcional)"><Input maxLength={120} value={formulario.numero_externo} onChange={(e) => editar("numero_externo", e.target.value)} /></Field>
           {aprobado && <div className="grid gap-3 sm:grid-cols-3"><Field label="Cantidad autorizada"><Input type="number" min="1" max={d.cantidad_solicitada} step="1" required value={formulario.cantidad_aprobada} onChange={(e) => editar("cantidad_aprobada", e.target.value)} /></Field><Field label="Válida desde"><Input type="date" required value={formulario.vigencia_desde} onChange={(e) => editar("vigencia_desde", e.target.value)} /></Field><Field label="Válida hasta"><Input type="date" min={formulario.vigencia_desde || undefined} required value={formulario.vigencia_hasta} onChange={(e) => editar("vigencia_hasta", e.target.value)} /></Field></div>}
+          {aprobado && d.vigencia_sugerida && <p className="text-xs text-texto-debil">Sugerida según los parámetros: {d.vigencia_sugerida.dias} días desde la solicitud.</p>}
           {aprobado && d.puede_preparar_compra && !d.tipo_producto_compra && <Checkbox label="La autorización genera un pedido de compra"
             checked={compraManual} onChange={(e) => { setCompraManual(e.target.checked); clave.current = crypto.randomUUID(); }} />}
           {aprobado && compraActiva && (d.puede_preparar_compra

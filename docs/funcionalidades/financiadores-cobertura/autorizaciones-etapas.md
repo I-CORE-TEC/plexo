@@ -45,7 +45,7 @@ Las designaciones son por persona en `MembresiaFinanciador` y las otorga un admi
 
 ## Plazo de respuesta por área (D12)
 
-`PlazoAreaAutorizacion(financiador, area, dias_habiles)`. Si no hay fila, rigen 2 días hábiles. Se cuentan días de lunes a viernes. Por ahora se edita en el admin de Django (sólo superusuario).
+Sale de `ParametrosAuditoria.plazo_respuesta_areas` (#385, pantalla «Parámetros de auditoría»). Si el financiador no lo guardó, rigen 2 días hábiles. Se cuentan días de lunes a viernes con `auditoria_parametros.sumar_dias_habiles`. Ingresada y En cierre no tienen parámetro propio y usan 2 días.
 
 ## Contrato para los tickets siguientes (#384–#391)
 
@@ -57,7 +57,7 @@ Las designaciones son por persona en `MembresiaFinanciador` y las otorga un admi
 | `EventoAutorizacion.etapa_anterior` / `etapa` | Historial por área (reportes #391) |
 | `circuito_autorizaciones.derivar / dictaminar / resolver_gerencia / cerrar` | Servicios con revisión, clave de reintento y bloqueo. Endpoints `derivar/`, `dictaminar/`, `resolver-gerencia/`, `cerrar/` |
 | `GET circuito/` | Áreas, bandejas visibles, motivos de rechazo y plazos para el usuario |
-| `etapas.MOTIVOS_RECHAZO` | Lista inicial. #385 puede convertirla en parámetro |
+| `etapas.motivos_rechazo(financiador_id)` | Motivos de rechazo de `ParametrosAuditoria.motivos["rechazo"]` (#385). El dictamen guarda el texto elegido, así que editar la lista no cambia dictámenes anteriores |
 | `permisos.puede_actuar_area` / `puede_ver_bandeja_area` | Reutilizar en las pantallas nuevas |
 
 ## Límites conocidos
@@ -72,3 +72,17 @@ Las designaciones son por persona en `MembresiaFinanciador` y las otorga un admi
 
 - `apps.financiadores.test_circuito_autorizaciones`: recorrido Administrativa → Médica → Gerencia → cierre con historial, dictamen sin aprobación, observada que vuelve al área, separación de funciones, bandejas separadas, orden y filtros, integración, rechazo con motivo de lista, permisos, reintento, plazo en días hábiles, lectura clínica y designaciones.
 - Siguen pasando `test_autorizaciones`, `test_esperas`, `test_uso_autorizaciones`, `test_autorizaciones_bandeja`, `test_auditoria_medica` y `test_prescripciones_autorizacion`.
+
+## Capturas
+
+Recorrido con datos sintéticos, en `capturas/issue-383/`:
+
+| Archivo | Qué muestra |
+|---|---|
+| `383-01-bandeja-medica-administrativa-desktop.png` | Bandeja de Auditoría Médica vista por Administrativa: la urgente primero y el resumen del área |
+| `383-02-detalle-en-cierre-cerrar-desktop.png` | Formulario de cierre de una solicitud «En cierre» |
+| `383-03-dictamen-medica-autorizar-desktop.png` | Dictamen «autorizar» de Auditoría Médica (antes de quitar la insignia Urgente duplicada) |
+| `383-04-bandeja-servicio-social-areas-desktop.png` | Servicio Social sólo ve su área en el selector |
+| `383-05-portal-designaciones-desktop.png` | Las cuatro designaciones nuevas en el portal de usuarios |
+| `383-06-bandeja-en-cierre-mobile.png` | Bandeja en móvil (390 px) |
+| `383-07-detalle-en-cierre-mobile.png` | Detalle «En cierre» en móvil |

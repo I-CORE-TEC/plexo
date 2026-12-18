@@ -318,6 +318,12 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
     if (compra is not None or archivos) and decision != "aprobar":
         raise ValidationError("Los datos de Compras corresponden únicamente a una aprobación.")
     if decision == "aprobar":
+        if vigencia_desde is None and vigencia_hasta is None:
+            # #385 (R15): sin fechas explícitas rige el parámetro vigente al aprobar; las emitidas no cambian.
+            from .auditoria_parametros import vigencia_autorizacion
+            vigencia_desde, vigencia_hasta, dias = vigencia_autorizacion(obj)
+            if vigencia_hasta < max(vigencia_desde, timezone.localdate()):
+                raise ValidationError(f"La vigencia por parámetro ({dias} días desde la solicitud) ya venció. Indicá las fechas de vigencia a mano.")
         validar_cantidad_vigencia(obj, cantidad_aprobada, vigencia_desde, vigencia_hasta)
         if obj.comun.tipo_producto_compra or compra is not None or archivos:
             if not isinstance(compra, dict):

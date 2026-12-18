@@ -137,7 +137,7 @@ class CatalogoSerializer(serializers.ModelSerializer):
 class ReglaSerializer(serializers.ModelSerializer):
     class Meta:
         model = models.ReglaCobertura
-        fields = ["id", "plan", "prestacion", "categoria", "porcentaje", "cupo", "periodo", "vigente_desde", "requiere_autorizacion"]
+        fields = ["id", "plan", "prestacion", "categoria", "porcentaje", "cupo", "periodo", "vigente_desde", "requiere_autorizacion", "sin_dictamen", "area_dictamen"]
 
 
 class AfiliadoSerializer(serializers.ModelSerializer):

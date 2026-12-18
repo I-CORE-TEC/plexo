@@ -146,6 +146,8 @@ class PrestacionComun(models.Model):
     categoria = models.CharField(max_length=80)
     tipo_producto_compra = models.CharField(max_length=16, choices=TipoProductoCompra.choices, blank=True, default="", db_default="")
     activo = models.BooleanField(default=True)
+    # Alta por importación del Nomenclador (#385); nulo para lo cargado a mano.
+    importacion_nomenclador = models.ForeignKey("financiadores.ImportacionNomenclador", null=True, blank=True, on_delete=models.PROTECT, related_name="altas")
 
     class Meta:
         ordering = ["codigo"]
@@ -178,6 +180,9 @@ class ReglaCobertura(models.Model):
     periodo = models.CharField(max_length=4, choices=[("mes", "Mes calendario"), ("anio", "Año calendario")], default="anio")
     vigente_desde = models.DateField()
     requiere_autorizacion = models.BooleanField(default=False)
+    # #385 (R10, D3): Auditoría Administrativa resuelve sola; si no, dictamina el área (vacío = Auditoría Médica).
+    sin_dictamen = models.BooleanField(default=False, db_default=False)
+    area_dictamen = models.CharField(max_length=20, blank=True, default="", db_default="", choices=[("medica", "Auditoría Médica"), ("odontologica", "Auditoría Odontológica"), ("servicio_social", "Servicio Social")])
     creado = models.DateTimeField(auto_now_add=True)
     creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
 
@@ -708,7 +713,7 @@ class DictamenAutorizacion(models.Model):
     cantidad = models.PositiveIntegerField(null=True, blank=True)
     vigencia_desde = models.DateField(null=True, blank=True)
     vigencia_hasta = models.DateField(null=True, blank=True)
-    motivo_rechazo = models.CharField(max_length=40, blank=True, default="")
+    motivo_rechazo = models.CharField(max_length=160, blank=True, default="")
     motivo = models.CharField(max_length=255)
     revision = models.PositiveIntegerField()
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
@@ -717,19 +722,6 @@ class DictamenAutorizacion(models.Model):
     class Meta:
         ordering = ["pk"]
         constraints = [models.CheckConstraint(condition=~Q(decision="autorizar") | Q(cantidad__gt=0, vigencia_desde__isnull=False, vigencia_hasta__isnull=False), name="fin_dictamen_autorizar_completo")]
-
-
-class PlazoAreaAutorizacion(models.Model):
-    """Plazo de respuesta por área (D12). Sin fila rige el valor inicial."""
-    DIAS_INICIALES = 2
-    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT, related_name="plazos_area_autorizacion")
-    area = models.CharField(max_length=16, choices=EtapaAutorizacion.choices)
-    dias_habiles = models.PositiveSmallIntegerField(default=DIAS_INICIALES)
-
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=["financiador", "area"], name="fin_plazo_area_unico")]
-        verbose_name = "plazo de respuesta por área"
-        verbose_name_plural = "plazos de respuesta por área"
 
 
 class PrescripcionAutorizacion(models.Model):
@@ -1255,3 +1247,7 @@ class EventoLegajoSurge(models.Model):
 
     class Meta:
         ordering = ["-pk"]
+
+
+# Parámetros de auditoría (#385) en su propio módulo para no pisar a las ramas hermanas del M3.
+from .models_auditoria import *  # noqa: E402,F401,F403

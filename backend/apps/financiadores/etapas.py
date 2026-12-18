@@ -1,41 +1,24 @@
 """Etapas del circuito de autorizaciones (#383): plazo por área y textos de bandeja."""
-from datetime import timedelta
-
 from django.utils import timezone
 
 from . import models as m
+from .auditoria_parametros import sumar_dias_habiles
 
 E = m.EtapaAutorizacion
 AREAS_PROFESIONALES = (E.MEDICA, E.ODONTOLOGICA, E.SERVICIO_SOCIAL)
 # Las etapas que se cuentan como «área» con plazo propio. Cierre la mueve Administrativa.
 AREAS_CON_PLAZO = (E.INGRESADA, E.ADMINISTRATIVA, *AREAS_PROFESIONALES, E.GERENCIA, E.CIERRE)
 
-# Lista inicial; OSTEL la confirma (P6 «Motivos»). Texto administrativo, sin datos clínicos.
-MOTIVOS_RECHAZO = [
-    ("sin_cobertura", "Sin cobertura a la fecha de la solicitud"),
-    ("plan_no_cubre", "El plan no cubre la prestación"),
-    ("tope_superado", "Tope del período superado"),
-    ("documentacion_insuficiente", "Documentación insuficiente"),
-    ("no_pertinente", "No pertinente según auditoría"),
-    ("capitada", "Incluida en un contrato capitado"),
-    ("otro", "Otro (detallado en el motivo)"),
-]
-
-
-def sumar_dias_habiles(desde, dias):
-    """Suma días hábiles de lunes a viernes. Los feriados todavía no se modelan."""
-    actual = desde
-    restantes = dias
-    while restantes > 0:
-        actual += timedelta(days=1)
-        if actual.weekday() < 5:
-            restantes -= 1
-    return actual
+def motivos_rechazo(financiador_id):
+    """Motivos de rechazo configurados en Parámetros de auditoría (#385, D9)."""
+    guardados = m.ParametrosAuditoria.objects.filter(financiador_id=financiador_id).values_list("motivos", flat=True).first()
+    return list((guardados or m.motivos_auditoria_iniciales()).get("rechazo", []))
 
 
 def dias_area(financiador_id, area):
-    fila = m.PlazoAreaAutorizacion.objects.filter(financiador_id=financiador_id, area=area).values_list("dias_habiles", flat=True).first()
-    return m.PlazoAreaAutorizacion.DIAS_INICIALES if fila is None else fila
+    """Plazo de respuesta del área en días hábiles (D12), del parámetro de #385."""
+    guardados = m.ParametrosAuditoria.objects.filter(financiador_id=financiador_id).values_list("plazo_respuesta_areas", flat=True).first()
+    return (guardados or {}).get(area, m.plazos_area_iniciales().get(area, 2))
 
 
 def entrar_etapa(obj, etapa, ahora=None):

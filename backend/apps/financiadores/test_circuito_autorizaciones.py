@@ -189,9 +189,15 @@ class CircuitoApiTests(CircuitoSetup, APITestCase):
         obj = self.solicitud()
         self.post(obj, "derivar", self.operador, area="medica", motivo="Práctica")
         self.assertEqual(self.post(obj, "dictaminar", self.medico, decision="rechazar", motivo="No corresponde").status_code, 400)
-        r = self.post(obj, "dictaminar", self.medico, decision="rechazar", motivo="No corresponde", motivo_rechazo="no_pertinente")
+        r = self.post(obj, "dictaminar", self.medico, decision="rechazar", motivo="No corresponde", motivo_rechazo="Motivo inventado")
+        self.assertEqual(r.status_code, 400)
+        # La lista sale de Parámetros de auditoría (#385): un motivo agregado por el financiador vale.
+        motivos = m.motivos_auditoria_iniciales()
+        motivos["rechazo"].append("Prestador fuera de la red")
+        m.ParametrosAuditoria.objects.create(financiador=self.financiador, motivos=motivos)
+        r = self.post(obj, "dictaminar", self.medico, decision="rechazar", motivo="No corresponde", motivo_rechazo="Prestador fuera de la red")
         self.assertEqual(r.status_code, 200, r.data)
-        self.assertEqual(r.data["dictamenes"][-1]["motivo_rechazo_texto"], "No pertinente según auditoría")
+        self.assertEqual(r.data["dictamenes"][-1]["motivo_rechazo_texto"], "Prestador fuera de la red")
         r = self.post(obj, "cerrar", self.operador, motivo="Nota de negativa")
         self.assertEqual((r.data["estado"], r.data["cierre"]), ("rechazada", "rechazada"))
 
@@ -255,7 +261,8 @@ class CircuitoApiTests(CircuitoSetup, APITestCase):
     def test_plazo_del_area_es_parametro_en_dias_habiles(self):
         viernes = timezone.make_aware(datetime(2026, 12, 18, 10, 0))
         self.assertEqual(sumar_dias_habiles(viernes, 2).date().isoformat(), "2026-12-22")
-        m.PlazoAreaAutorizacion.objects.create(financiador=self.financiador, area="medica", dias_habiles=5)
+        plazos = m.plazos_area_iniciales() | {"medica": 5}
+        m.ParametrosAuditoria.objects.create(financiador=self.financiador, plazo_respuesta_areas=plazos)
         obj = self.solicitud()
         self.assertEqual(timezone.localdate(obj.plazo_etapa), sumar_dias_habiles(timezone.localtime(obj.etapa_desde), 2).date())
         self.post(obj, "derivar", self.operador, area="medica", motivo="Práctica")

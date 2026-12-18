@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from apps.simulacion.contexto import autor_real
 from . import autorizaciones as a, models as m
-from .etapas import AREAS_PROFESIONALES, MOTIVOS_RECHAZO, entrar_etapa
+from .etapas import AREAS_PROFESIONALES, entrar_etapa, motivos_rechazo
 from .padron import RevisionObsoleta
 from .permisos import requerir_actuar_area
 
@@ -19,7 +19,6 @@ E = m.EtapaAutorizacion
 DESTINOS_DERIVAR = (E.ADMINISTRATIVA, *AREAS_PROFESIONALES, E.GERENCIA)
 ORIGENES_DERIVAR = (E.INGRESADA, E.ADMINISTRATIVA, E.CIERRE)
 DECISIONES_DICTAMEN = ("autorizar", "observar", "rechazar", "derivar_gerencia", "integracion")
-CODIGOS_RECHAZO = {codigo for codigo, _ in MOTIVOS_RECHAZO}
 
 
 def derivo_a_gerencia(obj, usuario):
@@ -42,12 +41,13 @@ def _inicio(solicitud, usuario, area, accion, clave, peticion, revision):
     return obj, None
 
 
-def _motivo_rechazo(codigo, obligatorio=True):
-    if not codigo and not obligatorio:
+def _motivo_rechazo(obj, texto, obligatorio=True):
+    """El motivo se guarda como texto: un cambio posterior de la lista no altera el dictamen."""
+    if not texto and not obligatorio:
         return ""
-    if codigo not in CODIGOS_RECHAZO:
+    if texto not in motivos_rechazo(obj.financiador_id):
         raise ValidationError("Elegí un motivo de rechazo de la lista.")
-    return codigo
+    return texto
 
 
 def _fecha(valor):
@@ -105,7 +105,7 @@ def dictaminar(*, solicitud, usuario, revision, decision, motivo, clave, cantida
     elif cantidad_aprobada is not None or vigencia_desde or vigencia_hasta:
         raise ValidationError("La cantidad y vigencia corresponden únicamente a autorizar.")
     if decision == "rechazar":
-        motivo_rechazo = _motivo_rechazo(motivo_rechazo)
+        motivo_rechazo = _motivo_rechazo(obj, motivo_rechazo)
     elif motivo_rechazo:
         raise ValidationError("El motivo de rechazo corresponde únicamente a rechazar.")
     m.DictamenAutorizacion.objects.create(
@@ -156,7 +156,7 @@ def resolver_gerencia(*, solicitud, usuario, revision, decision, motivo, clave, 
     elif cantidad_aprobada is not None or vigencia_desde or vigencia_hasta:
         raise ValidationError("La cantidad y vigencia corresponden únicamente a autorizar.")
     else:
-        motivo_rechazo = _motivo_rechazo(motivo_rechazo, obligatorio=False)
+        motivo_rechazo = _motivo_rechazo(obj, motivo_rechazo, obligatorio=False)
     autoriza = decision == "autorizar"
     m.DictamenAutorizacion.objects.create(
         solicitud=obj, area=E.GERENCIA, decision=decision, cantidad=cantidad_aprobada if autoriza else None,

@@ -35,7 +35,6 @@ SIN_INSTITUCION = {
     "portal.eventoportal": "Eventos de la cuenta del portal: misma regla que la cuenta.",
     "financiadores.codigofinanciador": "Diccionario de un financiador, no de una institución: sólo superusuario.",
     "financiadores.configuracionfiltrospadron": "Filtros del padrón de un financiador, no de una institución: sólo superusuario.",
-    "financiadores.plazoareaautorizacion": "Plazo de respuesta por área de un financiador (#383), no de una institución: sólo superusuario.",
 }
 
 

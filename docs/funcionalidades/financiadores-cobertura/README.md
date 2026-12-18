@@ -384,6 +384,10 @@ autorizaciones, CSV de actividad y registro de accesos del hospital):
 clínico de las autorizaciones adoptado en nombre de OSTEL (#215) está en
 [`contrato-clinico-autorizaciones.md`](contrato-clinico-autorizaciones.md).
 
+Parámetros de auditoría del M3 (#385, pantalla P6): nomenclador, dictamen por
+regla, plazos y vigencias, motivos, zonas y contratos capitados, con la API que
+usan #386–#391: [`parametros-auditoria.md`](parametros-auditoria.md).
+
 Reglas de Compras acordadas con OSTEL (presupuestos 0–5, Gerencia por marca de
 Auditoría, motivo de elección, contactos del proveedor y PDF de la autorización
 de entrega, #381): [`compras-reglas-ostel.md`](compras-reglas-ostel.md).
