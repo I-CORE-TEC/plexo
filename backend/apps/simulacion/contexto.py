@@ -54,6 +54,8 @@ CAMPOS_AUTORIA = {
     "financiadores.HistorialAfiliacion": ("registrado_por",),
     "financiadores.HistorialPadronProtegido": ("registrado_por",),
     "financiadores.Importacion": ("creado_por",),
+    "financiadores.AdjuntoPedidoAutorizacion": ("creado_por",),
+    "financiadores.PedidoAutorizacion": ("creado_por",),
     "financiadores.PrescripcionAutorizacion": ("creado_por",),
     "financiadores.RegistroFactura": ("creado_por", "adjunto_subido_por"),
     "financiadores.ReglaCobertura": ("creado_por",),

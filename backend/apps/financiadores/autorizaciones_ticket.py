@@ -230,7 +230,9 @@ def solicitar_desde_ticket(*, ticket, afiliado, usuario, tipo_pedido, fecha_soli
 @transaction.atomic
 def agregar_adjuntos(*, solicitud, usuario, adjuntos):
     """Mesa de Entradas completa la documentación de un pedido abierto."""
-    obj = m.SolicitudAutorizacion.objects.select_for_update().select_related("pedido__ticket").get(pk=solicitud.pk)
+    # PostgreSQL no admite FOR UPDATE sobre el lado nullable de un join: se bloquea
+    # sólo la solicitud y el pedido se lee aparte.
+    obj = m.SolicitudAutorizacion.objects.select_for_update().get(pk=solicitud.pk)
     if obj.origen != "ticket":
         raise ValidationError("Sólo los pedidos cargados desde un ticket reciben adjuntos por esta vía.")
     requerir_operar_ticket(usuario, obj.pedido.ticket)
