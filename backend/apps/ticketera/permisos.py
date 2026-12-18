@@ -1,19 +1,20 @@
 """
-Quién ve y quién opera en la ticketera de un financiador (#357).
+Quién ve y quién opera en la ticketera de una organización (#357, #367).
 
-Reutiliza el esquema de PLEXO: el acceso es la membresía del financiador
-(`rol_financiador`); el área se asigna en la configuración (`IntegranteArea`).
+Reutiliza el esquema de PLEXO: el acceso es la membresía de la organización,
+traducida a un nivel (`admin`, `operador`, `auditor`) por `organizacion.nivel`;
+el área se asigna en la configuración (`IntegranteArea`).
 
 - Cualquier miembro crea tickets propios y ve los que cargó.
 - Integrante de un área: ve la bandeja y el detalle de esa área. Si su rol es
   operador (o admin), además la trabaja. El auditor solo mira.
 - Referente operador: además marca prioridad en su área.
 - Operador de la mesa de entradas: carga a nombre de terceros.
-- Admin del financiador (y superusuario, que `rol_financiador` trata como
-  admin): ve, opera y configura todo.
+- Admin de la organización (y superusuario, que se trata como admin): ve,
+  opera y configura todo.
 
-Nunca se cruzan organizaciones: todo se calcula para UN financiador y los
-tickets siempre se filtran por él. Un ticket que el usuario no puede ver se
+Nunca se cruzan organizaciones: todo se calcula para UNA organización y los
+tickets siempre se filtran por ella. Un ticket que el usuario no puede ver se
 responde como inexistente (404).
 """
 from dataclasses import dataclass, field
@@ -21,8 +22,7 @@ from dataclasses import dataclass, field
 from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 
-from apps.financiadores.permisos import rol_financiador
-
+from . import organizacion as org
 from .models import AdjuntoTicket, ComentarioTicket, EventoTicket, IntegranteArea, Ticket
 
 ROLES_OPERATIVOS = {"admin", "operador"}
@@ -30,10 +30,10 @@ ROLES_OPERATIVOS = {"admin", "operador"}
 
 @dataclass(frozen=True)
 class Alcance:
-    """Lo que un usuario puede hacer en la ticketera de un financiador."""
+    """Lo que un usuario puede hacer en la ticketera de una organización."""
 
     usuario: object
-    financiador_id: int
+    organizacion: org.Organizacion
     rol: str
     # area_id → es referente
     areas: dict = field(default_factory=dict)
@@ -69,36 +69,38 @@ class Alcance:
         return self.admin
 
 
-def alcance(usuario, financiador_id):
-    """El `Alcance` del usuario en el financiador, o None si no es miembro."""
-    rol = rol_financiador(usuario, financiador_id)
+def alcance(usuario, organizacion):
+    """El `Alcance` del usuario en la organización, o None si no es miembro.
+
+    `organizacion`: una `Organizacion`, un `Financiador` o una `Institucion`.
+    """
+    organizacion = org.de(organizacion)
+    rol = org.nivel(usuario, organizacion)
     if not rol:
         return None
     # Incluye áreas desactivadas: sus integrantes siguen viendo los tickets
     # cerrados de esa área (desactivar no toca tickets existentes).
     integraciones = IntegranteArea.objects.filter(
-        usuario=usuario, area__financiador_id=financiador_id,
+        usuario=usuario, **organizacion.filtro_de("area"),
     ).values_list("area_id", "referente", "area__es_mesa_entradas")
     areas, mesa = {}, False
     for area_id, referente, es_mesa in integraciones:
         areas[area_id] = referente
         mesa = mesa or es_mesa
-    return Alcance(usuario=usuario, financiador_id=financiador_id, rol=rol, areas=areas, mesa_entradas=mesa)
+    return Alcance(usuario=usuario, organizacion=organizacion, rol=rol, areas=areas, mesa_entradas=mesa)
 
 
-def requerir_alcance(usuario, financiador_id):
+def requerir_alcance(usuario, organizacion):
     """`Alcance` del miembro; sin membresía activa, 403."""
-    resultado = alcance(usuario, financiador_id)
+    resultado = alcance(usuario, organizacion)
     if resultado is None:
-        raise PermissionDenied("No tenés acceso a la ticketera de este financiador.")
+        raise PermissionDenied("No tenés acceso a la ticketera de esta organización.")
     return resultado
 
 
 def alcance_de_ticket(usuario, ticket):
     """`Alcance` sobre el ticket si lo puede ver; si no, None (la vista responde 404)."""
-    if not ticket.financiador_id:
-        return None
-    resultado = alcance(usuario, ticket.financiador_id)
+    resultado = alcance(usuario, org.de(ticket))
     if resultado is None or not puede_ver(resultado, ticket):
         return None
     return resultado
@@ -109,22 +111,22 @@ def es_quien_cargo(alcance_usuario, ticket):
 
 
 def puede_ver(alcance_usuario, ticket):
-    return (ticket.financiador_id == alcance_usuario.financiador_id
+    return (alcance_usuario.organizacion.es_duena(ticket)
             and (es_quien_cargo(alcance_usuario, ticket) or alcance_usuario.ve_area(ticket.area_id)))
 
 
 def ve_internos(alcance_usuario, ticket):
     """Lado área: ve comentarios, adjuntos y eventos internos."""
-    return ticket.financiador_id == alcance_usuario.financiador_id and alcance_usuario.ve_area(ticket.area_id)
+    return alcance_usuario.organizacion.es_duena(ticket) and alcance_usuario.ve_area(ticket.area_id)
 
 
 def tickets_visibles(alcance_usuario, vista=None):
-    """Tickets del financiador que el usuario puede ver.
+    """Tickets de la organización que el usuario puede ver.
 
     `vista="mios"`: los que cargó. `vista="bandeja"`: los de sus áreas (admin:
     todas). Sin vista: la unión de ambas.
     """
-    qs = Ticket.objects.filter(financiador_id=alcance_usuario.financiador_id)
+    qs = Ticket.objects.filter(**alcance_usuario.organizacion.filtro)
     propios = Q(creado_por=alcance_usuario.usuario)
     bandeja = Q() if alcance_usuario.admin else Q(area_id__in=list(alcance_usuario.areas))
     if vista == "mios":

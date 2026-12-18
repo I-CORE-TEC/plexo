@@ -11,7 +11,7 @@ import { Paginacion } from "@/components/ui/paginacion";
 import { cn } from "@/lib/cn";
 import { fechaHora } from "@/lib/format";
 import { ErrorTicketera } from "./componentes";
-import { areasFiltro, etiquetaTomado, FILTRO_TOMADO, parametrosBandeja, tonoEstado } from "./logicaTicketera";
+import { areasFiltro, consultaOrganizacion, etiquetaTomado, FILTRO_TOMADO, parametrosBandeja, tonoEstado } from "./logicaTicketera";
 
 const FILTROS = ["estado", "area", "prioridad", "desde", "hasta", "tomado", "search"];
 // Los de uso diario quedan en la barra; el resto, en el panel plegable «Filtros».
@@ -20,7 +20,7 @@ const COLUMNAS = ["Número", "Estado", "Prioridad", "Motivo", "Área", "Tomado",
 // En móvil cada fila pasa a ser una tarjeta con el rótulo de cada dato; desde md es una tabla.
 const CELDA = "block px-4 py-1 before:mr-2 before:text-xs before:font-semibold before:text-texto-debil before:content-[attr(data-label)] md:table-cell md:py-3 md:before:content-none";
 
-export default function ListaTickets({ vista, financiadorId, usuarioId, contexto, base }) {
+export default function ListaTickets({ vista, organizacion, usuarioId, contexto, base }) {
   const bandeja = vista === "bandeja";
   const [parametros, setParametros] = useSearchParams();
   const filtros = Object.fromEntries(FILTROS.filter((clave) => bandeja || clave === "search").map((clave) => [clave, parametros.get(clave) || ""]));
@@ -52,8 +52,8 @@ export default function ListaTickets({ vista, financiadorId, usuarioId, contexto
 
   const params = parametrosBandeja({ ...filtros, page: pagina, page_size: POR_PAGINA });
   const consulta = useQuery({
-    queryKey: claveTicketera(usuarioId, financiadorId, "tickets", vista, params),
-    queryFn: () => listarTickets(financiadorId, { vista, ...params }),
+    queryKey: claveTicketera(usuarioId, organizacion, "tickets", vista, params),
+    queryFn: () => listarTickets(organizacion, { vista, ...params }),
     placeholderData: keepPreviousData,
   });
   const filas = consulta.data?.results || [];
@@ -106,7 +106,7 @@ export default function ListaTickets({ vista, financiadorId, usuarioId, contexto
             <thead className="hidden bg-superficie-2 text-texto-debil md:table-header-group"><tr>{COLUMNAS.map((c) => <th key={c} scope="col" className="px-4 py-3">{c}</th>)}</tr></thead>
             <tbody className="block md:table-row-group">
               {filas.map((t) => <tr key={t.id} className="block border-t border-division py-2 first:border-t-0 md:table-row md:py-0">
-                <td data-label="Número" className={CELDA}><Link className="whitespace-nowrap font-mono font-semibold text-accent hover:underline" to={`${base}/${t.id}?financiador=${financiadorId}`}>{t.codigo}</Link></td>
+                <td data-label="Número" className={CELDA}><Link className="whitespace-nowrap font-mono font-semibold text-accent hover:underline" to={`${base}/${t.id}?${consultaOrganizacion(organizacion)}`}>{t.codigo}</Link></td>
                 <td data-label="Estado" className={CELDA}><Badge tone={tonoEstado(t.estado)}>{t.estado_etiqueta}</Badge></td>
                 <td data-label="Prioridad" className={CELDA}>{t.prioridad === "alta" ? <Badge tone="error">Alta</Badge> : <span className="text-texto-tenue">Normal</span>}</td>
                 <td data-label="Motivo" className={CELDA}>{t.motivo?.nombre}</td>
