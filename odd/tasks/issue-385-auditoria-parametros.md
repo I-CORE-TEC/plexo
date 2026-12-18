@@ -23,7 +23,7 @@ Assumptions (reversible, documented in the PR/issue):
 
 - T1 [S1–S6, S8] backend: models + migration, services, API, tests, approval vigencia default. Route: inline (strong tier; Risk item 1 migration + item 2 permissions). Status: done — RED observed (module missing), GREEN 23/23 `apps.financiadores.test_auditoria_parametros`.
 - T2 [S2, S3, S7] frontend: P6 page «Parámetros de auditoría», rule form fields, approval prefill. Route: delegated writer (parallel unit, disjoint surface). Status: done — node:test 22/22, vite build OK, `npm run auditar` OK; follow-up: server-side search in contract modal; parent fix: scrollable tabs on mobile.
-- T3 [S8] docs + issue note + PR. Route: inline. Status: docs done (`docs/funcionalidades/financiadores-cobertura/parametros-auditoria.md`, contract matrix, README); PR/issue note pending.
+- T3 [S8] docs + issue note + PR. Route: inline. Status: docs done (`docs/funcionalidades/financiadores-cobertura/parametros-auditoria.md`, contract matrix, README); PR #394 opened against qa; API note posted on #385.
 
 ## Log
 
@@ -31,3 +31,4 @@ Assumptions (reversible, documented in the PR/issue):
 - L2: Map done. Template = `ParametrosCompras` (one-to-one params) + fin-cobertura `puede_editar`. Import reuses `importaciones._leer_archivo/_verificar_zip/limites_importacion`. Vigencia today is typed by the auditor in `autorizaciones.resolver`; new default fills it from the parameter when omitted.
 - L3: Browser journey (Orca tab, synthetic data, local servers :18385/:5385): saved vigencia 45 → DB 45; zones added by keyboard and assigned; contract created via server search; nomenclador preview 2 nuevas/1 equivalencia/1 ya cargada, import kept 1 row per code; approval form prefilled 18/12/2026→01/02/2027 with hint «45 días»; rule with área odontológica saved. Mobile 390px: tab strip clipped → fixed with `overflow-x-auto`. Screenshots in Orca chat scratch `385-*.png`.
 - L4: Atlas: F1 sin impacto (no cambia cobertura/copago); F4 sin impacto en actores/decisiones — la aprobación sigue «con vigencia y cantidad», ahora precargada por parámetro.
+- L5: Independent verify: S1–S8 met, no blockers; note (expired default validity) fixed with test. FK authorship classified in `simulacion.contexto`. Full suite 4081 tests: remaining 5 `test_workers_railway` errors were environment-only (repo root not mounted) and pass with it. Commits ea4cfa0 (backend), 2295630 (frontend), a472b9b (docs). Next: review/merge by humans; renumber 0034 if a sibling merges first.
