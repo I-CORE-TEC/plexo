@@ -11,6 +11,7 @@ import { Paginacion } from "@/components/ui/paginacion";
 import { fechaHora, plural } from "@/lib/format";
 import { textoSinAcciones } from "@/lib/plazoAutorizacion";
 
+export const etiquetaOrigen = (d) => d.origen === "manual" ? "Manual" : d.origen === "ticket" ? `Ticket ${d.pedido?.ticket_codigo || d.ticket_codigo || ""}`.trim() : "Institución";
 export const ESTADOS_AUTORIZACION = {
   pendiente: "Pendiente", observada: "Observada", aprobada: "Aprobada",
   rechazada: "Rechazada", vencida: "Vencida", anulada: "Anulada",
@@ -44,10 +45,11 @@ export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuar
   const d = consulta.data;
   return <Modal title={`Solicitud de autorización ${id}`} onClose={onClose} width={760}>
     {consulta.isLoading ? <Spinner label="Consultando solicitud…" /> : consulta.error ? <ErrorAutorizacion error={consulta.error} reintentar={consulta.refetch} /> : d && <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2"><EstadoAutorizacion estado={d.estado} /><Badge tone="gray">{d.origen === "manual" ? "Manual" : "Institución"}</Badge>{d.urgente && <Badge tone="error">Urgente</Badge>}</div>
+      <div className="flex flex-wrap items-center gap-2"><EstadoAutorizacion estado={d.estado} /><Badge tone="gray">{etiquetaOrigen(d)}</Badge>{d.urgente && <Badge tone="error">Urgente</Badge>}</div>
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        {[["Institución", d.institucion_nombre], ["Financiador", d.financiador_nombre], ["Afiliado", d.afiliado_nombre], ["Número de afiliado", d.afiliado_numero], ["Documento", d.documento], ["Prestación", d.prestacion_nombre], ["Cantidad solicitada", d.cantidad_solicitada], ["Plazo de respuesta", d.plazo_respuesta ? <span className="inline-flex flex-wrap items-center gap-2">{fechaHora(d.plazo_respuesta)}<EtiquetaPlazo plazo={d.plazo_respuesta} estado={d.estado} /></span> : "Sin plazo de respuesta"], ["Cargada por", d.creado_por_nombre], ["Fecha de carga", fechaHora(d.creado)]].map(([label, valor]) => <div key={label}><dt className="text-texto-debil">{label}</dt><dd className="mt-1 break-words font-semibold">{valor ?? "—"}</dd></div>)}
+        {[["Institución", d.institucion_nombre || "Sin prestador — se elige en la auditoría"], ["Financiador", d.financiador_nombre], ["Afiliado", d.afiliado_nombre], ["Número de afiliado", d.afiliado_numero], ["Documento", d.documento], ["Prestación", d.prestacion_nombre], ["Cantidad solicitada", d.cantidad_solicitada], ["Plazo de respuesta", d.plazo_respuesta ? <span className="inline-flex flex-wrap items-center gap-2">{fechaHora(d.plazo_respuesta)}<EtiquetaPlazo plazo={d.plazo_respuesta} estado={d.estado} /></span> : "Sin plazo de respuesta"], ["Cargada por", d.creado_por_nombre], ["Fecha de carga", fechaHora(d.creado)]].map(([label, valor]) => <div key={label}><dt className="text-texto-debil">{label}</dt><dd className="mt-1 break-words font-semibold">{valor ?? "—"}</dd></div>)}
       </dl>
+      {d.pedido && <PedidoMesaEntradas pedido={d.pedido} solicitudId={d.id} parametros={parametros} />}
       {d.anterior && <div className="flex flex-wrap items-center gap-2 rounded-md bg-superficie-2 p-3 text-sm"><span>Solicitud anterior: #{d.anterior}</span>{onVerSolicitud && <Button type="button" size="sm" variant="secondary" onClick={() => onVerSolicitud(d.anterior)}>Ver antecedente {d.anterior}</Button>}</div>}
       <section><h3 className="font-semibold">Justificación para el financiador</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm">{d.justificacion}</p></section>
       {String(d.id) === String(id) && d.prescripcion_estado === "presentada" && <section className="space-y-2 rounded-md bg-superficie-2 p-3 text-sm">
@@ -69,6 +71,43 @@ export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuar
       </section>
     </div>}
   </Modal>;
+}
+
+function PedidoMesaEntradas({ pedido: p, solicitudId, parametros }) {
+  const prestador = p.prestador_propuesto_nombre || p.prestador_propuesto_texto;
+  return <section aria-labelledby={`pedido-${p.id}`} className="space-y-3 rounded-md bg-superficie-2 p-3 text-sm">
+    <h3 id={`pedido-${p.id}`} className="font-semibold">Pedido de Mesa de Entradas</h3>
+    <dl className="grid gap-3 sm:grid-cols-2">
+      {[["Ticket", p.ticket_codigo], ["Tipo de pedido", p.tipo_nombre], ["Fecha de solicitud", fecha(p.fecha_solicitud)], ["Médico solicitante", p.medico_solicitante], ["Matrícula", p.matricula],
+        ...(p.diagnostico_cie10 ? [["Diagnóstico (CIE-10)", p.diagnostico_cie10]] : []), ["Prestador propuesto por el afiliado", prestador || "—"],
+        ["Alerta", p.alerta === "amparo" ? `Amparo hasta ${fecha(p.amparo_limite)}` : p.alerta === "urgente" ? "Urgente" : "Sin alerta"]]
+        .map(([label, valor]) => <div key={label}><dt className="text-texto-debil">{label}</dt><dd className="mt-1 break-words font-semibold">{valor ?? "—"}</dd></div>)}
+    </dl>
+    {p.adjuntos?.length > 0 && <div><h4 className="font-semibold">Adjuntos del pedido</h4>
+      <ul className="mt-2 space-y-2">{p.adjuntos.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-2">
+        <span>{a.tipo_nombre} · {a.nombre}</span>
+        {a.puede_descargar ? <DescargaAdjuntoPedido solicitudId={solicitudId} adjunto={a} parametros={parametros} /> : <span className="text-texto-debil">Reservado a Auditoría Médica designada</span>}
+      </li>)}</ul></div>}
+  </section>;
+}
+
+function DescargaAdjuntoPedido({ solicitudId, adjunto, parametros }) {
+  const contenedor = useRef(null);
+  const enVuelo = useRef(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState(null);
+  const vigente = () => Boolean(contenedor.current?.isConnected);
+  async function descargar() {
+    if (enVuelo.current) return;
+    enVuelo.current = true; setOcupado(true); setError(null);
+    try { await api.download(`/autorizaciones-cobertura/${solicitudId}/adjunto/?${parametros}&id=${adjunto.id}`, adjunto.nombre, vigente); }
+    catch (e) { if (vigente()) setError(e); }
+    finally { enVuelo.current = false; if (vigente()) setOcupado(false); }
+  }
+  return <span ref={contenedor} className="inline-flex flex-col items-start gap-1">
+    <Button type="button" size="sm" variant="secondary" disabled={ocupado} aria-label={`Descargar ${adjunto.nombre}`} onClick={descargar}>{ocupado ? "Descargando…" : "Descargar"}</Button>
+    {error && <ErrorAutorizacion error={error} />}
+  </span>;
 }
 
 function DescargaPrescripcion({ id, parametros }) {

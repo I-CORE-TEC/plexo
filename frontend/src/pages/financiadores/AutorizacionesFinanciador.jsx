@@ -11,10 +11,11 @@ import { EstadoVacio } from "@/components/ui/estados";
 import { Buscador } from "@/components/ui/filtros";
 import { fechaCalendario, fechaHora, plural } from "@/lib/format";
 import { esAbierta } from "@/lib/plazoAutorizacion";
-import DetalleAutorizacion, { ErrorAutorizacion, EstadoAutorizacion, ESTADOS_AUTORIZACION, PaginasAutorizacion } from "./DetalleAutorizacion";
+import DetalleAutorizacion, { etiquetaOrigen, ErrorAutorizacion, EstadoAutorizacion, ESTADOS_AUTORIZACION, PaginasAutorizacion } from "./DetalleAutorizacion";
 import { POR_PAGINA } from "@/api/queries";
 
 const CAMPOS = ["estado", "grupo", "hospital", "origen", "urgente", "desde", "hasta", "search"];
+const ORIGENES_ETIQUETA = { manual: "Origen: manual", ticket: "Origen: ticket", institucion: "Origen: institución" };
 const VACIOS = Object.fromEntries(CAMPOS.map((campo) => [campo, ""]));
 
 export default function AutorizacionesFinanciador({ organizacion, scope }) {
@@ -68,7 +69,7 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
   const activos = [
     filtros.search && { clave: "search", etiqueta: `Búsqueda: ${filtros.search}` },
     filtros.hospital && { clave: "hospital", etiqueta: nombreInstitucion },
-    filtros.origen && { clave: "origen", etiqueta: filtros.origen === "manual" ? "Origen: manual" : "Origen: institución" },
+    filtros.origen && { clave: "origen", etiqueta: ORIGENES_ETIQUETA[filtros.origen] || "Origen: institución" },
     filtros.urgente && { clave: "urgente", etiqueta: filtros.urgente === "true" ? "Urgentes" : "No urgentes" },
     filtros.desde && { clave: "desde", etiqueta: `Desde ${fechaCalendario(filtros.desde)}` },
     filtros.hasta && { clave: "hasta", etiqueta: `Hasta ${fechaCalendario(filtros.hasta)}` },
@@ -95,7 +96,7 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_auto]">
         <Buscador aria-label="Buscar afiliado o referencia" placeholder="Buscar afiliado o referencia" maxLength={120} valor={texto} onChange={setTexto} />
         <Select aria-label="Institución" value={filtros.hospital} onChange={cambiar("hospital")}><option value="">Institución: todas</option>{filtros.hospital && !instituciones.some((h) => String(h.id) === filtros.hospital) && <option value={filtros.hospital}>Institución {filtros.hospital}</option>}{instituciones.map((h) => <option key={h.id} value={h.id}>{h.nombre}</option>)}</Select>
-        <Select aria-label="Origen" value={filtros.origen} onChange={cambiar("origen")}><option value="">Origen: todas</option><option value="institucion">Institución</option><option value="manual">Manual</option></Select>
+        <Select aria-label="Origen" value={filtros.origen} onChange={cambiar("origen")}><option value="">Origen: todas</option><option value="institucion">Institución</option><option value="manual">Manual</option><option value="ticket">Ticket</option></Select>
         <Select aria-label="Urgencia" value={filtros.urgente} onChange={cambiar("urgente")}><option value="">Urgencia: todas</option><option value="true">Urgentes</option><option value="false">No urgentes</option></Select>
         <button type="button" className="text-sm font-medium text-accent hover:underline" aria-expanded={masFiltros} onClick={() => setMasFiltros((valor) => !valor)}>Más filtros</button>
       </div>
@@ -109,8 +110,8 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
       {!filas.length ? <EstadoVacio titulo="No hay solicitudes para estos filtros" detalle="Las solicitudes aparecerán en esta bandeja." /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-division bg-superficie-2 text-texto-debil"><tr>{["Afiliado", "Prestación", "Institución", "Origen", "Solicitada", "Vence", "Urgencia", ""].map((nombre) => <th key={nombre} scope="col" className="px-4 py-3 font-semibold">{nombre}</th>)}</tr></thead><tbody>{filas.map((fila) => <tr key={fila.id} className="border-b border-division last:border-0">
         <td className="px-4 py-3 align-top"><span className="font-medium text-texto">{fila.afiliado_nombre}</span><p className="mt-1 text-xs text-texto-debil">{fila.afiliado_numero}</p></td>
         <td className="px-4 py-3 align-top">{fila.prestacion_nombre}<p className="mt-1 text-xs text-texto-debil">{plural(fila.cantidad_solicitada, "unidad", "unidades")} · <EstadoAutorizacion estado={fila.estado} /></p></td>
-        <td className="px-4 py-3 align-top">{fila.institucion_nombre}</td>
-        <td className="px-4 py-3 align-top"><Badge tone="gray">{fila.origen === "manual" ? "Manual" : "Institución"}</Badge></td>
+        <td className="px-4 py-3 align-top">{fila.institucion_nombre || <span className="text-texto-debil">Sin prestador</span>}</td>
+        <td className="px-4 py-3 align-top"><Badge tone="gray">{etiquetaOrigen(fila)}</Badge></td>
         <td className="px-4 py-3 align-top">{fechaHora(fila.creado)}<p className="mt-1 text-xs text-texto-debil">{fila.creado_por_nombre}</p></td>
         <td className="px-4 py-3 align-top">{esAbierta(fila.estado) && fila.plazo_respuesta ? <><EtiquetaPlazo plazo={fila.plazo_respuesta} estado={fila.estado} /><p className="mt-1 text-xs text-texto-debil">{fechaHora(fila.plazo_respuesta)}</p></> : <span className="text-texto-debil">—</span>}</td>
         <td className="px-4 py-3 align-top"><Badge tone={fila.urgente ? "error" : "gray"}>{fila.amparo_limite ? "Amparo judicial" : fila.urgente ? "Urgente" : "No urgente"}</Badge></td>

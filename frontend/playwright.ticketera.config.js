@@ -5,7 +5,7 @@ import { join } from "node:path";
 // Mesa de entradas (#345): servidor local de UI con la API totalmente interceptada.
 // El proyecto móvil sólo corre las pruebas marcadas con @movil.
 export default defineConfig({
-  testDir: "./e2e", testMatch: ["ticketera.spec.js"], workers: 1,
+  testDir: "./e2e", testMatch: ["ticketera.spec.js", "ticketera-autorizaciones.spec.js"], workers: 1,
   reporter: "list", timeout: 30000, expect: { timeout: 7000 },
   outputDir: join(tmpdir(), "salud-ticketera-ui"),
   use: { baseURL: "http://127.0.0.1:5193", trace: "retain-on-failure", screenshot: "only-on-failure", locale: "es-AR", timezoneId: "America/Argentina/Buenos_Aires" },
