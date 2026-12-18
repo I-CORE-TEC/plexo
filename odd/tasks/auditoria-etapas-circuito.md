@@ -38,10 +38,10 @@ Pruebas: backend `python manage.py test apps.financiadores` en compose aislado `
 
 | ID | Specs | Ruta | Estado | Evidencia |
 |---|---|---|---|---|
-| T1 | S1–S5, S7–S11, S13 | inline (alto riesgo: permisos + migración) | hecho | 16 pruebas nuevas OK; suites C5 OK (114 pruebas, 1 ajuste de prueba de migración) |
+| T1 | S1–S5, S7–S11, S13 | inline (alto riesgo: permisos + migración) | hecho (`6f2ed22`, `7a220b8`) | 16 pruebas nuevas OK; suites C5 OK (114 pruebas, 1 ajuste de prueba de migración) |
 | T2 | S6, S12 | inline | hecho | `test_bandeja_*` OK |
 | T3 | S14 | delegado (writer sonnet, paralelo al backend; superficie disjunta) | hecho | node --test 28/28, build OK, auditar OK |
-| T4 | S15 + issue | inline | pendiente | |
+| T4 | S15 + issue | inline | hecho | docs + atlas F4 (`e9865db`); comentario en #383; PR #398 |
 
 ## Log
 
@@ -53,3 +53,4 @@ Pruebas: backend `python manage.py test apps.financiadores` en compose aislado `
 - L6: recorrido en navegador (Orca, escenario sintético en base `escenario383`) encontró: (a) médico con «resuelve» veía «Resolver» en un paso sobre una solicitud en Administrativa → regla «circuito en uso» (`permisos.puede_resolver_en_un_paso`), RED→GREEN, 124 pruebas OK; (b) textos duplicados de etapa/urgencia y etiqueta cruda del filtro → corregidos en frontend.
 - L7: suite completa en paralelo aborta sin `tblib`; corrida secuencial. `test_workers_railway` falla en el contenedor porque sólo se monta `backend/` (entorno, no regresión).
 - L8: verificador independiente (sonnet, sólo lectura): sin bloqueantes. Se corrigieron dos observaciones con RED→GREEN: `anular` deja etapa `cierre` sin plazo; `circuito_en_uso` ignora usuarios inactivos. Suites afectadas: 115 pruebas OK. Observaciones aceptadas como límite: lista general visible a todo miembro del financiador (comportamiento previo); `dictamenes` visible a todo miembro del financiador; ventana de despliegue con pods viejos.
+- L9: `origin/qa` sin cambios desde la base (sin rebase). #394 y #395 también usan `0034` y no están mergeados: renumera el que entre segundo. Contrato publicado en #383; PR #398.
