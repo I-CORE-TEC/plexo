@@ -272,6 +272,18 @@ Portal del paciente (identidad validada; se entra desde la fila «Mis consultas 
 | `/mi/tickets/nuevo` | Obra social (solo si tiene mas de una) → motivo → descripcion → adjuntos; al enviar muestra el numero. Sin cobertura vigente explica por que no puede cargar |
 | `/mi/tickets/:id` | Detalle: aviso destacado cuando la obra social pidio un dato, datos, conversacion, adjuntos y formulario de respuesta |
 
+Capturas del portal del paciente (#358), tomadas con datos sinteticos en `capturas/issue-358/`:
+
+| Archivo | Que muestra |
+|---|---|
+| `01-lista-vacia-escritorio.png` | «Mis consultas y reclamos» sin tickets |
+| `02-nueva-consulta-escritorio.png`, `08-nueva-consulta-movil.png` | Alta: motivo, descripcion y adjunto |
+| `03-consulta-enviada-escritorio.png` | Confirmacion con el numero del ticket |
+| `04-lista-esperando-dato-escritorio.png`, `07-lista-movil.png` | Lista con el ticket que espera una respuesta |
+| `05-detalle-pedido-dato-escritorio.png`, `09-detalle-movil.png` | Detalle con el aviso del dato pedido; sin notas internas ni nombres del personal |
+| `06-detalle-respondido-escritorio.png` | Respuesta del afiliado con adjunto; el ticket vuelve a «En analisis» |
+| `10-core-detalle-ticket-portal-escritorio.png` | El mismo ticket en el core: canal «Portal del paciente» y «Cargado por» |
+
 Capturas de la variante para instituciones (#367), tomadas con datos sinteticos en `capturas/issue-367/`:
 
 | Archivo | Que muestra |
