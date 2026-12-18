@@ -7,7 +7,7 @@ superusuarios.
 """
 from django.contrib import admin
 
-from .models import CodigoFinanciador, ConfiguracionFiltrosPadron
+from .models import CodigoFinanciador, ConfiguracionFiltrosPadron, PlazoAreaAutorizacion
 from .padron_filtros import CAMPOS_FILTRO_PADRON
 
 
@@ -56,3 +56,11 @@ class ConfiguracionFiltrosPadronAdmin(SoloSuperusuarioAdmin):
         form.base_fields["financiador"].label_from_instance = lambda financiador: financiador.nombre
         form.base_fields["campos"].help_text = "Claves disponibles: " + ", ".join(CAMPOS_FILTRO_PADRON)
         return form
+
+
+@admin.register(PlazoAreaAutorizacion)
+class PlazoAreaAutorizacionAdmin(SoloSuperusuarioAdmin):
+    """Parámetro D12 (#383) hasta que exista la pantalla de parámetros de auditoría."""
+    list_display = ("financiador", "area", "dias_habiles")
+    list_filter = ("financiador", "area")
+    ordering = ("financiador", "area")

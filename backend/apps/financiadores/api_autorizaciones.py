@@ -3,7 +3,7 @@ from contextlib import ExitStack
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Exists, F, OuterRef, Q, Sum
+from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Sum, Value, When
 from django.shortcuts import get_object_or_404
 from django.http import FileResponse, Http404
 from django.utils import timezone
@@ -17,10 +17,13 @@ from apps.auditoria.mixins import registrar_accesos
 from apps.auditoria.models import AccesoClinico
 from apps.finanzas.models import Prestacion
 from apps.instituciones.models import Institucion
-from . import autorizaciones as a, models as m
+from . import autorizaciones as a, circuito_autorizaciones as circuito, etapas, models as m
 from .cobertura import regla_aplicable
 from .compras import archivos_compra, validar_pdf
-from .permisos import puede_cargar_manual, puede_consultar_prescripciones, puede_resolver_autorizaciones, requerir_carga_manual, requerir_financiador
+from .permisos import (
+    DESIGNACION_AREA, areas_designadas, circuito_en_uso, puede_cargar_manual, puede_consultar_prescripciones, puede_resolver_autorizaciones,
+    puede_ver_bandeja_area, requerir_carga_manual, requerir_financiador,
+)
 from .services import auditar
 from .vigencias import convenios_vigentes, q_cobertura, tiene_cobertura
 from .views import CoberturaBaseViewSet
@@ -38,10 +41,16 @@ class FiltrosAutorizaciones(serializers.Serializer):
     hasta = serializers.DateField(required=False)
     search = serializers.CharField(max_length=120, required=False, allow_blank=True)
     origen = serializers.ChoiceField(choices=["institucion", "manual"], required=False)
+    # Bandeja por área (#383, P1).
+    area = serializers.ChoiceField(choices=m.EtapaAutorizacion.choices, required=False)
+    tipo = serializers.ChoiceField(choices=["practica", *m.TipoProductoCompra.values], required=False)
+    mias = serializers.BooleanField(required=False)
 
     def validate(self, datos):
         if bool(datos.get("financiador")) == bool(datos.get("institucion")):
             raise serializers.ValidationError("Indicá exactamente un ámbito: financiador o institución.")
+        if datos.get("area") and not datos.get("financiador"):
+            raise serializers.ValidationError("La bandeja por área corresponde al financiador.")
         if datos.get("desde") and datos.get("hasta") and datos["desde"] > datos["hasta"]:
             raise serializers.ValidationError("La fecha inicial no puede ser posterior a la final.")
         if datos.get("estado") and datos.get("grupo"):
@@ -101,6 +110,35 @@ class ReenviarAutorizacionSerializer(serializers.Serializer):
     clave = serializers.UUIDField()
 
 
+class DerivarAutorizacionSerializer(serializers.Serializer):
+    revision = serializers.IntegerField(min_value=1)
+    area = serializers.ChoiceField(choices=circuito.DESTINOS_DERIVAR)
+    motivo = serializers.CharField(max_length=255)
+    clave = serializers.UUIDField()
+
+
+class DictaminarAutorizacionSerializer(serializers.Serializer):
+    revision = serializers.IntegerField(min_value=1)
+    decision = serializers.ChoiceField(choices=circuito.DECISIONES_DICTAMEN)
+    motivo = serializers.CharField(max_length=255)
+    motivo_rechazo = serializers.ChoiceField(choices=etapas.MOTIVOS_RECHAZO, required=False, allow_blank=True, default="")
+    cantidad_aprobada = serializers.IntegerField(min_value=1, max_value=100000, required=False)
+    vigencia_desde = serializers.DateField(required=False)
+    vigencia_hasta = serializers.DateField(required=False)
+    clave = serializers.UUIDField()
+
+
+class ResolverGerenciaSerializer(DictaminarAutorizacionSerializer):
+    decision = serializers.ChoiceField(choices=["autorizar", "rechazar"])
+
+
+class CerrarAutorizacionSerializer(serializers.Serializer):
+    revision = serializers.IntegerField(min_value=1)
+    motivo = serializers.CharField(max_length=255)
+    numero_externo = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
+    clave = serializers.UUIDField()
+
+
 class AnularAutorizacionSerializer(serializers.Serializer):
     revision = serializers.IntegerField(min_value=1)
     motivo = serializers.CharField(max_length=255)
@@ -123,6 +161,12 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
     puede_reenviar = serializers.SerializerMethodField()
     puede_anular = serializers.SerializerMethodField()
     motivo_sin_acciones = serializers.SerializerMethodField()
+    etapa_texto = serializers.CharField(source="get_etapa_display")
+    situacion = serializers.SerializerMethodField()
+    alerta = serializers.SerializerMethodField()
+    plazo_texto = serializers.SerializerMethodField()
+    autorizada_parcial = serializers.BooleanField(read_only=True)
+    acciones_circuito = serializers.SerializerMethodField()
 
     class Meta:
         model = m.SolicitudAutorizacion
@@ -131,7 +175,9 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
             "afiliado_nombre", "afiliado_numero", "documento", "estado", "revision", "cantidad_solicitada", "tipo_producto_compra",
             "cantidad_aprobada", "cantidades", "plazo_respuesta", "vigencia_desde", "vigencia_hasta",
             "justificacion", "urgente", "amparo_limite", "motivo_resolucion", "evidencia", "numero_externo", "creado",
-            "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones"]
+            "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones",
+            "etapa", "etapa_texto", "etapa_desde", "plazo_etapa", "etapa_observo", "cierre", "situacion", "alerta",
+            "plazo_texto", "autorizada_parcial", "acciones_circuito"]
 
     def get_cantidades(self, obj) -> dict:
         comprometida, consumida = obj.cantidad_comprometida, obj.cantidad_consumida
@@ -142,9 +188,43 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
         return obj.prestacion.nombre if obj.prestacion_id else obj.comun.nombre
 
     def get_puede_resolver(self, obj) -> bool:
+        # Resolución en un paso: sólo mientras la solicitud no entró al circuito (R10).
         return bool(self.context.get("financiador") and obj.estado in obj.ABIERTAS
+            and obj.etapa in (m.EtapaAutorizacion.INGRESADA, m.EtapaAutorizacion.ADMINISTRATIVA)
             and (not obj.plazo_respuesta or obj.plazo_respuesta > timezone.now())
-            and self.context.get("resuelve_autorizaciones", False))
+            and self._resuelve_en_un_paso(obj))
+
+    def _resuelve_en_un_paso(self, obj):
+        # Mismo criterio que `permisos.puede_resolver_en_un_paso`, sin consultas por fila.
+        return bool(self.context.get("resuelve_autorizaciones", False) and (
+            obj.comun.tipo_producto_compra or not self.context.get("circuito_en_uso", False)
+            or "administrativa" in self.context.get("areas", set())))
+
+    def get_situacion(self, obj) -> str:
+        return etapas.situacion(obj)
+
+    def get_alerta(self, obj) -> str:
+        return etapas.alerta(obj)
+
+    def get_plazo_texto(self, obj) -> str:
+        return etapas.plazo_texto(obj)
+
+    def get_acciones_circuito(self, obj) -> list[str]:
+        """Acciones del circuito que este usuario puede hacer ahora (#383)."""
+        if not self.context.get("financiador") or obj.estado != "pendiente" or not self.context.get("resuelve_autorizaciones"):
+            return []
+        areas, usuario = self.context.get("areas", set()), self.context["request"].user
+        E = m.EtapaAutorizacion
+        acciones = []
+        if "administrativa" in areas and obj.etapa in circuito.ORIGENES_DERIVAR:
+            acciones.append("derivar")
+        if "administrativa" in areas and obj.etapa == E.CIERRE:
+            acciones.append("cerrar")
+        if obj.etapa in etapas.AREAS_PROFESIONALES and obj.etapa in areas:
+            acciones.append("dictaminar")
+        if obj.etapa == E.GERENCIA and "gerencia" in areas and not circuito.derivo_a_gerencia(obj, usuario):
+            acciones.append("resolver_gerencia")
+        return acciones
 
     def get_motivo_sin_acciones(self, obj) -> str | None:
         """Por qué no se puede resolver; no cambia la regla de `puede_resolver`.
@@ -158,8 +238,10 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
             return "ambito"
         if obj.estado not in obj.ABIERTAS:
             return "estado_terminal"
-        if not self.context.get("resuelve_autorizaciones", False):
+        if not self._resuelve_en_un_paso(obj) and obj.etapa in (m.EtapaAutorizacion.INGRESADA, m.EtapaAutorizacion.ADMINISTRATIVA):
             return "sin_permiso"
+        if obj.etapa not in (m.EtapaAutorizacion.INGRESADA, m.EtapaAutorizacion.ADMINISTRATIVA):
+            return "en_circuito"
         return "plazo_vencido"
 
     def get_puede_reenviar(self, obj) -> bool:
@@ -201,6 +283,11 @@ def consulta_solicitudes():
     contexto=extend_schema(responses=OpenApiTypes.OBJECT),
     conteos=extend_schema(parameters=[FiltrosAutorizaciones], responses=OpenApiTypes.OBJECT),
     resolver=extend_schema(request=ResolverAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
+    derivar=extend_schema(request=DerivarAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
+    dictaminar=extend_schema(request=DictaminarAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
+    resolver_gerencia=extend_schema(request=ResolverGerenciaSerializer, responses=OpenApiTypes.OBJECT),
+    cerrar=extend_schema(request=CerrarAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
+    circuito=extend_schema(responses=OpenApiTypes.OBJECT),
     reenviar=extend_schema(request=ReenviarAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
     anular=extend_schema(request=AnularAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
 )
@@ -224,6 +311,11 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
             return m.SolicitudAutorizacion.objects.none()
         f = self.ambito()
         qs = self.filtrar(f, con_estado=True)
+        if f.get("area"):
+            # P1: alerta (amparo, urgencia) primero; después el plazo del área.
+            return qs.annotate(sin_alerta=Case(When(Q(urgente=True) | Q(amparo_limite__isnull=False), then=Value(0)),
+                default=Value(1), output_field=IntegerField())).order_by(
+                "sin_alerta", F("amparo_limite").asc(nulls_last=True), F("plazo_etapa").asc(nulls_last=True), "creado", "pk")
         if f.get("estado") in m.SolicitudAutorizacion.ABIERTAS:
             # Lo más urgente primero; sin plazo al final.
             return qs.order_by(F("plazo_respuesta").asc(nulls_last=True), "creado", "pk")
@@ -241,6 +333,14 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 qs = qs.filter(**{lookup: f[campo]})
         if con_estado and f.get("grupo") == "resueltas":
             qs = qs.exclude(estado__in=m.SolicitudAutorizacion.ABIERTAS)
+        if f.get("area"):
+            if not puede_ver_bandeja_area(self.request.user, f["financiador"], f["area"]):
+                raise PermissionDenied("Esta bandeja corresponde a otra área. Pedí la designación al administrador.")
+            qs = qs.filter(etapa=f["area"], estado__in=m.SolicitudAutorizacion.ABIERTAS)
+        if f.get("tipo"):
+            qs = qs.filter(comun__tipo_producto_compra="" if f["tipo"] == "practica" else f["tipo"])
+        if f.get("mias"):
+            qs = qs.filter(Exists(m.EventoAutorizacion.objects.filter(solicitud_id=OuterRef("pk"), usuario=self.request.user)))
         if f.get("search"):
             texto = f["search"]
             qs = qs.filter(Q(afiliado__nombre__icontains=texto) | Q(afiliado__numero__icontains=texto) | Q(afiliado__documento__icontains=texto) | Q(numero_externo__icontains=texto))
@@ -251,14 +351,30 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
             self._resuelve_autorizaciones = puede_resolver_autorizaciones(self.request.user, financiador)
         if financiador and not hasattr(self, "_puede_cargar_manual"):
             self._puede_cargar_manual = puede_cargar_manual(self.request.user, financiador)
+        if financiador and not hasattr(self, "_areas"):
+            self._areas = areas_designadas(self.request.user, financiador)
+            self._circuito_en_uso = circuito_en_uso(financiador)
         datos = self.serializer_class(obj, context={"request": self.request, "financiador": financiador,
             "puede_cargar_manual": getattr(self, "_puede_cargar_manual", False),
-            "resuelve_autorizaciones": getattr(self, "_resuelve_autorizaciones", False)}).data
+            "resuelve_autorizaciones": getattr(self, "_resuelve_autorizaciones", False),
+            "areas": getattr(self, "_areas", set()), "circuito_en_uso": getattr(self, "_circuito_en_uso", False)}).data
         if detalle:
+            etiquetas = dict(m.EtapaAutorizacion.choices)
             datos["historial"] = [{"id": e.pk, "accion": e.accion, "anterior": e.anterior,
                 "estado": e.estado, "revision": e.revision, "motivo": e.motivo,
+                "etapa_anterior": e.etapa_anterior, "etapa": e.etapa,
+                "etapa_anterior_texto": etiquetas.get(e.etapa_anterior, ""), "etapa_texto": etiquetas.get(e.etapa, ""),
+                "decision": e.peticion.get("decision", "") if e.accion in ("dictaminar", "resolver_gerencia") else "",
                 "usuario_nombre": e.usuario.nombre_completo if e.usuario_id else "Sistema",
                 "creado": e.creado} for e in obj.historial.select_related("usuario").all()]
+        if detalle and financiador:
+            rechazos = dict(etapas.MOTIVOS_RECHAZO)
+            datos["dictamenes"] = [{"id": d.pk, "area": d.area, "area_texto": d.get_area_display(), "decision": d.decision,
+                "decision_texto": d.get_decision_display(), "cantidad": d.cantidad, "vigencia_desde": d.vigencia_desde,
+                "vigencia_hasta": d.vigencia_hasta, "motivo_rechazo": d.motivo_rechazo,
+                "motivo_rechazo_texto": rechazos.get(d.motivo_rechazo, ""), "motivo": d.motivo,
+                "usuario_nombre": d.usuario.nombre_completo, "creado": d.creado}
+                for d in obj.dictamenes.select_related("usuario").all()]
         if detalle and financiador and self._resuelve_autorizaciones:
             datos["puede_preparar_compra"] = puede_consultar_prescripciones(self.request.user, financiador)
             if datos["puede_preparar_compra"]:
@@ -303,8 +419,29 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
             vencidas_abiertas=Count("pk", filter=Q(estado__in=abiertas) & ~en_plazo),
             pendiente_en_plazo=Count("pk", filter=Q(estado="pendiente") & en_plazo),
             observada_en_plazo=Count("pk", filter=Q(estado="observada") & en_plazo),
+            **({"con_alerta": Count("pk", filter=Q(estado__in=abiertas) & (Q(urgente=True) | Q(amparo_limite__isnull=False))),
+                "plazo_area_vencido": Count("pk", filter=Q(estado="pendiente", plazo_etapa__lte=ahora))} if f.get("area") else {}),
         )
         return Response(datos)
+
+    @action(detail=False, methods=["get"])
+    def circuito(self, request):
+        """Áreas, bandejas visibles, motivos y plazos del circuito para el usuario (#383)."""
+        financiador = self.ambito().get("financiador")
+        if not financiador:
+            raise PermissionDenied("El circuito entre áreas corresponde al financiador.")
+        requerir_financiador(request.user, financiador)
+        propias = areas_designadas(request.user, financiador)
+        plazos = {area: etapas.dias_area(financiador, area) for area in etapas.AREAS_CON_PLAZO}
+        return Response({
+            "areas": [{"id": valor, "nombre": nombre, "dias_habiles": plazos[valor],
+                       "bandeja_visible": puede_ver_bandeja_area(request.user, financiador, valor)}
+                      for valor, nombre in m.EtapaAutorizacion.choices],
+            "areas_designadas": sorted(propias, key=list(DESIGNACION_AREA).index),
+            "resuelve_autorizaciones": puede_resolver_autorizaciones(request.user, financiador),
+            "destinos_derivar": list(circuito.DESTINOS_DERIVAR),
+            "motivos_rechazo": [{"id": codigo, "nombre": nombre} for codigo, nombre in etapas.MOTIVOS_RECHAZO],
+        })
 
     def retrieve(self, request, pk=None):
         obj = self.get_object()
@@ -465,6 +602,26 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 return a.resolver(**datos, carga_compra=carga)
 
             return self._mutar(ResolverAutorizacionSerializer, resolver_con_adjuntos, financiador=True)
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def derivar(self, request, pk=None):
+        return self._mutar(DerivarAutorizacionSerializer, circuito.derivar, financiador=True)
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def dictaminar(self, request, pk=None):
+        return self._mutar(DictaminarAutorizacionSerializer, circuito.dictaminar, financiador=True)
+
+    @action(detail=True, methods=["post"], url_path="resolver-gerencia")
+    @transaction.atomic
+    def resolver_gerencia(self, request, pk=None):
+        return self._mutar(ResolverGerenciaSerializer, circuito.resolver_gerencia, financiador=True)
+
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def cerrar(self, request, pk=None):
+        return self._mutar(CerrarAutorizacionSerializer, circuito.cerrar, financiador=True)
 
     @action(detail=True, methods=["post"])
     @transaction.atomic
