@@ -171,9 +171,11 @@ class ParametroFinanciadorTests(ApiBase, TestCase):
             for valor in (None, "", "abc", "1.5"):
                 with self.subTest(url=url, valor=valor):
                     r = cliente.get(url, {"financiador": valor} if valor is not None else {})
-                    self.assertEqual((r.status_code, r.data), (400, {"detail": "Indicá el financiador."}))
+                    # Sin organización se pide cualquiera de las dos (#367); con un valor inválido, la pedida.
+                    esperado = "Indicá el financiador o la institución." if not valor else "Indicá el financiador."
+                    self.assertEqual((r.status_code, r.data), (400, {"detail": esperado}))
         r = cliente.post(TICKETS, {"motivo": 1}, format="json")
-        self.assertEqual((r.status_code, r.data), (400, {"detail": "Indicá el financiador."}))
+        self.assertEqual((r.status_code, r.data), (400, {"detail": "Indicá el financiador o la institución."}))
 
     def test_financiador_inexistente_o_sin_membresia_responde_403_tambien_al_superusuario(self):
         for rol in ("admin", "superusuario"):

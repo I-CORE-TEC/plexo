@@ -85,8 +85,8 @@ PERMISOS_FINANCIEROS = {
     "reportes-costos": None,
 }
 SIN_CAPACIDAD_A_PROPOSITO |= set(PERMISOS_FINANCIEROS)
-# Ticketera del financiador (#357): ámbito pagador, sin rol clínico. Cada vista
-# exige la membresía del financiador (`ticketera.permisos.requerir_alcance`,
+# Ticketera del financiador y de la institución (#357, #367): sin capacidad clínica.
+# Cada vista exige la membresía de la organización (`ticketera.permisos.requerir_alcance`,
 # 403) y el detalle responde 404 si el ticket no es visible
 # (`alcance_de_ticket`); configuración, parámetros y usuarios, solo admin.
 SIN_CAPACIDAD_A_PROPOSITO |= {

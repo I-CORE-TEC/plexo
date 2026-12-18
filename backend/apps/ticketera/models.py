@@ -2,9 +2,8 @@
 Ticketera: mesa de entradas digital de una organización (#345).
 
 Cada área, motivo, contador y ticket pertenece a UNA organización: un
-financiador o una institución, exactamente uno de los dos. La API de este
-corte resuelve solo el financiador; la institución queda admitida por el
-modelo para que la variante hospitalaria no requiera migrar datos.
+financiador o una institución, exactamente uno de los dos. La API resuelve
+los dos tipos (#367); `organizacion.py` concentra lo que cambia entre ellos.
 
 Ningún código fuera de `motor.py` cambia `estado`, `area`, `prioridad`, `tomado_*`,
 `en_area_desde` ni `alerta_sin_tomar_en` de un ticket. El historial (`EventoTicket`) y los comentarios no se editan ni se
@@ -250,6 +249,7 @@ class Ticket(DeOrganizacion):
         ]
         indexes = [
             models.Index(fields=["financiador", "area", "estado"], name="ticketera_ticket_bandeja"),
+            models.Index(fields=["institucion", "area", "estado"], name="ticketera_ticket_bandeja_inst"),
         ]
 
     def __str__(self):
