@@ -33,7 +33,8 @@ class ContextoTests(ApiBase, TestCase):
         self.assertEqual(len(c["areas"]), 10)
         self.assertEqual(set(c["areas"][0]), {"id", "nombre", "es_mesa_entradas"})
         self.assertEqual(c["canales"], [{"valor": "web", "etiqueta": "Web"}, {"valor": "papel", "etiqueta": "Papel"},
-                                        {"valor": "mail", "etiqueta": "Mail"}, {"valor": "telefono", "etiqueta": "Teléfono"}])
+                                        {"valor": "mail", "etiqueta": "Mail"}, {"valor": "telefono", "etiqueta": "Teléfono"},
+                                        {"valor": "portal", "etiqueta": "Portal del paciente"}])
         self.assertEqual([e["valor"] for e in c["estados"]], ["recibido", "en_analisis", "esperando_dato", "solucionado"])
         self.assertEqual(c["estados"][2]["etiqueta"], "Esperando un dato tuyo")
         self.assertEqual(c["prioridades"], [{"valor": "normal", "etiqueta": "Normal"}, {"valor": "alta", "etiqueta": "Alta"}])

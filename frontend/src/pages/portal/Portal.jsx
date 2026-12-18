@@ -11,6 +11,7 @@ import { Estudios } from "./Estudios";
 import { Continuar, MiCuenta, ValidarIdentidad } from "./Identidad";
 import { Inicio } from "./Inicio";
 import { Llamado } from "./Llamado";
+import { DetalleTicket, MisTickets, NuevoTicket } from "./Tickets";
 import { DetalleTurno, MisTurnos } from "./Turnos";
 
 /**
@@ -46,6 +47,9 @@ export default function Portal() {
         <Route path="turnos/:id" element={<DetalleTurno />} />
         <Route path="estudios" element={<Estudios />} />
         <Route path="cobertura" element={<Cobertura />} />
+        <Route path="tickets" element={<MisTickets />} />
+        <Route path="tickets/nuevo" element={<NuevoTicket />} />
+        <Route path="tickets/:id" element={<DetalleTicket />} />
         <Route path="llamado" element={<Llamado />} />
         <Route path="cuenta" element={<MiCuenta />} />
       </Route>

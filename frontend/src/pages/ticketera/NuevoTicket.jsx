@@ -67,7 +67,7 @@ export default function NuevoTicket({ organizacion, usuarioId, contexto, base, o
           </div>
           {tercero && <div className="grid gap-4 pt-2 sm:grid-cols-2">
             <Field label="Tipo de solicitante"><Select value={form.tipo} onChange={campo("tipo")} required><option value="">Elegí un tipo</option>{contexto.tipos_solicitante.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}</Select></Field>
-            <Field label="Canal de ingreso"><Select value={form.canal} onChange={campo("canal")} required><option value="">Elegí un canal</option>{contexto.canales.filter((c) => c.valor !== "web").map((c) => <option key={c.valor} value={c.valor}>{c.etiqueta}</option>)}</Select></Field>
+            <Field label="Canal de ingreso"><Select value={form.canal} onChange={campo("canal")} required><option value="">Elegí un canal</option>{contexto.canales.filter((c) => c.valor !== "web" && c.valor !== "portal").map((c) => <option key={c.valor} value={c.valor}>{c.etiqueta}</option>)}</Select></Field>
             <Field label="Nombre y apellido del solicitante"><Input value={form.nombre} onChange={campo("nombre")} maxLength={160} required /></Field>
             <Field label="Identificación"><Input value={form.identificacion} onChange={campo("identificacion")} maxLength={40} placeholder="DNI o CUIT (opcional)" /></Field>
             <div className="sm:col-span-2"><Field label="Contacto"><Input value={form.contacto} onChange={campo("contacto")} maxLength={160} placeholder="Teléfono o correo (opcional)" /></Field></div>
