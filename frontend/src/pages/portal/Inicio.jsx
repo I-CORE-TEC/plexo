@@ -63,6 +63,7 @@ export function Inicio() {
       <Fila titulo="Mis turnos" detalle={resumen(turnos, () => (proximos.length ? plural(proximos.length, "próximo", "próximos") : "Sin turnos próximos"))} to="/mi/turnos" />
       <Fila titulo="Resultados" detalle={resumen(resultados, (l) => (l.length ? `${plural(l.length, "estudio", "estudios")} · ${listos} con resultado` : "Todavía no tenés estudios"))} to="/mi/estudios" />
       <Fila titulo="Mi cobertura" detalle={resumen(coberturas, (l) => (l.length ? l.map((c) => c.financiador).join(", ") : "Sin cobertura vigente"))} to="/mi/cobertura" />
+      <Fila titulo="Mis consultas y reclamos" detalle="Escribile a tu obra social y seguí la respuesta" to="/mi/tickets" />
       <Fila titulo="Sala de espera" detalle="Mirá si te están llamando" to="/mi/llamado" ultimo />
     </Tarjeta>
     <p className={TEXTO.nota}>Ves lo de todas las instituciones de la red donde te atendiste.</p>

@@ -105,7 +105,7 @@ export default function DetalleTicket({ ticketId, financiadorId, usuarioId, cont
         <Dato rotulo="Contacto">{ticket.solicitante_contacto}</Dato>
         <Dato rotulo="Tipo de solicitante">{ticket.tipo_solicitante?.nombre}</Dato>
         <Dato rotulo="Canal de ingreso">{etiqueta(contexto.canales, ticket.canal)}</Dato>
-        <Dato rotulo="Cargado por">{ticket.creado_por?.nombre}</Dato>
+        <Dato rotulo="Cargado por">{ticket.creado_por ? ticket.creado_por.nombre : "El afiliado, desde el portal del paciente"}</Dato>
         <Dato rotulo="Creado">{fechaHora(ticket.creado)}</Dato>
         <Dato rotulo="Actualizado">{fechaHora(ticket.actualizado)}</Dato>
         <Dato rotulo="Cerrado">{ticket.cerrado && fechaHora(ticket.cerrado)}</Dato>
