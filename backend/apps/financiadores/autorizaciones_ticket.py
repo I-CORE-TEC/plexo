@@ -178,7 +178,8 @@ def solicitar_desde_ticket(*, ticket, afiliado, usuario, tipo_pedido, fecha_soli
         raise ValidationError("La fecha límite y el oficio corresponden sólo a un amparo.")
     peticion = {
         "ticket": ticket.pk, "afiliado": afiliado.pk, "tipo": tipo_pedido, "fecha_solicitud": str(fecha_solicitud),
-        "medico": medico_solicitante, "matricula": matricula, "diagnostico": diagnostico_cie10,
+        # Como en `resolver`, el evento administrativo no copia datos clínicos: sólo su huella.
+        "huella_clinica": sha256(json.dumps([medico_solicitante, matricula, diagnostico_cie10]).encode()).hexdigest(),
         "prestador_propuesto": getattr(prestador_propuesto, "pk", None), "prestador_texto": prestador_propuesto_texto,
         "alerta": alerta, "amparo_limite": str(amparo_limite) if amparo_limite else None, "justificacion": justificacion,
         "prestaciones": [[getattr(p.get("comun"), "pk", None), p.get("cantidad")] for p in prestaciones],

@@ -223,3 +223,53 @@ class TicketAutorizacionTests(AutorizacionSetup, APITestCase):
             m.SolicitudAutorizacion.objects.create(**manual)  # manual sin institución ni convenio
         with self.assertRaises(IntegrityError), transaction.atomic():
             m.SolicitudAutorizacion.objects.create(**{**manual, "origen": "ticket"})  # ticket sin pedido
+
+    def test_evento_no_copia_datos_clinicos(self):
+        self.assertEqual(self.crear().status_code, 201)
+        peticion = m.EventoAutorizacion.objects.filter(accion="solicitar_ticket").first().peticion
+        texto = json.dumps(peticion, ensure_ascii=False)
+        for dato in ("M54.5", "Ficticia", "MN 12345"):
+            self.assertNotIn(dato, texto)
+
+    def test_plataforma_y_otro_financiador_no_operan(self):
+        self.assertEqual(self.crear().status_code, 201)
+        solicitud = m.SolicitudAutorizacion.objects.filter(origen="ticket").first()
+        sup = Usuario.objects.create_user("sup@ticket.local", "x", is_superuser=True, is_staff=True)
+        q = f"?financiador={self.financiador.pk}"
+        self.client.force_authenticate(sup)
+        self.assertEqual(self.client.post(f"{self.url}desde-ticket/{q}", self.datos(), format="multipart").status_code, 403)
+        self.assertEqual(self.client.post(f"{self.url}{solicitud.pk}/adjuntos/{q}", {"tipo": "documentacion", "archivo": pdf()}, format="multipart").status_code, 403)
+        self.assertEqual(self.client.post(f"{self.url}{solicitud.pk}/anular/{q}", {"revision": 1, "motivo": "x", "clave": str(uuid4())}, format="json").status_code, 403)
+        otra = m.Financiador.objects.create(nombre="Otra OS", tipo="obra_social")
+        ajeno = Usuario.objects.create_user("otroop@ticket.local", "x")
+        m.MembresiaFinanciador.objects.create(financiador=otra, usuario=ajeno, rol="admin")
+        self.client.force_authenticate(ajeno)
+        self.assertEqual(self.client.post(f"{self.url}desde-ticket/?financiador={otra.pk}", self.datos(), format="multipart").status_code, 404)
+        self.assertEqual(self.client.get(f"{self.url}ticket/?financiador={otra.pk}&ticket={self.ticket.pk}").status_code, 404)
+
+    def test_adjuntar_reglas(self):
+        self.assertEqual(self.crear().status_code, 201)
+        solicitud = m.SolicitudAutorizacion.objects.filter(origen="ticket").first()
+        url = f"{self.url}{solicitud.pk}/adjuntos/?financiador={self.financiador.pk}"
+        fuera = self.miembro("fuera2", "operador")
+        self.client.force_authenticate(fuera)
+        self.assertIn(self.client.post(url, {"tipo": "documentacion", "archivo": pdf()}, format="multipart").status_code, (403, 404))
+        self.client.force_authenticate(self.mesa)
+        self.assertEqual(self.client.post(url, {"tipo": "oficio_amparo", "archivo": pdf()}, format="multipart").status_code, 400)
+        self.assertEqual(self.client.post(url, {"tipo": "documentacion", "archivo": pdf()}, format="multipart").status_code, 201)
+        anulada = self.client.post(f"{self.url}{solicitud.pk}/anular/?financiador={self.financiador.pk}",
+                                   {"revision": 1, "motivo": "Pedido duplicado", "clave": str(uuid4())}, format="json")
+        self.assertEqual(anulada.status_code, 200, anulada.data)
+        self.assertEqual(self.client.post(url, {"tipo": "documentacion", "archivo": pdf()}, format="multipart").status_code, 400)
+        # Anulada la abierta, la misma prestación se puede volver a pedir.
+        otra = self.crear(prestaciones=json.dumps([{"comun": solicitud.comun_id, "cantidad": 1}]))
+        self.assertEqual(otra.status_code, 201, otra.data)
+
+    def test_resolver_rechaza_sin_prestador(self):
+        self.assertEqual(self.crear().status_code, 201)
+        solicitud = m.SolicitudAutorizacion.objects.filter(origen="ticket").first()
+        self.client.force_authenticate(self.operador)
+        rechazada = self.client.post(f"{self.url}{solicitud.pk}/resolver/?financiador={self.financiador.pk}",
+            {"revision": 1, "decision": "rechazar", "motivo": "Sin cobertura en el plan", "clave": str(uuid4())}, format="json")
+        self.assertEqual(rechazada.status_code, 200, rechazada.data)
+        self.assertEqual(rechazada.data["estado"], "rechazada")
