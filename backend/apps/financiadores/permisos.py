@@ -69,13 +69,72 @@ def puede_consultar_prescripciones(usuario, financiador_id):
         return False
     return MembresiaFinanciador.objects.filter(
         usuario=usuario, usuario__is_active=True, financiador_id=financiador_id,
-        financiador__activo=True, activo=True, auditoria_medica=True,
+        financiador__activo=True, activo=True,
+    ).filter(Q(auditoria_medica=True) | Q(auditoria_odontologica=True) | Q(auditoria_servicio_social=True)).exists()
+
+
+# Área del circuito (#383) → designación por persona en `MembresiaFinanciador`.
+DESIGNACION_AREA = {
+    "administrativa": "auditoria_administrativa",
+    "medica": "auditoria_medica",
+    "odontologica": "auditoria_odontologica",
+    "servicio_social": "auditoria_servicio_social",
+    "gerencia": "auditoria_gerencia",
+}
+# Ingresada y En cierre son bandejas de Auditoría Administrativa.
+AREA_DE_ETAPA = {"ingresada": "administrativa", "cierre": "administrativa"}
+
+
+def areas_designadas(usuario, financiador_id):
+    """Áreas propias; ni administración ni plataforma las sustituyen."""
+    if not usuario.is_authenticated or not usuario.is_active or plataforma(autor_real(usuario)):
+        return set()
+    fila = MembresiaFinanciador.objects.filter(
+        usuario=usuario, financiador_id=financiador_id, financiador__activo=True, activo=True,
+    ).values(*DESIGNACION_AREA.values()).first()
+    return {area for area, campo in DESIGNACION_AREA.items() if fila and fila[campo]}
+
+
+def puede_ver_bandeja_area(usuario, financiador_id, etapa):
+    """Cada área ve su bandeja; Auditoría Administrativa, dueña de la solicitud, ve todas."""
+    areas = areas_designadas(usuario, financiador_id)
+    return "administrativa" in areas or AREA_DE_ETAPA.get(etapa, etapa) in areas
+
+
+def circuito_en_uso(financiador_id):
+    """El financiador usa el circuito entre áreas desde que designa Auditoría Administrativa (#383)."""
+    return MembresiaFinanciador.objects.filter(
+        financiador_id=financiador_id, activo=True, auditoria_administrativa=True,
+        usuario__is_active=True,
     ).exists()
+
+
+def puede_resolver_en_un_paso(usuario, financiador_id, solicitud=None):
+    """Resolución en un paso (R10). Con el circuito en uso es de Auditoría Administrativa.
+
+    Medicamentos, prótesis y órtesis conservan la regla anterior hasta el pase a
+    Compras al cerrar (#389): los aprueba quien tiene lectura clínica y resuelve.
+    """
+    if not puede_resolver_autorizaciones(usuario, financiador_id):
+        return False
+    if solicitud is not None and solicitud.comun.tipo_producto_compra:
+        return True
+    return not circuito_en_uso(financiador_id) or "administrativa" in areas_designadas(usuario, financiador_id)
+
+
+def puede_actuar_area(usuario, financiador_id, area):
+    """Actuar exige la designación del área y el permiso de resolver (leer y resolver separados)."""
+    return area in areas_designadas(usuario, financiador_id) and puede_resolver_autorizaciones(usuario, financiador_id)
+
+
+def requerir_actuar_area(usuario, financiador_id, area):
+    if not puede_actuar_area(usuario, financiador_id, area):
+        raise PermissionDenied("Necesitás la designación de esta área y el permiso de resolver autorizaciones.")
 
 
 def requerir_consultar_prescripciones(usuario, financiador_id):
     if not puede_consultar_prescripciones(usuario, financiador_id):
-        raise PermissionDenied("Se requiere designación de Auditoría Médica de este financiador.")
+        raise PermissionDenied("Se requiere designación de Auditoría Médica, Odontológica o Servicio Social de este financiador.")
 
 
 def puede_padron_protegido(usuario, financiador_id, bloque, escritura=False):

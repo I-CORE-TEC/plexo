@@ -265,6 +265,30 @@ class TicketAutorizacionTests(AutorizacionSetup, APITestCase):
         otra = self.crear(prestaciones=json.dumps([{"comun": solicitud.comun_id, "cantidad": 1}]))
         self.assertEqual(otra.status_code, 201, otra.data)
 
+    def test_circuito_entre_areas_no_cierra_aprobada_sin_prestador(self):
+        # #383: el cierre aplica el dictamen sin pasar por resolver; también exige prestador.
+        self.membresia.auditoria_administrativa = True
+        self.membresia.save(update_fields=["auditoria_administrativa"])
+        medico = self.miembro("medica", "operador", resuelve_autorizaciones=True, auditoria_medica=True)
+        self.assertEqual(self.crear().status_code, 201)
+        solicitud = m.SolicitudAutorizacion.objects.filter(origen="ticket").first()
+
+        def post(usuario, accion, **datos):
+            self.client.force_authenticate(usuario)
+            solicitud.refresh_from_db()
+            return self.client.post(f"{self.url}{solicitud.pk}/{accion}/?financiador={self.financiador.pk}",
+                                    {"revision": solicitud.revision, "clave": str(uuid4()), **datos}, format="json")
+
+        self.assertEqual(post(self.operador, "derivar", area="medica", motivo="Corresponde a Auditoría Médica").status_code, 200)
+        dictamen = post(medico, "dictaminar", decision="autorizar", motivo="Pertinente", cantidad_aprobada=1,
+                        vigencia_desde=str(self.hoy), vigencia_hasta=str(self.hoy + timedelta(days=30)))
+        self.assertEqual(dictamen.status_code, 200, dictamen.data)
+        cierre = post(self.operador, "cerrar", motivo="Expediente completo")
+        self.assertEqual(cierre.status_code, 400, cierre.data)
+        self.assertIn("prestador", str(cierre.data))
+        solicitud.refresh_from_db()
+        self.assertEqual((solicitud.estado, solicitud.etapa), ("pendiente", "cierre"))
+
     def test_resolver_rechaza_sin_prestador(self):
         self.assertEqual(self.crear().status_code, 201)
         solicitud = m.SolicitudAutorizacion.objects.filter(origen="ticket").first()

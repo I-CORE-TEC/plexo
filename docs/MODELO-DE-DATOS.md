@@ -260,7 +260,7 @@ ContadorTicket                    │
 | Modelo | Campos clave y restricciones |
 |---|---|
 | `TipoSolicitante` | `codigo` único, `nombre`, `activo`, `orden`. Las cuatro filas las crea una migración de datos |
-| `AreaTicketera` | `nombre` único por dueño, `activa`, `es_mesa_entradas` (a lo sumo una por dueño). No es `instituciones.Area`: esa es el área del hospital |
+| `AreaTicketera` | `nombre` único por dueño, `activa`, `es_mesa_entradas` (a lo sumo una por dueño). No es `instituciones.Area` ni se vincula con ella: esa es el área asistencial del hospital (decisión de #367) |
 | `IntegranteArea` | `area`, `usuario`, `referente`. Único por (`area`, `usuario`) |
 | `MotivoTicket` | `nombre` único por dueño, `area_destino` (PROTECT), `tipos` (M2M a `TipoSolicitante`), `activo`, `es_otros` (a lo sumo uno por dueño), `orden` |
 | `ContadorTicket` | `ultimo`; uno por dueño. Se bloquea con `select_for_update` en cada alta |
@@ -271,7 +271,7 @@ ContadorTicket                    │
 
 | Invariante | |
 |---|---|
-| Dueño | `AreaTicketera`, `MotivoTicket`, `ContadorTicket` y `Ticket` cuelgan de **un** `Financiador` **o** una `Institucion`, nunca de ambos ni de ninguno (`CheckConstraint`). Hoy sólo se resuelve el financiador; la institución es la extensión prevista. Las unicidades por dueño existen para cada tipo de dueño |
+| Dueño | `AreaTicketera`, `MotivoTicket`, `ContadorTicket` y `Ticket` cuelgan de **un** `Financiador` **o** una `Institucion`, nunca de ambos ni de ninguno (`CheckConstraint`). La API resuelve los dos tipos de dueño (#367); un financiador y una institución con el mismo id son organizaciones distintas. Las unicidades por dueño existen para cada tipo de dueño, y la bandeja tiene un índice por cada uno (`ticketera_ticket_bandeja` y `ticketera_ticket_bandeja_inst`) |
 | Número | Secuencial y único por organización; lo asigna `ContadorTicket` bloqueado dentro de la transacción del alta |
 | Estado, área y prioridad | Sólo `ticketera/motor.py` los cambia; ningún otro código hace `update` de esos campos |
 | Historial | `EventoTicket` y `ComentarioTicket` se crean y no se modifican ni se borran: `save` sobre un registro existente, `delete` y `QuerySet.update/delete` levantan error, y la API sólo expone lectura |

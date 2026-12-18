@@ -46,6 +46,7 @@ const PacienteDetalle = lazy(() => import("./pages/registros/PacienteDetalle"));
 const Legajo = lazy(() => import("./pages/registros/Legajo"));
 const Accesos = lazy(() => import("./pages/auditoria/Accesos"));
 const Finanzas = lazy(() => import("./pages/finanzas/Finanzas"));
+const MesaEntradasInstitucion = lazy(() => import("./pages/ticketera/MesaEntradasInstitucion"));
 const PortalFinanciadores = lazy(() => import("./pages/financiadores/PortalFinanciadores"));
 const FichaAfiliado = lazy(() => import("./pages/financiadores/FichaAfiliado"));
 const AltaAfiliado = lazy(() => import("./pages/financiadores/AltaAfiliado"));
@@ -273,6 +274,8 @@ export default function App() {
 
       {/* TRABAJO */}
       <Route path="/supervision" element={P(<Supervision />, "supervision")} />
+      <Route path="/mesa-de-entradas" element={P(<MesaEntradasInstitucion />)} />
+      <Route path="/mesa-de-entradas/:ticket" element={P(<MesaEntradasInstitucion />)} />
       <Route path="/bandeja" element={P(<Bandejas />, "casos_operar")} />
       <Route path="/filas" element={P(<Fila />, "filas")} />
       <Route path="/internacion" element={P(<Internacion />, "internacion")} />

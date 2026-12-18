@@ -38,6 +38,7 @@ const TITULOS = {
   "/notificaciones": "Notificaciones",
   "/mi-cuenta": "Mi cuenta",
   "/bandeja": "Bandeja",
+  "/mesa-de-entradas": "Mesa de entradas",
   "/filas": "Filas de espera",
   "/internacion": "Internación",
   "/agenda": "Turnos",
@@ -60,6 +61,7 @@ const TITULOS = {
 // está — que es justamente para lo que sirve el título.
 const TITULOS_DETALLE = [
   ["/casos/", "Detalle del caso"],
+  ["/mesa-de-entradas/", "Mesa de entradas"],
   ["/pacientes/", "Paciente"],
   ["/flujos/", "Diseñador de flujos"],
   ["/puesto/", "Detalle del paso"],
@@ -321,6 +323,7 @@ const GRUPOS = [
     label: "OPERACIÓN",
     items: [
       { to: "/inicio", label: "Inicio", icon: "home" },
+      { to: "/mesa-de-entradas", label: "Mesa de entradas", icon: "inbox" },
       { to: "/bandeja", label: "Bandeja", icon: "inbox", cap: "casos_operar" },
       { to: "/agenda", label: "Turnos", icon: "calendar", cap: "turnos" },
       { to: "/pacientes", label: "Pacientes", icon: "idCard", cap: "padron_admision" },

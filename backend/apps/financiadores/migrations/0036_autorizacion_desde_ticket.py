@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('casos', '0016_notificacion_enlace'),
-        ('financiadores', '0034_auditoria_parametros'),
+        ('financiadores', '0035_auditoria_etapas_circuito'),
         ('finanzas', '0033_operativos_y_costo_promedio'),
         ('flujos', '0008_versionflujo_tipo_circuito'),
         ('instituciones', '0013_institucion_pais_telefono'),

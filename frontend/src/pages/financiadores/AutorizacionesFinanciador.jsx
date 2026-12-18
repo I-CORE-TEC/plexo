@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { errorFinanciador } from "@/api/financiadores";
-import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, Tabs, Textarea } from "@/components/ui";
+import { Badge, Button, Card, Checkbox, Field, Input, Modal, Select, Spinner, Tabs, Textarea } from "@/components/ui";
 import EtiquetaPlazo from "@/components/financiadores/EtiquetaPlazo";
 import { ChipsFiltrosPadron } from "@/components/financiadores/FiltrosPadron";
 import { EstadoVacio } from "@/components/ui/estados";
@@ -13,8 +13,9 @@ import { fechaCalendario, fechaHora, plural } from "@/lib/format";
 import { esAbierta } from "@/lib/plazoAutorizacion";
 import DetalleAutorizacion, { etiquetaOrigen, ErrorAutorizacion, EstadoAutorizacion, ESTADOS_AUTORIZACION, PaginasAutorizacion } from "./DetalleAutorizacion";
 import { POR_PAGINA } from "@/api/queries";
+import { AREAS, TIPOS, areasBandeja, resumenArea } from "./circuito/circuito";
 
-const CAMPOS = ["estado", "grupo", "hospital", "origen", "urgente", "desde", "hasta", "search"];
+const CAMPOS = ["estado", "grupo", "hospital", "origen", "urgente", "desde", "hasta", "search", "area", "tipo", "mias"];
 const ORIGENES_ETIQUETA = { manual: "Origen: manual", ticket: "Origen: ticket", institucion: "Origen: institución" };
 const VACIOS = Object.fromEntries(CAMPOS.map((campo) => [campo, ""]));
 
@@ -45,6 +46,13 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
     queryFn: () => api.get(`/autorizaciones-cobertura/conteos/?${queryConteos}`),
     gcTime: 0, retry: false,
   });
+  const circuito = useQuery({
+    queryKey: [...scope, "circuito-autorizaciones", organizacion.id],
+    queryFn: () => api.get(`/autorizaciones-cobertura/circuito/?financiador=${organizacion.id}`),
+    retry: false,
+  });
+  const areas = areasBandeja(circuito.data);
+  const resumen = filtros.area ? resumenArea(conteos.data) : "";
   const filas = consulta.data?.results || [];
   const pestaña = filtros.grupo === "resueltas" ? "resueltas" : filtros.estado === "pendiente" ? "pendiente" : filtros.estado === "observada" ? "observada" : "todas";
   function aplicar(valores, page = 1) {
@@ -67,6 +75,9 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
   const instituciones = consulta.data?.opciones?.instituciones || [];
   const nombreInstitucion = instituciones.find((h) => String(h.id) === filtros.hospital)?.nombre || `Institución ${filtros.hospital}`;
   const activos = [
+    filtros.area && { clave: "area", etiqueta: `Área: ${AREAS[filtros.area] || filtros.area}` },
+    filtros.tipo && { clave: "tipo", etiqueta: `Tipo: ${TIPOS.find(([valor]) => valor === filtros.tipo)?.[1] || filtros.tipo}` },
+    filtros.mias && { clave: "mias", etiqueta: "Sólo mías" },
     filtros.search && { clave: "search", etiqueta: `Búsqueda: ${filtros.search}` },
     filtros.hospital && { clave: "hospital", etiqueta: nombreInstitucion },
     filtros.origen && { clave: "origen", etiqueta: ORIGENES_ETIQUETA[filtros.origen] || "Origen: institución" },
@@ -100,6 +111,12 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
         <Select aria-label="Urgencia" value={filtros.urgente} onChange={cambiar("urgente")}><option value="">Urgencia: todas</option><option value="true">Urgentes</option><option value="false">No urgentes</option></Select>
         <button type="button" className="text-sm font-medium text-accent hover:underline" aria-expanded={masFiltros} onClick={() => setMasFiltros((valor) => !valor)}>Más filtros</button>
       </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Área"><Select value={filtros.area} onChange={cambiar("area")}><option value="">Todas las áreas</option>{filtros.area && !areas.some((a) => a.id === filtros.area) && <option value={filtros.area}>{AREAS[filtros.area] || filtros.area}</option>}{areas.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}</Select></Field>
+        <Field label="Tipo"><Select value={filtros.tipo} onChange={cambiar("tipo")}>{TIPOS.map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}</Select></Field>
+        <Checkbox label="Sólo mías" checked={filtros.mias === "true"} onChange={(event) => aplicar({ ...filtros, mias: event.target.checked ? "true" : "" })} />
+      </div>
+      {resumen && <p role="status" className="text-sm font-semibold text-texto-suave">{resumen}</p>}
       {masFiltros && <div className="grid gap-3 rounded-md border border-borde bg-superficie p-4 sm:grid-cols-3"><Field label="Estado de autorización"><Select value={filtros.estado} onChange={(event) => aplicar({ ...filtros, estado: event.target.value, grupo: event.target.value ? "" : "todas" })}><option value="">Todos los estados</option>{Object.entries(ESTADOS_AUTORIZACION).map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}</Select></Field><Field label="Solicitada desde"><Input type="date" value={filtros.desde} onChange={cambiar("desde")} /></Field><Field label="Solicitada hasta"><Input type="date" min={filtros.desde || undefined} value={filtros.hasta} onChange={cambiar("hasta")} /></Field></div>}
       <div className="flex flex-wrap items-center gap-2">
         <ChipsFiltrosPadron activos={activos} pendientes={texto.trim() !== filtros.search} quitar={(clave) => aplicar({ ...filtros, [clave]: "", ...(clave === "estado" ? { grupo: "todas" } : {}) })} limpiar={limpiar} />
@@ -107,15 +124,15 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
       </div>
     </div>
     <Card className="overflow-hidden">{consulta.isLoading ? <Spinner label="Consultando autorizaciones…" /> : consulta.error ? <div className="p-4"><ErrorAutorizacion error={consulta.error} reintentar={consulta.refetch} />{pagina > 1 && <Button className="mt-3" variant="secondary" onClick={() => aplicar(filtros)}>Volver a la primera página</Button>}</div> : <>
-      {!filas.length ? <EstadoVacio titulo="No hay solicitudes para estos filtros" detalle="Las solicitudes aparecerán en esta bandeja." /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-division bg-superficie-2 text-texto-debil"><tr>{["Afiliado", "Prestación", "Institución", "Origen", "Solicitada", "Vence", "Urgencia", ""].map((nombre) => <th key={nombre} scope="col" className="px-4 py-3 font-semibold">{nombre}</th>)}</tr></thead><tbody>{filas.map((fila) => <tr key={fila.id} className="border-b border-division last:border-0">
+      {!filas.length ? <EstadoVacio titulo="No hay solicitudes para estos filtros" detalle="Las solicitudes aparecerán en esta bandeja." /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-division bg-superficie-2 text-texto-debil"><tr>{["Afiliado", "Prestación", "Institución", "Etapa", "Alerta", "Solicitada", "Plazo", ""].map((nombre) => <th key={nombre} scope="col" className="px-4 py-3 font-semibold">{nombre}</th>)}</tr></thead><tbody>{filas.map((fila) => <tr key={fila.id} className="border-b border-division last:border-0">
         <td className="px-4 py-3 align-top"><span className="font-medium text-texto">{fila.afiliado_nombre}</span><p className="mt-1 text-xs text-texto-debil">{fila.afiliado_numero}</p></td>
         <td className="px-4 py-3 align-top">{fila.prestacion_nombre}<p className="mt-1 text-xs text-texto-debil">{plural(fila.cantidad_solicitada, "unidad", "unidades")} · <EstadoAutorizacion estado={fila.estado} /></p></td>
-        <td className="px-4 py-3 align-top">{fila.institucion_nombre || <span className="text-texto-debil">Sin prestador</span>}</td>
-        <td className="px-4 py-3 align-top"><Badge tone="gray">{etiquetaOrigen(fila)}</Badge></td>
+        <td className="px-4 py-3 align-top">{fila.institucion_nombre || <span className="text-texto-debil">Sin prestador</span>}{fila.origen !== "institucion" && <p className="mt-1"><Badge tone="gray">{etiquetaOrigen(fila)}</Badge></p>}</td>
+        <td className="px-4 py-3 align-top">{fila.situacion || "—"}{["pendiente", "observada"].includes(fila.estado) && fila.etapa_texto && !(fila.situacion || "").includes(fila.etapa_texto) && <p className="mt-1 text-xs text-texto-debil">{fila.etapa_texto}</p>}<p className="mt-1 text-xs text-texto-debil">{fila.origen === "manual" ? "Origen manual" : "Origen institución"}</p></td>
+        <td className="px-4 py-3 align-top">{fila.alerta ? <Badge tone={fila.urgente || fila.amparo_limite ? "error" : "amber"}>{fila.alerta}</Badge> : <span className="text-texto-debil">Sin alerta</span>}</td>
         <td className="px-4 py-3 align-top">{fechaHora(fila.creado)}<p className="mt-1 text-xs text-texto-debil">{fila.creado_por_nombre}</p></td>
-        <td className="px-4 py-3 align-top">{esAbierta(fila.estado) && fila.plazo_respuesta ? <><EtiquetaPlazo plazo={fila.plazo_respuesta} estado={fila.estado} /><p className="mt-1 text-xs text-texto-debil">{fechaHora(fila.plazo_respuesta)}</p></> : <span className="text-texto-debil">—</span>}</td>
-        <td className="px-4 py-3 align-top"><Badge tone={fila.urgente ? "error" : "gray"}>{fila.amparo_limite ? "Amparo judicial" : fila.urgente ? "Urgente" : "No urgente"}</Badge></td>
-        <td className="px-4 py-3 align-top"><Button size="sm" variant="secondary" onClick={() => setDetalle(fila.id)}>{fila.puede_resolver ? "Resolver" : "Ver"}</Button></td>
+        <td className="px-4 py-3 align-top">{fila.plazo_texto ? <>{fila.plazo_texto}{esAbierta(fila.estado) && fila.plazo_respuesta && <p className="mt-1 text-xs text-texto-debil">Respuesta al financiador: {fechaHora(fila.plazo_respuesta)}</p>}</> : esAbierta(fila.estado) && fila.plazo_respuesta ? <><EtiquetaPlazo plazo={fila.plazo_respuesta} estado={fila.estado} /><p className="mt-1 text-xs text-texto-debil">{fechaHora(fila.plazo_respuesta)}</p></> : <span className="text-texto-debil">—</span>}</td>
+        <td className="px-4 py-3 align-top"><Button size="sm" variant="secondary" onClick={() => setDetalle(fila.id)}>{fila.puede_resolver ? "Resolver" : fila.acciones_circuito?.length ? "Gestionar" : "Ver"}</Button></td>
       </tr>)}</tbody></table></div>}
       <PaginasAutorizacion consulta={consulta} pagina={pagina} cambiar={(page) => aplicar(filtros, page)} />
     </>}</Card>

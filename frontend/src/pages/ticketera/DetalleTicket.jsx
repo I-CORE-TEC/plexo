@@ -7,17 +7,17 @@ import { useToast } from "@/components/ui/toast";
 import { fechaHora } from "@/lib/format";
 import AutorizacionesTicket from "./AutorizacionesTicket";
 import { ErrorTicketera, ListaAdjuntos, SelectorArchivos } from "./componentes";
-import { areasDerivables, descripcionEvento, etiqueta, textoTomado, tonoEstado, validarAdjuntos } from "./logicaTicketera";
+import { areasDerivables, consultaOrganizacion, descripcionEvento, etiqueta, textoTomado, tonoEstado, validarAdjuntos } from "./logicaTicketera";
 
 const Dato = ({ rotulo, children }) => children ? <div><dt className="text-xs font-medium uppercase tracking-wide text-texto-debil">{rotulo}</dt><dd className="mt-1 break-words text-md">{children}</dd></div> : null;
 const Mensaje = ({ error }) => error ? <p role="alert" className="rounded-md border border-borde bg-badge-error-bg p-3 text-sm text-badge-error-fg">{error.message}</p> : null;
 
-export default function DetalleTicket({ ticketId, financiadorId, usuarioId, contexto, base }) {
+export default function DetalleTicket({ ticketId, organizacion, usuarioId, contexto, base }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const toast = useToast();
-  const clave = claveTicketera(usuarioId, financiadorId, "ticket", ticketId);
-  const volver = `${base}?financiador=${financiadorId}`;
+  const clave = claveTicketera(usuarioId, organizacion, "ticket", ticketId);
+  const volver = `${base}?${consultaOrganizacion(organizacion)}`;
   const consulta = useQuery({ queryKey: clave, queryFn: () => obtenerTicket(ticketId) });
   const [modal, setModal] = useState(null);
   const [texto, setTexto] = useState("");
@@ -29,7 +29,7 @@ export default function DetalleTicket({ ticketId, financiadorId, usuarioId, cont
     mutationFn: ({ accion: nombre, body, archivos: files }) => accionTicket(ticketId, nombre, body, files || []),
     onSuccess: (detalle) => {
       qc.setQueryData(clave, detalle);
-      qc.invalidateQueries({ queryKey: claveTicketera(usuarioId, financiadorId, "tickets") });
+      qc.invalidateQueries({ queryKey: claveTicketera(usuarioId, organizacion, "tickets") });
     },
   });
   const pendiente = accion.isPending;
@@ -56,7 +56,7 @@ export default function DetalleTicket({ ticketId, financiadorId, usuarioId, cont
   const derivarTicket = (body) => ejecutar("derivar", body, [], (detalle) => {
     setModal(null);
     toast.ok(`Ticket ${detalle?.codigo || ticket.codigo} derivado a ${detalle?.area?.nombre || "la nueva área"}.`);
-    navigate(`${base}?financiador=${financiadorId}&vista=bandeja`);
+    navigate(`${base}?${consultaOrganizacion(organizacion, { vista: "bandeja" })}`);
     qc.removeQueries({ queryKey: clave, exact: true });
   });
   function comentar(e) {

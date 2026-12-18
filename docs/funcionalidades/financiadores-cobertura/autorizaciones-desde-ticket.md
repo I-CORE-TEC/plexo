@@ -31,7 +31,7 @@ Mesa de Entradas crea el pedido de autorización desde el ticket del afiliado, s
 | Fecha de solicitud no futura; CIE-10 opcional con formato válido | Servicio |
 | Origen coherente: ticket sin caso y con pedido; institución y manual sin pedido | Restricción `fin_autorizacion_origen_coherente` |
 | Institución y manual siempre con prestador | Restricción `fin_autorizacion_prestador_por_origen` |
-| Aprobada siempre con prestador | Restricción `fin_autorizacion_aprobada_con_prestador` y mensaje «Elegí el prestador antes de aprobar la solicitud.» |
+| Aprobada siempre con prestador | Restricción `fin_autorizacion_aprobada_con_prestador` y mensaje «Elegí el prestador antes de aprobar la solicitud.», tanto en la resolución en un paso como en el cierre del circuito entre áreas (#383). Las solicitudes desde ticket entran en la etapa Auditoría Administrativa. |
 | `fin_autorizacion_manual_abierta` | Sin cambios: la manual siempre tiene convenio, así que su unicidad se mantiene. |
 
 ## Permisos

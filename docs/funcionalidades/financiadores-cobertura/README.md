@@ -145,6 +145,10 @@ designación `resuelve_autorizaciones`, incluso para quien cargó la solicitud. 
 acepta que esa persona resuelva su propia carga; autor y decisión quedan trazados
 en el historial.
 
+Desde #383 la solicitud también tiene **etapa** (área donde está) y puede pasar por
+Auditoría Administrativa, Médica, Odontológica, Servicio Social y Gerencia antes de
+que Administrativa la cierre. Ver [Autorizaciones: etapas y circuito entre áreas](autorizaciones-etapas.md).
+
 El historial de una afiliación registra `actualizacion`, `finalizacion` o
 `reactivacion`, siempre con motivo y autor.
 
@@ -307,7 +311,7 @@ prestación del hospital.
 |---|---|
 | `financiadores` | `planes`, `editar-plan`, `reglas`, `catalogo`, `padron`, `corregir-identidad`, `finalizar-afiliacion`, `reactivar-afiliacion`, `consumos`, `corregir-consumo`, `convenios`, `aceptar-convenio`, `rechazar-convenio`, `cerrar-convenio`, `plazo-autorizacion`, `aranceles`, `actividad`, `instituciones`, `usuarios`, `activar`, `importaciones`, `confirmar-importacion`, `plantilla`, `rechazos`, `resumen` |
 | `coberturas` | `opciones`, `configurar`, `vincular-prestacion`, `convenio`, `aceptar-convenio`, `cerrar-convenio`, `rechazar-convenio`, `arancel`, `afiliados`, `afiliacion`, `evaluar`, `reservar`, `liberar`, `resolver`, `completar`, `recuperables`, `revisar-contexto`, `recuperar` |
-| `autorizaciones-cobertura` | `contexto`, `manual`, `opciones-manual`, `resolver`, `reenviar`, `anular` |
+| `autorizaciones-cobertura` | `contexto`, `manual`, `opciones-manual`, `resolver`, `reenviar`, `anular`, `circuito`, `derivar`, `dictaminar`, `resolver-gerencia`, `cerrar` ([etapas y circuito entre áreas](autorizaciones-etapas.md)) |
 | `seguimiento-cobros` | Cuentas por cobrar, pendientes administrativos y atenciones sin captura |
 | Acciones del caso | `casos/{id}/cobertura`, `cobertura-afiliacion`, `cobertura-evaluar`, `cobertura-confirmar` |
 
