@@ -611,10 +611,13 @@ class SolicitudAutorizacion(models.Model):
         ("rechazada", "Rechazada"), ("vencida", "Vencida"), ("anulada", "Anulada"),
     )]
     ABIERTAS = ("pendiente", "observada")
-    origen = models.CharField(max_length=12, choices=[("institucion", "Institución"), ("manual", "Manual")], default="institucion")
-    institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT)
+    ORIGENES = [("institucion", "Institución"), ("manual", "Manual"), ("ticket", "Ticket")]
+    origen = models.CharField(max_length=12, choices=ORIGENES, default="institucion")
+    # Sólo el origen `ticket` nace sin prestador; se completa al elegirlo (#387).
+    institucion = models.ForeignKey("instituciones.Institucion", null=True, blank=True, on_delete=models.PROTECT)
     financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
-    convenio = models.ForeignKey(Convenio, on_delete=models.PROTECT)
+    convenio = models.ForeignKey(Convenio, null=True, blank=True, on_delete=models.PROTECT)
+    pedido = models.ForeignKey("PedidoAutorizacion", null=True, blank=True, on_delete=models.PROTECT, related_name="solicitudes")
     afiliado = models.ForeignKey(Afiliado, on_delete=models.PROTECT)
     afiliacion = models.ForeignKey(AfiliacionCaso, null=True, blank=True, on_delete=models.PROTECT)
     comun = models.ForeignKey(PrestacionComun, on_delete=models.PROTECT)
@@ -650,10 +653,72 @@ class SolicitudAutorizacion(models.Model):
             models.CheckConstraint(condition=Q(cantidad_solicitada__gt=0) & Q(cantidad_aprobada__lte=models.F("cantidad_solicitada")), name="fin_autorizacion_cantidades"),
             models.CheckConstraint(condition=~Q(estado="aprobada") | (Q(cantidad_aprobada__gt=0) & Q(vigencia_desde__isnull=False, vigencia_hasta__isnull=False) & Q(vigencia_hasta__gte=models.F("vigencia_desde"))), name="fin_autorizacion_vigencia"),
             models.UniqueConstraint(fields=["caso", "intento", "prestacion"], condition=Q(estado__in=["pendiente", "observada", "aprobada"]), name="fin_autorizacion_intento_activo"),
-            models.CheckConstraint(condition=(Q(origen="institucion", caso__isnull=False, nodo__isnull=False, intento__isnull=False, afiliacion__isnull=False, prestacion__isnull=False) | Q(origen="manual", caso__isnull=True, nodo__isnull=True, intento__isnull=True, afiliacion__isnull=True, prestacion__isnull=True)), name="fin_autorizacion_origen_coherente"),
+            models.CheckConstraint(condition=(
+                Q(origen="institucion", caso__isnull=False, nodo__isnull=False, intento__isnull=False, afiliacion__isnull=False, prestacion__isnull=False, pedido__isnull=True)
+                | Q(origen="manual", caso__isnull=True, nodo__isnull=True, intento__isnull=True, afiliacion__isnull=True, prestacion__isnull=True, pedido__isnull=True)
+                | Q(origen="ticket", caso__isnull=True, nodo__isnull=True, intento__isnull=True, afiliacion__isnull=True, prestacion__isnull=True, pedido__isnull=False)
+            ), name="fin_autorizacion_origen_coherente"),
+            # Institución y manual nacen con prestador; ninguna solicitud se aprueba sin él.
+            models.CheckConstraint(condition=Q(origen="ticket") | Q(institucion__isnull=False, convenio__isnull=False), name="fin_autorizacion_prestador_por_origen"),
+            models.CheckConstraint(condition=~Q(estado="aprobada") | Q(institucion__isnull=False, convenio__isnull=False), name="fin_autorizacion_aprobada_con_prestador"),
+            # La manual siempre tiene convenio (restricción anterior), así que su unicidad no cambia.
             models.UniqueConstraint(fields=["afiliado", "convenio", "comun"], condition=Q(origen="manual", estado__in=["pendiente", "observada"]), name="fin_autorizacion_manual_abierta"),
+            models.UniqueConstraint(fields=["afiliado", "comun"], condition=Q(origen="ticket", estado__in=["pendiente", "observada"]), name="fin_autorizacion_ticket_abierta"),
         ]
         indexes = [models.Index(fields=["estado", "plazo_respuesta"]), models.Index(fields=["estado", "vigencia_hasta"]), models.Index(fields=["convenio", "afiliado", "comun", "estado"])]
+
+
+class PedidoAutorizacion(models.Model):
+    """Pedido cargado por Mesa de Entradas desde un ticket (#384).
+
+    Agrupa una solicitud por prestación: cada una conserva su cantidad,
+    dictamen, vigencia y uso. Acá quedan los datos comunes y los adjuntos.
+    """
+    TIPOS = [
+        ("ambulatoria", "Práctica ambulatoria"), ("internacion", "Internación"),
+        ("medicamento_alto_costo", "Medicamento de alto costo"), ("protesis_ortesis", "Prótesis u órtesis"),
+        ("odontologia", "Odontología"), ("reintegro", "Reintegro"),
+    ]
+    ALERTAS = [("ninguna", "Sin alerta"), ("urgente", "Urgente"), ("amparo", "Amparo")]
+    financiador = models.ForeignKey(Financiador, on_delete=models.PROTECT)
+    ticket = models.ForeignKey("ticketera.Ticket", on_delete=models.PROTECT, related_name="pedidos_autorizacion")
+    afiliado = models.ForeignKey(Afiliado, on_delete=models.PROTECT, related_name="pedidos_autorizacion")
+    tipo = models.CharField(max_length=30, choices=TIPOS)
+    fecha_solicitud = models.DateField()
+    medico_solicitante = models.CharField(max_length=160)
+    matricula = models.CharField(max_length=40)
+    diagnostico_cie10 = models.CharField(max_length=10, blank=True)
+    prestador_propuesto = models.ForeignKey("instituciones.Institucion", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    prestador_propuesto_texto = models.CharField(max_length=160, blank=True)
+    alerta = models.CharField(max_length=10, choices=ALERTAS, default="ninguna")
+    amparo_limite = models.DateField(null=True, blank=True)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["creado", "pk"]
+        constraints = [
+            models.CheckConstraint(condition=Q(alerta="amparo", amparo_limite__isnull=False) | (~Q(alerta="amparo") & Q(amparo_limite__isnull=True)), name="fin_pedido_autorizacion_amparo"),
+        ]
+
+
+class AdjuntoPedidoAutorizacion(models.Model):
+    """Documento protegido del pedido; el oficio de amparo es administrativo."""
+    TIPOS = [("indicacion_medica", "Indicación médica"), ("documentacion", "Documentación"), ("oficio_amparo", "Oficio de amparo")]
+    CLINICOS = ("indicacion_medica", "documentacion")
+    pedido = models.ForeignKey(PedidoAutorizacion, on_delete=models.PROTECT, related_name="adjuntos")
+    tipo = models.CharField(max_length=20, choices=TIPOS)
+    nombre = models.CharField(max_length=255)
+    ruta = models.CharField(max_length=255, unique=True)
+    content_type = models.CharField(max_length=60)
+    extension = models.CharField(max_length=8)
+    tamano = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
 
 
 class PrescripcionAutorizacion(models.Model):

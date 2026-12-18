@@ -1,5 +1,6 @@
 """Bandeja administrativa acotada; nunca serializa la historia clínica del caso."""
 from contextlib import ExitStack
+import json
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -10,7 +11,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.parsers import MultiPartParser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiTypes
 
 from apps.auditoria.mixins import registrar_accesos
@@ -37,7 +38,7 @@ class FiltrosAutorizaciones(serializers.Serializer):
     desde = serializers.DateField(required=False)
     hasta = serializers.DateField(required=False)
     search = serializers.CharField(max_length=120, required=False, allow_blank=True)
-    origen = serializers.ChoiceField(choices=["institucion", "manual"], required=False)
+    origen = serializers.ChoiceField(choices=["institucion", "manual", "ticket"], required=False)
 
     def validate(self, datos):
         if bool(datos.get("financiador")) == bool(datos.get("institucion")):
@@ -80,6 +81,48 @@ class SolicitarConPrescripcionSerializer(SolicitarAutorizacionSerializer):
         return super().to_internal_value(data)
 
 
+class PrestacionPedidoSerializer(serializers.Serializer):
+    comun = serializers.IntegerField(min_value=1)
+    cantidad = serializers.IntegerField(min_value=1, max_value=100000)
+
+
+class SolicitarDesdeTicketSerializer(serializers.Serializer):
+    ticket = serializers.IntegerField(min_value=1)
+    afiliado = serializers.IntegerField(min_value=1)
+    tipo_pedido = serializers.ChoiceField(choices=m.PedidoAutorizacion.TIPOS)
+    fecha_solicitud = serializers.DateField()
+    medico_solicitante = serializers.CharField(max_length=160)
+    matricula = serializers.CharField(max_length=40)
+    diagnostico_cie10 = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")
+    prestador_propuesto = serializers.IntegerField(min_value=1, required=False)
+    prestador_propuesto_texto = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
+    alerta = serializers.ChoiceField(choices=m.PedidoAutorizacion.ALERTAS, required=False, default="ninguna")
+    amparo_limite = serializers.DateField(required=False)
+    justificacion = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+    # Multipart no anida listas: las prestaciones viajan como JSON.
+    prestaciones = serializers.JSONField()
+    clave = serializers.UUIDField()
+
+    def validate_prestaciones(self, valor):
+        if isinstance(valor, str):
+            try:
+                valor = json.loads(valor)
+            except ValueError as error:
+                raise serializers.ValidationError("Las prestaciones deben ser una lista JSON.") from error
+        if not isinstance(valor, list):
+            raise serializers.ValidationError("Las prestaciones deben ser una lista.")
+        items = PrestacionPedidoSerializer(data=valor, many=True)
+        items.is_valid(raise_exception=True)
+        return items.validated_data
+
+
+ADJUNTOS_PEDIDO = [tipo for tipo, _ in m.AdjuntoPedidoAutorizacion.TIPOS]
+
+
+class AdjuntarPedidoSerializer(serializers.Serializer):
+    tipo = serializers.ChoiceField(choices=m.AdjuntoPedidoAutorizacion.TIPOS)
+
+
 class ResolverAutorizacionSerializer(serializers.Serializer):
     revision = serializers.IntegerField(min_value=1)
     decision = serializers.ChoiceField(choices=["observar", "aprobar", "rechazar"])
@@ -110,8 +153,13 @@ class AnularAutorizacionSerializer(serializers.Serializer):
 class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
     anterior = serializers.PrimaryKeyRelatedField(read_only=True)
     financiador_nombre = serializers.CharField(source="financiador.nombre")
-    institucion_nombre = serializers.CharField(source="institucion.nombre")
+    institucion_nombre = serializers.CharField(source="institucion.nombre", allow_null=True)
     prestacion_nombre = serializers.SerializerMethodField()
+    tipo_pedido = serializers.CharField(source="pedido.tipo", allow_null=True)
+    alerta = serializers.CharField(source="pedido.alerta", allow_null=True)
+    ticket = serializers.IntegerField(source="pedido.ticket_id", allow_null=True)
+    ticket_codigo = serializers.SerializerMethodField()
+    sin_prestador = serializers.SerializerMethodField()
     creado_por_nombre = serializers.CharField(source="creado_por.nombre_completo")
     codigo = serializers.CharField(source="comun.codigo")
     tipo_producto_compra = serializers.CharField(source="comun.tipo_producto_compra")
@@ -131,7 +179,8 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
             "afiliado_nombre", "afiliado_numero", "documento", "estado", "revision", "cantidad_solicitada", "tipo_producto_compra",
             "cantidad_aprobada", "cantidades", "plazo_respuesta", "vigencia_desde", "vigencia_hasta",
             "justificacion", "urgente", "amparo_limite", "motivo_resolucion", "evidencia", "numero_externo", "creado",
-            "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones"]
+            "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones",
+            "pedido", "tipo_pedido", "alerta", "ticket", "ticket_codigo", "sin_prestador"]
 
     def get_cantidades(self, obj) -> dict:
         comprometida, consumida = obj.cantidad_comprometida, obj.cantidad_consumida
@@ -140,6 +189,21 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
 
     def get_prestacion_nombre(self, obj) -> str:
         return obj.prestacion.nombre if obj.prestacion_id else obj.comun.nombre
+
+    def get_ticket_codigo(self, obj) -> str | None:
+        return obj.pedido.ticket.codigo if obj.pedido_id else None
+
+    def get_sin_prestador(self, obj) -> bool:
+        return not obj.institucion_id or not obj.convenio_id
+
+    def _opera_ticket(self, obj):
+        """Memoriza por ticket si el usuario es Mesa de Entradas o área del ticket."""
+        from .autorizaciones_ticket import puede_operar_ticket
+        cache = self.context.setdefault("_opera_ticket", {})
+        ticket = obj.pedido.ticket
+        if ticket.pk not in cache:
+            cache[ticket.pk] = puede_operar_ticket(self.context["request"].user, ticket)
+        return cache[ticket.pk]
 
     def get_puede_resolver(self, obj) -> bool:
         return bool(self.context.get("financiador") and obj.estado in obj.ABIERTAS
@@ -163,8 +227,10 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
         return "plazo_vencido"
 
     def get_puede_reenviar(self, obj) -> bool:
-        vigente = (tiene_cobertura(obj.afiliado)[0] and obj.convenio_vigente
+        vigente = (tiene_cobertura(obj.afiliado)[0] and (obj.convenio_vigente or not obj.convenio_id)
                    and (not obj.plazo_respuesta or obj.plazo_respuesta > timezone.now()))
+        if obj.origen == "ticket":
+            return bool(self.context.get("financiador") and obj.estado == "observada" and vigente and self._opera_ticket(obj))
         if obj.origen == "manual":
             return bool(self.context.get("puede_cargar_manual") and obj.estado == "observada"
                 and vigente)
@@ -173,6 +239,8 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
             and vigente)
 
     def get_puede_anular(self, obj) -> bool:
+        if obj.origen == "ticket":
+            return bool(self.context.get("financiador") and obj.estado in obj.ABIERTAS and self._opera_ticket(obj))
         if obj.origen == "manual":
             return bool(self.context.get("puede_cargar_manual") and obj.estado in obj.ABIERTAS)
         return bool(not self.context.get("financiador") and obj.estado in obj.ABIERTAS)
@@ -181,6 +249,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
 def consulta_solicitudes():
     return m.SolicitudAutorizacion.objects.select_related(
         "financiador", "institucion", "prestacion", "comun", "afiliado__financiador", "afiliado__titular", "ciudadano", "caso", "convenio", "creado_por",
+        "pedido__ticket", "pedido__prestador_propuesto",
     ).annotate(
         tiene_prescripcion=Exists(m.PrescripcionAutorizacion.objects.filter(solicitud_id=OuterRef("pk"))),
         tiene_prescripcion_pdf=Exists(m.PrescripcionAutorizacion.objects.filter(
@@ -265,6 +334,26 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 datos["prescripcion_pdf"] = obj.tiene_prescripcion_pdf
         if obj.tiene_prescripcion:
             datos["prescripcion_estado"] = "presentada"
+        if detalle and obj.pedido_id:
+            datos["pedido"] = self.datos_pedido(obj.pedido, financiador)
+        return datos
+
+    def datos_pedido(self, pedido, financiador):
+        """Datos comunes del pedido; el diagnóstico sólo con designación clínica."""
+        from .autorizaciones_ticket import puede_descargar_adjunto
+        datos = {"id": pedido.pk, "ticket": pedido.ticket_id, "ticket_codigo": pedido.ticket.codigo,
+            "tipo": pedido.tipo, "tipo_nombre": pedido.get_tipo_display(), "fecha_solicitud": pedido.fecha_solicitud,
+            "medico_solicitante": pedido.medico_solicitante, "matricula": pedido.matricula,
+            "prestador_propuesto": pedido.prestador_propuesto_id,
+            "prestador_propuesto_nombre": pedido.prestador_propuesto.nombre if pedido.prestador_propuesto_id else "",
+            "prestador_propuesto_texto": pedido.prestador_propuesto_texto, "alerta": pedido.alerta,
+            "amparo_limite": pedido.amparo_limite,
+            "adjuntos": [{"id": adj.pk, "tipo": adj.tipo, "tipo_nombre": adj.get_tipo_display(), "nombre": adj.nombre,
+                          "tamano": adj.tamano, "creado": adj.creado,
+                          "puede_descargar": bool(financiador and puede_descargar_adjunto(self.request.user, adj, financiador))}
+                         for adj in pedido.adjuntos.select_related("pedido__ticket")]}
+        if financiador and puede_consultar_prescripciones(self.request.user, financiador):
+            datos["diagnostico_cie10"] = pedido.diagnostico_cie10
         return datos
 
     def auditar_lectura(self, objetos, financiador=None):
@@ -444,7 +533,7 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
     def _mutar(self, serializer, servicio, *, financiador):
         obj = self.get_object()
         ambito_financiador = bool(self.ambito().get("financiador"))
-        if ambito_financiador != (financiador or obj.origen == "manual"):
+        if ambito_financiador != (financiador or obj.origen in ("manual", "ticket")):
             raise PermissionDenied("Esta operación corresponde al otro ámbito de la solicitud.")
         entrada = serializer(data=self.request.data)
         entrada.is_valid(raise_exception=True)
@@ -475,3 +564,181 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
     @transaction.atomic
     def anular(self, request, pk=None):
         return self._mutar(AnularAutorizacionSerializer, a.anular, financiador=False)
+
+    # --- Pedidos desde un ticket de la Ticketera (#384) ---
+
+    def _financiador_ticket(self):
+        financiador = self.ambito().get("financiador")
+        if not financiador:
+            raise PermissionDenied("Los pedidos desde un ticket corresponden al ámbito financiador.")
+        requerir_financiador(self.request.user, financiador)
+        return financiador
+
+    def _ticket_visible(self, financiador, ticket_id):
+        """Un ticket que el usuario no ve se responde como inexistente, como en la Ticketera."""
+        from apps.ticketera.models import Ticket
+        from apps.ticketera.permisos import alcance_de_ticket
+        ticket = get_object_or_404(Ticket.objects.select_related("area"), pk=ticket_id, financiador_id=financiador)
+        alcance = alcance_de_ticket(self.request.user, ticket)
+        if alcance is None:
+            raise Http404
+        return ticket, alcance
+
+    def _archivos_pedido(self):
+        permitidos = set(ADJUNTOS_PEDIDO)
+        desconocidos = set(self.request.FILES) - permitidos
+        if desconocidos:
+            raise serializers.ValidationError({campo: "Adjunto no admitido." for campo in sorted(desconocidos)})
+        return [(tipo, archivo) for tipo in ADJUNTOS_PEDIDO for archivo in self.request.FILES.getlist(tipo)]
+
+    @extend_schema(request=SolicitarDesdeTicketSerializer, responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["post"], url_path="desde-ticket", parser_classes=[MultiPartParser, FormParser, JSONParser])
+    def desde_ticket(self, request):
+        from .autorizaciones_ticket import solicitar_desde_ticket
+        financiador = self._financiador_ticket()
+        requerir_carga_manual(request.user, financiador)
+        campos = {k: v for k, v in request.data.items() if k not in ADJUNTOS_PEDIDO}
+        entrada = SolicitarDesdeTicketSerializer(data=campos)
+        entrada.is_valid(raise_exception=True)
+        datos = dict(entrada.validated_data)
+        ticket, _ = self._ticket_visible(financiador, datos.pop("ticket"))
+        afiliado = get_object_or_404(m.Afiliado, pk=datos.pop("afiliado"), financiador_id=financiador)
+        comunes = m.PrestacionComun.objects.in_bulk([p["comun"] for p in datos["prestaciones"]])
+        if len(comunes) != len({p["comun"] for p in datos["prestaciones"]}):
+            raise serializers.ValidationError({"prestaciones": "Alguna prestación no existe."})
+        datos["prestaciones"] = [{"comun": comunes[p["comun"]], "cantidad": p["cantidad"]} for p in datos["prestaciones"]]
+        if datos.get("prestador_propuesto"):
+            datos["prestador_propuesto"] = get_object_or_404(Institucion, pk=datos["prestador_propuesto"])
+        with transaction.atomic():
+            pedido = solicitar_desde_ticket(ticket=ticket, afiliado=afiliado, usuario=request.user,
+                                            adjuntos=self._archivos_pedido(), **datos)
+            solicitudes = list(consulta_solicitudes().filter(pedido=pedido).order_by("pk"))
+            respuesta = {"pedido": self.datos_pedido(pedido, financiador),
+                         "solicitudes": [self.serializar(obj, financiador=financiador) for obj in solicitudes]}
+            self.auditar_lectura(solicitudes, financiador)
+        return Response(respuesta, status=201)
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["get"], url_path="ticket")
+    def por_ticket(self, request):
+        """Panel del ticket: estado de cada solicitud y qué falta cuando está observada."""
+        from .autorizaciones_ticket import puede_operar_ticket
+        from apps.ticketera.permisos import ve_internos
+        financiador = self._financiador_ticket()
+        raw = request.query_params.get("ticket", "")
+        if not raw.isdigit():
+            raise serializers.ValidationError("Indicá el ticket.")
+        ticket, alcance = self._ticket_visible(financiador, int(raw))
+        internos = ve_internos(alcance, ticket)
+        opera = puede_operar_ticket(request.user, ticket)
+        pedidos = m.PedidoAutorizacion.objects.filter(ticket=ticket).prefetch_related("adjuntos").order_by("creado", "pk")
+        solicitudes = list(consulta_solicitudes().filter(pedido__ticket=ticket).order_by("pk"))
+        por_pedido = {}
+        for obj in solicitudes:
+            vigente = tiene_cobertura(obj.afiliado)[0] and (not obj.plazo_respuesta or obj.plazo_respuesta > timezone.now())
+            por_pedido.setdefault(obj.pedido_id, []).append({
+                "id": obj.pk, "codigo": obj.comun.codigo, "prestacion_nombre": obj.comun.nombre,
+                "cantidad_solicitada": obj.cantidad_solicitada, "cantidad_aprobada": obj.cantidad_aprobada,
+                "estado": obj.estado, "estado_nombre": obj.get_estado_display(), "revision": obj.revision,
+                # Observaciones para el afiliado: el motivo administrativo, nunca la justificación clínica.
+                "observacion": obj.motivo_resolucion if obj.estado in ("observada", "rechazada", "anulada") else "",
+                "puede_reenviar": bool(opera and obj.estado == "observada" and vigente),
+                "puede_anular": bool(opera and obj.estado in obj.ABIERTAS),
+                "actualizado": obj.actualizado,
+            })
+        datos = []
+        for pedido in pedidos:
+            fila = {"id": pedido.pk, "tipo": pedido.tipo, "tipo_nombre": pedido.get_tipo_display(),
+                    "fecha_solicitud": pedido.fecha_solicitud, "alerta": pedido.alerta, "amparo_limite": pedido.amparo_limite,
+                    "creado": pedido.creado, "solicitudes": por_pedido.get(pedido.pk, [])}
+            if internos:
+                fila["adjuntos"] = [{"id": adj.pk, "tipo": adj.tipo, "tipo_nombre": adj.get_tipo_display(), "nombre": adj.nombre}
+                                    for adj in pedido.adjuntos.all()]
+            datos.append(fila)
+        if solicitudes:
+            self.auditar_lectura(solicitudes, financiador)
+        return Response({"ticket": ticket.pk, "codigo": ticket.codigo, "puede_crear": opera, "pedidos": datos})
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["get"], url_path="opciones-ticket")
+    def opciones_ticket(self, request):
+        """Afiliados, prestaciones que requieren autorización y catálogos del formulario."""
+        from .autorizaciones_ticket import requerir_operar_ticket
+        financiador = self._financiador_ticket()
+        raw = request.query_params.get("ticket", "")
+        if not raw.isdigit():
+            raise serializers.ValidationError("Indicá el ticket.")
+        ticket, _ = self._ticket_visible(financiador, int(raw))
+        requerir_operar_ticket(request.user, ticket)
+        hoy, ahora = timezone.localdate(), timezone.now()
+        afiliados = m.Afiliado.objects.filter(q_cobertura(hoy), financiador_id=financiador)
+        busqueda = request.query_params.get("search", "").strip() or ticket.solicitante_identificacion.strip()
+        sugeridos = afiliados.filter(Q(nombre__icontains=busqueda) | Q(numero__icontains=busqueda)
+                                     | Q(documento__icontains=busqueda)) if busqueda else afiliados.none()
+        prestaciones = []
+        afiliado_id = request.query_params.get("afiliado", "")
+        afiliado = afiliados.filter(pk=afiliado_id).first() if afiliado_id.isdigit() else None
+        if afiliado:
+            from types import SimpleNamespace
+            for comun in m.PrestacionComun.objects.filter(activo=True).order_by("nombre", "pk"):
+                regla = regla_aplicable(SimpleNamespace(afiliado=afiliado, plan_id=afiliado.plan_id), comun, hoy, ahora)
+                if regla and regla.requiere_autorizacion:
+                    prestaciones.append({"id": comun.pk, "nombre": comun.nombre, "codigo": comun.codigo})
+        convenios = convenios_vigentes().filter(financiador_id=financiador)
+        return Response({
+            "afiliados": list(sugeridos.order_by("nombre", "pk").values("id", "nombre", "numero", "documento")[:30]),
+            "prestaciones": prestaciones,
+            "instituciones": list(Institucion.objects.filter(pk__in=convenios.values("institucion_id"))
+                                  .order_by("nombre", "pk").values("id", "nombre")),
+            "tipos": [{"id": k, "nombre": v} for k, v in m.PedidoAutorizacion.TIPOS],
+            "alertas": [{"id": k, "nombre": v} for k, v in m.PedidoAutorizacion.ALERTAS],
+            "tipos_adjunto": [{"id": k, "nombre": v} for k, v in m.AdjuntoPedidoAutorizacion.TIPOS],
+        })
+
+    @extend_schema(request=AdjuntarPedidoSerializer, responses=OpenApiTypes.OBJECT)
+    @action(detail=True, methods=["post"], parser_classes=[MultiPartParser])
+    def adjuntos(self, request, pk=None):
+        from .autorizaciones_ticket import agregar_adjuntos
+        financiador = self._financiador_ticket()
+        obj = self.get_object()
+        archivos = request.FILES.getlist("archivo")
+        if set(request.FILES) - {"archivo"} or not archivos:
+            raise serializers.ValidationError("Adjuntá uno o más archivos en el campo «archivo».")
+        entrada = AdjuntarPedidoSerializer(data={"tipo": request.data.get("tipo")})
+        entrada.is_valid(raise_exception=True)
+        with transaction.atomic():
+            pedido = agregar_adjuntos(solicitud=obj, usuario=request.user,
+                                      adjuntos=[(entrada.validated_data["tipo"], archivo) for archivo in archivos])
+            respuesta = self.datos_pedido(pedido, financiador)
+        return Response(respuesta, status=201)
+
+    @extend_schema(responses={(200, "application/octet-stream"): OpenApiTypes.BINARY})
+    @action(detail=True, methods=["get"])
+    def adjunto(self, request, pk=None):
+        from .autorizaciones_ticket import puede_descargar_adjunto
+        from .prescripciones_autorizacion import almacenamiento
+        financiador = self._financiador_ticket()
+        obj = self.get_object()
+        raw = request.query_params.get("id", "")
+        if not raw.isdigit() or not obj.pedido_id:
+            raise Http404
+        documento = get_object_or_404(m.AdjuntoPedidoAutorizacion.objects.select_related("pedido__ticket"),
+                                      pk=int(raw), pedido_id=obj.pedido_id)
+        if not puede_descargar_adjunto(request.user, documento, financiador):
+            raise PermissionDenied("Este documento requiere designación de Auditoría Médica del financiador.")
+        try:
+            archivo = almacenamiento().open(documento.ruta, "rb")
+        except FileNotFoundError as error:
+            raise Http404 from error
+        try:
+            registrar_accesos(request, AccesoClinico.Tipo.FINANCIADOR, "adjuntopedidoautorizacion", [{
+                "ciudadano": obj.ciudadano, "institucion_id": obj.institucion_id, "objeto_id": documento.pk,
+                "detalle": f"Descarga iniciada de {documento.get_tipo_display().lower()} (solicitud={obj.pk})",
+            }], estricto=True)
+            respuesta = FileResponse(archivo, as_attachment=True, filename=f"{documento.tipo}{documento.extension}",
+                                     content_type=documento.content_type)
+            respuesta["X-Content-Type-Options"] = "nosniff"
+            return respuesta
+        except Exception:
+            archivo.close()
+            raise

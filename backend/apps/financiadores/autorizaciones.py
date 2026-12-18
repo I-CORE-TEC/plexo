@@ -65,7 +65,8 @@ def solicitudes_visibles_financiador(financiador_id):
     # Tras un cierre sólo se expone el expediente administrativo aún pendiente.
     from .acceso import actividad_visible
 
-    vigente = Q(convenio_id__in=convenios_vigentes().values("pk")) & q_cobertura(prefijo="afiliado__")
+    # Sin prestador elegido (origen ticket) sólo depende de la cobertura del afiliado.
+    vigente = (Q(convenio_id__in=convenios_vigentes().values("pk")) | Q(convenio__isnull=True)) & q_cobertura(prefijo="afiliado__")
     usos_pendientes = m.UsoAutorizacion.objects.filter(
         reserva_id__in=actividad_visible(financiador_id).values("pk"),
     ).values("solicitud_id")
@@ -219,6 +220,17 @@ def solicitar_manual(*, financiador_id, afiliado, institucion, comun, usuario, c
     return obj
 
 
+def requerir_operar_solicitud(usuario, obj):
+    """Quién reenvía o anula según el origen: hospital, financiador o Mesa de Entradas."""
+    if obj.origen == "manual":
+        requerir_carga_manual(usuario, obj.financiador_id)
+    elif obj.origen == "ticket":
+        from .autorizaciones_ticket import requerir_operar_ticket
+        requerir_operar_ticket(usuario, obj.pedido.ticket)
+    else:
+        requerir_caso(usuario, obj.caso)
+
+
 def bloquear_solicitud(solicitud):
     """Orden compartido: Caso (si existe) → Hechos → Afiliado → Convenio → solicitud.
 
@@ -234,7 +246,8 @@ def bloquear_solicitud(solicitud):
     ids = hechos.values_list("pk", flat=True).distinct()
     list(HechoAtencionCosteable.objects.filter(pk__in=ids).order_by("pk").select_for_update())
     m.Afiliado.objects.select_for_update().get(pk=solicitud.afiliado_id)
-    m.Convenio.objects.select_for_update().get(pk=solicitud.convenio_id)
+    if solicitud.convenio_id:
+        m.Convenio.objects.select_for_update().get(pk=solicitud.convenio_id)
     obj = m.SolicitudAutorizacion.objects.select_for_update().get(pk=solicitud.pk)
     if caso:
         obj.caso = caso
@@ -290,6 +303,8 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
     if (compra is not None or archivos) and decision != "aprobar":
         raise ValidationError("Los datos de Compras corresponden únicamente a una aprobación.")
     if decision == "aprobar":
+        if not obj.institucion_id or not obj.convenio_id:
+            raise ValidationError("Elegí el prestador antes de aprobar la solicitud.")
         if not isinstance(cantidad_aprobada, int) or isinstance(cantidad_aprobada, bool) or not 1 <= cantidad_aprobada <= obj.cantidad_solicitada:
             raise ValidationError("La cantidad aprobada debe ser positiva y no superar la solicitada.")
         if not vigencia_desde or not vigencia_hasta or vigencia_hasta < vigencia_desde:
@@ -321,10 +336,7 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
 @transaction.atomic
 def reenviar(*, solicitud, usuario, revision, justificacion, clave):
     obj = bloquear_solicitud(solicitud)
-    if obj.origen == "manual":
-        requerir_carga_manual(usuario, obj.financiador_id)
-    else:
-        requerir_caso(usuario, obj.caso)
+    requerir_operar_solicitud(usuario, obj)
     clave, justificacion = _clave(clave), _texto(justificacion, 1000, "una justificación destinada al financiador")
     peticion = {"revision": revision, "justificacion": justificacion}
     previo = _reintento(clave, usuario, "reenviar", peticion, obj)
@@ -336,7 +348,7 @@ def reenviar(*, solicitud, usuario, revision, justificacion, clave):
         raise ValidationError("Sólo se reenvía la versión actual de una solicitud observada.")
     if obj.caso_id and (obj.caso.estado in Caso.ESTADOS_FINALIZADOS or obj.intento != intento_actual(obj.caso)):
         raise ValidationError("El intento ya no es actual. La solicitud conserva su historia.")
-    if not convenios_vigentes().filter(pk=obj.convenio_id).exists() or not tiene_cobertura(obj.afiliado)[0]:
+    if (obj.convenio_id and not convenios_vigentes().filter(pk=obj.convenio_id).exists()) or not tiene_cobertura(obj.afiliado)[0]:
         raise ValidationError("La afiliación o el convenio cerraron. No se abre una nueva evaluación.")
     if obj.plazo_respuesta and obj.plazo_respuesta <= timezone.now():
         raise ValidationError("El plazo venció; reenviar no reinicia el plazo acordado.")
@@ -351,10 +363,7 @@ def reenviar(*, solicitud, usuario, revision, justificacion, clave):
 @transaction.atomic
 def anular(*, solicitud, usuario, revision, motivo, clave):
     obj = bloquear_solicitud(solicitud)
-    if obj.origen == "manual":
-        requerir_carga_manual(usuario, obj.financiador_id)
-    else:
-        requerir_caso(usuario, obj.caso)
+    requerir_operar_solicitud(usuario, obj)
     clave, motivo = _clave(clave), _texto(motivo, 255, "un motivo de anulación")
     peticion = {"revision": revision, "motivo": motivo}
     previo = _reintento(clave, usuario, "anular", peticion, obj)
