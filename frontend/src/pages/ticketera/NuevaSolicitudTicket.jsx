@@ -89,7 +89,7 @@ export default function NuevaSolicitudTicket({ financiadorId, ticketId, scope, o
         <Field label="Fecha de solicitud"><Input type="date" max={hoy} value={formulario.fecha_solicitud} onChange={(e) => editar({ fecha_solicitud: e.target.value })} /></Field>
         <Field label="Médico solicitante"><Input maxLength={160} value={formulario.medico_solicitante} onChange={(e) => editar({ medico_solicitante: e.target.value })} /></Field>
         <Field label="Matrícula"><Input maxLength={40} value={formulario.matricula} onChange={(e) => editar({ matricula: e.target.value })} /></Field>
-        <Field label="Diagnóstico CIE-10 (opcional)"><Input maxLength={10} placeholder="M54.5" value={formulario.diagnostico_cie10} onChange={(e) => editar({ diagnostico_cie10: e.target.value })} /></Field>
+        <Field label="Diagnóstico CIE-10 (opcional)"><Input maxLength={10} placeholder="Ej.: M54.5" value={formulario.diagnostico_cie10} onChange={(e) => editar({ diagnostico_cie10: e.target.value })} /></Field>
         <Field label="Prestador propuesto por el afiliado (opcional)"><Select value={formulario.prestador} onChange={(e) => editar({ prestador: e.target.value })}><option value="">Sin prestador definido</option>{instituciones.map((i) => <option key={i.id} value={i.id}>{i.nombre}</option>)}</Select></Field>
         {!formulario.prestador && <Field label="Otro prestador (texto libre)"><Input maxLength={160} value={formulario.prestador_texto} onChange={(e) => editar({ prestador_texto: e.target.value })} /></Field>}
       </div>
