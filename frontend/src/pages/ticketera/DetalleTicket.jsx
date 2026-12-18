@@ -142,7 +142,7 @@ export default function DetalleTicket({ ticketId, organizacion, usuarioId, conte
       </form></Card> : ticket.estado === "solucionado" && <p className="text-sm text-texto-suave">Ticket solucionado: no admite más comentarios.</p>}
     </section>
 
-    <AutorizacionesTicket ticketId={ticket.id} financiadorId={financiadorId} usuarioId={usuarioId} />
+    {organizacion.tipo === "financiador" && <AutorizacionesTicket ticketId={ticket.id} financiadorId={organizacion.id} usuarioId={usuarioId} />}
 
     <section className="space-y-3" aria-labelledby="titulo-historial">
       <h3 id="titulo-historial" className="text-lg font-bold">Historial</h3>
