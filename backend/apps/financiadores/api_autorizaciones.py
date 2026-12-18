@@ -171,6 +171,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
     puede_reenviar = serializers.SerializerMethodField()
     puede_anular = serializers.SerializerMethodField()
     motivo_sin_acciones = serializers.SerializerMethodField()
+    vigencia_sugerida = serializers.SerializerMethodField()
 
     class Meta:
         model = m.SolicitudAutorizacion
@@ -179,13 +180,24 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
             "afiliado_nombre", "afiliado_numero", "documento", "estado", "revision", "cantidad_solicitada", "tipo_producto_compra",
             "cantidad_aprobada", "cantidades", "plazo_respuesta", "vigencia_desde", "vigencia_hasta",
             "justificacion", "urgente", "amparo_limite", "motivo_resolucion", "evidencia", "numero_externo", "creado",
-            "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones",
+            "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones", "vigencia_sugerida",
             "pedido", "tipo_pedido", "alerta", "ticket", "ticket_codigo", "sin_prestador"]
 
     def get_cantidades(self, obj) -> dict:
         comprometida, consumida = obj.cantidad_comprometida, obj.cantidad_consumida
         return {"comprometida": comprometida, "consumida": consumida,
                 "disponible": max(0, obj.cantidad_aprobada - comprometida - consumida)}
+
+    def get_vigencia_sugerida(self, obj) -> dict | None:
+        """Vigencia que propone el parámetro del financiador (#385, R15) para una solicitud abierta."""
+        if obj.estado not in obj.ABIERTAS:
+            return None
+        from .auditoria_parametros import parametros, vigencia_autorizacion
+        cache = self.context.setdefault("_parametros_auditoria", {})
+        if obj.financiador_id not in cache:
+            cache[obj.financiador_id] = parametros(obj.financiador)
+        desde, hasta, dias = vigencia_autorizacion(obj, parametros_actuales=cache[obj.financiador_id])
+        return {"desde": desde, "hasta": hasta, "dias": dias}
 
     def get_prestacion_nombre(self, obj) -> str:
         return obj.prestacion.nombre if obj.prestacion_id else obj.comun.nombre

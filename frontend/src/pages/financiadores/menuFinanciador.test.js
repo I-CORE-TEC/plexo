@@ -92,3 +92,11 @@ test("Mesa de entradas la ven los tres roles, con el financiador en la ruta, y n
   assert.equal(menu({ rol: null }).some((entrada) => entrada.key === "tickets"), false);
   assert.equal(menu({ rol: null }, { plataforma: true }).some((entrada) => entrada.key === "tickets"), false);
 });
+
+test("Parámetros de auditoría sólo aparece para la administración del financiador", () => {
+  const visible = (organizacion, opciones) => menu(organizacion, opciones).some((item) => item.key === "parametros-auditoria");
+  assert.equal(visible({ rol: "admin" }), true);
+  assert.equal(visible({ rol: "operador" }), false);
+  assert.equal(visible({ rol: "auditor" }), false);
+  assert.equal(visible({ rol: null }, { plataforma: true }), false);
+});
