@@ -391,3 +391,8 @@ usan #386–#391: [`parametros-auditoria.md`](parametros-auditoria.md).
 Reglas de Compras acordadas con OSTEL (presupuestos 0–5, Gerencia por marca de
 Auditoría, motivo de elección, contactos del proveedor y PDF de la autorización
 de entrega, #381): [`compras-reglas-ostel.md`](compras-reglas-ostel.md).
+
+Solicitudes de autorización que Mesa de Entradas crea desde el ticket del
+afiliado, sin prestador definido, con tipo de pedido, varias prestaciones,
+alerta de urgencia o amparo y adjuntos protegidos (#384):
+[`autorizaciones-desde-ticket.md`](autorizaciones-desde-ticket.md).

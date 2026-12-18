@@ -186,6 +186,9 @@ def cerrar(*, solicitud, usuario, revision, motivo, clave, numero_externo=""):
     if not dictamen:
         raise ValidationError("La solicitud no tiene un dictamen para cerrar.")
     if dictamen.decision == "autorizar":
+        if not obj.institucion_id or not obj.convenio_id:
+            # #384: la solicitud desde un ticket nace sin prestador; se elige antes de aprobar (#387).
+            raise ValidationError("Elegí el prestador antes de aprobar la solicitud.")
         a.validar_plazo_respuesta(obj)
         if obj.origen == "manual" and dictamen.vigencia_desde < timezone.localdate():
             raise ValidationError("La vigencia dictaminada ya comenzó: la autorización manual sólo cubre prestaciones futuras. Devolvé la solicitud al área.")

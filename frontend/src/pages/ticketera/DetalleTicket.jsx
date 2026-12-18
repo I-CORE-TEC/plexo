@@ -5,6 +5,7 @@ import { accionTicket, claveTicketera, obtenerTicket } from "@/api/ticketera";
 import { Badge, Button, Card, Checkbox, Field, Modal, Select, Spinner, Textarea } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 import { fechaHora } from "@/lib/format";
+import AutorizacionesTicket from "./AutorizacionesTicket";
 import { ErrorTicketera, ListaAdjuntos, SelectorArchivos } from "./componentes";
 import { areasDerivables, consultaOrganizacion, descripcionEvento, etiqueta, textoTomado, tonoEstado, validarAdjuntos } from "./logicaTicketera";
 
@@ -140,6 +141,8 @@ export default function DetalleTicket({ ticketId, organizacion, usuarioId, conte
         <Button type="submit" disabled={pendiente || !comentario.texto.trim() || erroresComentario.length > 0}>{progreso("comentarios", "Enviar comentario", "Enviando…")}</Button>
       </form></Card> : ticket.estado === "solucionado" && <p className="text-sm text-texto-suave">Ticket solucionado: no admite más comentarios.</p>}
     </section>
+
+    {organizacion.tipo === "financiador" && <AutorizacionesTicket ticketId={ticket.id} financiadorId={organizacion.id} usuarioId={usuarioId} />}
 
     <section className="space-y-3" aria-labelledby="titulo-historial">
       <h3 id="titulo-historial" className="text-lg font-bold">Historial</h3>

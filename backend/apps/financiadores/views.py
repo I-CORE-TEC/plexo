@@ -74,7 +74,7 @@ DESIGNACIONES_CIRCUITO = ("auditoria_administrativa", "auditoria_odontologica", 
 class FichaAutorizacionSerializer(serializers.ModelSerializer):
     prestacion_nombre = serializers.SerializerMethodField()
     codigo = serializers.CharField(source="comun.codigo")
-    institucion_nombre = serializers.CharField(source="institucion.nombre")
+    institucion_nombre = serializers.CharField(source="institucion.nombre", allow_null=True)
 
     def get_prestacion_nombre(self, obj) -> str:
         return obj.prestacion.nombre if obj.prestacion_id else obj.comun.nombre
