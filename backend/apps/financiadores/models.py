@@ -81,6 +81,11 @@ class MembresiaFinanciador(models.Model):
     acceso_padron_cobranza = models.BooleanField(default=False, db_default=False)
     tesoreria_proveedores = models.BooleanField(default=False, db_default=False)
     perfil_compras = models.CharField(max_length=12, choices=PerfilCompras.choices, blank=True, default="", db_default="")
+    # Áreas del circuito de autorizaciones (#383). La médica es `auditoria_medica`.
+    auditoria_administrativa = models.BooleanField(default=False, db_default=False)
+    auditoria_odontologica = models.BooleanField(default=False, db_default=False)
+    auditoria_servicio_social = models.BooleanField(default=False, db_default=False)
+    auditoria_gerencia = models.BooleanField(default=False, db_default=False)
 
     objects = MembresiaFinanciadorManager()
     objects_sin_corte = models.Manager()
@@ -609,6 +614,24 @@ class RevisionContexto(models.Model):
     creado = models.DateTimeField(auto_now_add=True)
 
 
+class EtapaAutorizacion(models.TextChoices):
+    """Área donde está la solicitud (#383). El estado dice cómo terminó."""
+    INGRESADA = "ingresada", "Ingresada"
+    ADMINISTRATIVA = "administrativa", "Auditoría Administrativa"
+    MEDICA = "medica", "Auditoría Médica"
+    ODONTOLOGICA = "odontologica", "Auditoría Odontológica"
+    SERVICIO_SOCIAL = "servicio_social", "Servicio Social"
+    GERENCIA = "gerencia", "Gerencia"
+    CIERRE = "cierre", "En cierre"
+
+
+class CierreAutorizacion(models.TextChoices):
+    AUTORIZADA = "autorizada", "Autorizada"
+    AUTORIZADA_PARCIAL = "autorizada_parcial", "Autorizada parcial"
+    RECHAZADA = "rechazada", "Rechazada"
+    DERIVADA_INTEGRACION = "derivada_integracion", "Derivada a Integración"
+
+
 class SolicitudAutorizacion(models.Model):
     """Permiso administrativo; no acredita realización ni asunción de otro importe."""
     ESTADOS = [(x, titulo) for x, titulo in (
@@ -646,6 +669,15 @@ class SolicitudAutorizacion(models.Model):
     creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="autorizaciones_solicitadas")
     resuelto_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="autorizaciones_resueltas")
     resuelto_en = models.DateTimeField(null=True)
+    # Circuito entre áreas (#383): dónde está, desde cuándo y hasta cuándo responde.
+    etapa = models.CharField(max_length=16, choices=EtapaAutorizacion.choices, default=EtapaAutorizacion.ADMINISTRATIVA, db_default=EtapaAutorizacion.ADMINISTRATIVA)
+    etapa_desde = models.DateTimeField(null=True, blank=True)
+    plazo_etapa = models.DateTimeField(null=True, blank=True)
+    # Área que observó: el reenvío vuelve a ella (S3).
+    etapa_observo = models.CharField(max_length=16, choices=EtapaAutorizacion.choices, blank=True, default="", db_default="")
+    # Separación de funciones: quien derivó a Gerencia no resuelve como Gerencia.
+    derivo_gerencia_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="autorizaciones_derivadas_gerencia")
+    cierre = models.CharField(max_length=24, choices=CierreAutorizacion.choices, blank=True, default="", db_default="")
     creado = models.DateTimeField(auto_now_add=True)
     actualizado = models.DateTimeField(auto_now=True)
 
@@ -658,7 +690,38 @@ class SolicitudAutorizacion(models.Model):
             models.CheckConstraint(condition=(Q(origen="institucion", caso__isnull=False, nodo__isnull=False, intento__isnull=False, afiliacion__isnull=False, prestacion__isnull=False) | Q(origen="manual", caso__isnull=True, nodo__isnull=True, intento__isnull=True, afiliacion__isnull=True, prestacion__isnull=True)), name="fin_autorizacion_origen_coherente"),
             models.UniqueConstraint(fields=["afiliado", "convenio", "comun"], condition=Q(origen="manual", estado__in=["pendiente", "observada"]), name="fin_autorizacion_manual_abierta"),
         ]
-        indexes = [models.Index(fields=["estado", "plazo_respuesta"]), models.Index(fields=["estado", "vigencia_hasta"]), models.Index(fields=["convenio", "afiliado", "comun", "estado"])]
+        indexes = [models.Index(fields=["estado", "plazo_respuesta"]), models.Index(fields=["estado", "vigencia_hasta"]), models.Index(fields=["convenio", "afiliado", "comun", "estado"]),
+            models.Index(fields=["financiador", "etapa", "plazo_etapa"], name="fin_autorizacion_etapa_idx")]
+
+    @property
+    def autorizada_parcial(self):
+        """Vista de `aprobada` con menos cantidad que la pedida; no es un estado."""
+        return self.estado == "aprobada" and 0 < self.cantidad_aprobada < self.cantidad_solicitada
+
+
+class DictamenAutorizacion(models.Model):
+    """Decisión de un área profesional o de Gerencia; el cierre la aplica (#383).
+
+    Append-only: una solicitud puede volver a la misma área y cada paso queda.
+    Los motivos son administrativos; no llevan datos clínicos (R22).
+    """
+    DECISIONES = [("autorizar", "Autorizar"), ("observar", "Observar"), ("rechazar", "Rechazar"),
+                  ("derivar_gerencia", "Derivar a Gerencia"), ("integracion", "Derivar a Integración")]
+    solicitud = models.ForeignKey(SolicitudAutorizacion, on_delete=models.PROTECT, related_name="dictamenes")
+    area = models.CharField(max_length=16, choices=EtapaAutorizacion.choices)
+    decision = models.CharField(max_length=20, choices=DECISIONES)
+    cantidad = models.PositiveIntegerField(null=True, blank=True)
+    vigencia_desde = models.DateField(null=True, blank=True)
+    vigencia_hasta = models.DateField(null=True, blank=True)
+    motivo_rechazo = models.CharField(max_length=160, blank=True, default="")
+    motivo = models.CharField(max_length=255)
+    revision = models.PositiveIntegerField()
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [models.CheckConstraint(condition=~Q(decision="autorizar") | Q(cantidad__gt=0, vigencia_desde__isnull=False, vigencia_hasta__isnull=False), name="fin_dictamen_autorizar_completo")]
 
 
 class PrescripcionAutorizacion(models.Model):
@@ -684,6 +747,8 @@ class EventoAutorizacion(models.Model):
     revision = models.PositiveIntegerField()
     motivo = models.CharField(max_length=1000)
     peticion = models.JSONField()
+    etapa_anterior = models.CharField(max_length=16, blank=True, default="", db_default="")
+    etapa = models.CharField(max_length=16, blank=True, default="", db_default="")
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:

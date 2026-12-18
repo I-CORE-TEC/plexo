@@ -56,3 +56,4 @@ class ConfiguracionFiltrosPadronAdmin(SoloSuperusuarioAdmin):
         form.base_fields["financiador"].label_from_instance = lambda financiador: financiador.nombre
         form.base_fields["campos"].help_text = "Claves disponibles: " + ", ".join(CAMPOS_FILTRO_PADRON)
         return form
+
