@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  areasDerivables, areasFiltro, descripcionEvento, etiqueta, etiquetaTomado, motivosPara, parametrosBandeja,
+  areasDerivables, areasFiltro, claveOrganizacion, consultaOrganizacion, parametrosOrganizacion, descripcionEvento, etiqueta, etiquetaTomado, motivosPara, parametrosBandeja,
   pestanasVisibles, tamanoLegible, textoTomado, tonoEstado, validarAdjuntos,
 } from "./logicaTicketera.js";
 
@@ -122,4 +122,19 @@ test("etiquetaTomado y textoTomado distinguen tomado de sin tomar", () => {
   assert.equal(etiquetaTomado(libre), "Sin tomar");
   assert.equal(textoTomado(libre, fmt), "Sin tomar · en el área desde <T0>");
   assert.equal(textoTomado({}, fmt), "Sin tomar");
+});
+
+test("parametrosOrganizacion usa el tipo como clave y nunca cruza financiador con institución", () => {
+  assert.deepEqual(parametrosOrganizacion({ tipo: "financiador", id: 5 }), { financiador: 5 });
+  assert.deepEqual(parametrosOrganizacion({ tipo: "institucion", id: 5 }), { institucion: 5 });
+});
+
+test("claveOrganizacion distingue un financiador de una institución con el mismo id", () => {
+  assert.notEqual(claveOrganizacion({ tipo: "financiador", id: 5 }), claveOrganizacion({ tipo: "institucion", id: 5 }));
+  assert.equal(claveOrganizacion({ tipo: "institucion", id: 5 }), "institucion:5");
+});
+
+test("consultaOrganizacion arma el query string que preserva la organización", () => {
+  assert.equal(consultaOrganizacion({ tipo: "institucion", id: 7 }), "institucion=7");
+  assert.equal(consultaOrganizacion({ tipo: "financiador", id: 3 }, { vista: "bandeja" }), "financiador=3&vista=bandeja");
 });

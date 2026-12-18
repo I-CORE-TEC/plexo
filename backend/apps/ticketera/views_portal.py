@@ -107,9 +107,9 @@ class _TicketsDelPaciente(_DelPaciente):
         return self._propios(request).filter(pk=_entero(pk)).first()
 
     @staticmethod
-    def _con_archivos(request, financiador_id, operacion):
+    def _con_archivos(request, organizacion, operacion):
         """Guarda los archivos y corre la operación; si falla, no quedan archivos huérfanos."""
-        descriptores = adjuntos.guardar(financiador_id, request.FILES.getlist("archivos"))
+        descriptores = adjuntos.guardar(organizacion, request.FILES.getlist("archivos"))
         try:
             return operacion(descriptores)
         except BaseException:
@@ -126,7 +126,7 @@ class ContextoTicketsView(_TicketsDelPaciente):
         financiadores = []
         for financiador in financiadores_de(request.user):
             catalogo.asegurar_catalogo(financiador)
-            motivos = motor.motivos_para(financiador.pk, afiliado).order_by("orden", "id")
+            motivos = motor.motivos_para(financiador, afiliado).order_by("orden", "id")
             financiadores.append({**_ref(financiador), "motivos": [_ref(m) for m in motivos]})
         return Response({
             "financiadores": financiadores,
@@ -155,7 +155,7 @@ class TicketsView(_TicketsDelPaciente):
         motivo = MotivoTicket.objects.filter(pk=_entero(request.data.get("motivo")), financiador=financiador).first()
         if motivo is None:
             raise motor.ErrorTicket("El motivo no está disponible.")
-        ticket = self._con_archivos(request, financiador.pk, lambda descriptores: motor.crear_desde_portal(
+        ticket = self._con_archivos(request, financiador, lambda descriptores: motor.crear_desde_portal(
             financiador=financiador, cuenta=request.user, motivo=motivo,
             descripcion=request.data.get("descripcion", ""), adjuntos=descriptores,
         ))
@@ -178,7 +178,7 @@ class ComentarTicketView(_TicketsDelPaciente):
         ticket = self._propio(request, pk)
         if ticket is None:
             return _error(NO_ENCONTRADO, "no_encontrado", status.HTTP_404_NOT_FOUND)
-        self._con_archivos(request, ticket.financiador_id, lambda descriptores: motor.comentar_desde_portal(
+        self._con_archivos(request, ticket, lambda descriptores: motor.comentar_desde_portal(
             ticket, request.user, request.data.get("texto", ""), adjuntos=descriptores,
         ))
         return Response(_detalle(self._propio(request, pk)))

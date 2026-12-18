@@ -145,6 +145,10 @@ designación `resuelve_autorizaciones`, incluso para quien cargó la solicitud. 
 acepta que esa persona resuelva su propia carga; autor y decisión quedan trazados
 en el historial.
 
+Desde #383 la solicitud también tiene **etapa** (área donde está) y puede pasar por
+Auditoría Administrativa, Médica, Odontológica, Servicio Social y Gerencia antes de
+que Administrativa la cierre. Ver [Autorizaciones: etapas y circuito entre áreas](autorizaciones-etapas.md).
+
 El historial de una afiliación registra `actualizacion`, `finalizacion` o
 `reactivacion`, siempre con motivo y autor.
 
@@ -307,7 +311,7 @@ prestación del hospital.
 |---|---|
 | `financiadores` | `planes`, `editar-plan`, `reglas`, `catalogo`, `padron`, `corregir-identidad`, `finalizar-afiliacion`, `reactivar-afiliacion`, `consumos`, `corregir-consumo`, `convenios`, `aceptar-convenio`, `rechazar-convenio`, `cerrar-convenio`, `plazo-autorizacion`, `aranceles`, `actividad`, `instituciones`, `usuarios`, `activar`, `importaciones`, `confirmar-importacion`, `plantilla`, `rechazos`, `resumen` |
 | `coberturas` | `opciones`, `configurar`, `vincular-prestacion`, `convenio`, `aceptar-convenio`, `cerrar-convenio`, `rechazar-convenio`, `arancel`, `afiliados`, `afiliacion`, `evaluar`, `reservar`, `liberar`, `resolver`, `completar`, `recuperables`, `revisar-contexto`, `recuperar` |
-| `autorizaciones-cobertura` | `contexto`, `manual`, `opciones-manual`, `resolver`, `reenviar`, `anular` |
+| `autorizaciones-cobertura` | `contexto`, `manual`, `opciones-manual`, `resolver`, `reenviar`, `anular`, `circuito`, `derivar`, `dictaminar`, `resolver-gerencia`, `cerrar` ([etapas y circuito entre áreas](autorizaciones-etapas.md)) |
 | `seguimiento-cobros` | Cuentas por cobrar, pendientes administrativos y atenciones sin captura |
 | Acciones del caso | `casos/{id}/cobertura`, `cobertura-afiliacion`, `cobertura-evaluar`, `cobertura-confirmar` |
 
@@ -379,6 +383,10 @@ autorizaciones, CSV de actividad y registro de accesos del hospital):
 [`guion-demo-portal-financiador.md`](guion-demo-portal-financiador.md). El contrato
 clínico de las autorizaciones adoptado en nombre de OSTEL (#215) está en
 [`contrato-clinico-autorizaciones.md`](contrato-clinico-autorizaciones.md).
+
+Parámetros de auditoría del M3 (#385, pantalla P6): nomenclador, dictamen por
+regla, plazos y vigencias, motivos, zonas y contratos capitados, con la API que
+usan #386–#391: [`parametros-auditoria.md`](parametros-auditoria.md).
 
 Reglas de Compras acordadas con OSTEL (presupuestos 0–5, Gerencia por marca de
 Auditoría, motivo de elección, contactos del proveedor y PDF de la autorización

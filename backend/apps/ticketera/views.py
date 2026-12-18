@@ -4,8 +4,9 @@ API de la ticketera (contrato S29, prefijo `/api/ticketera/`).
 Las vistas solo leen el pedido, piden permiso a `permisos.py`, delegan en
 `motor.py` / `catalogo.py` / `adjuntos.py` y serializan. Convenciones:
 
-- `financiador=<id>` en listados, alta, contexto y configuración. Sin número
-  válido, 400; sin membresía activa (o financiador inexistente), 403.
+- `financiador=<id>` o `institucion=<id>` (exactamente uno) en listados, alta,
+  contexto y configuración (#367). Sin organización, con las dos o sin número
+  válido, 400; sin membresía activa (u organización inexistente o inactiva), 403.
 - Las rutas de detalle resuelven la organización desde el objeto. Un ticket o
   adjunto que el usuario no puede ver responde 404, igual que uno inexistente.
 - Regla violada (`motor.ErrorTicket`): 400 `{"detail": ...}`. Falta de
@@ -13,6 +14,7 @@ Las vistas solo leen el pedido, piden permiso a `permisos.py`, delegan en
 """
 import datetime
 import re
+from types import SimpleNamespace
 
 from django.conf import settings
 from django.core.files.storage import default_storage
@@ -26,9 +28,10 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.response import Response
 
-from apps.financiadores.models import Financiador, MembresiaFinanciador
+from apps.accounts.models import Usuario
 
 from . import adjuntos, catalogo, motor, permisos
+from . import organizacion as org
 from .models import AdjuntoTicket, AreaTicketera, MotivoTicket, Ticket, TipoSolicitante
 from .serializers import (
     TicketeraAreaConfigSerializer, TicketeraAreaEscrituraSerializer, TicketeraComentarioCrearSerializer,
@@ -40,7 +43,11 @@ from .serializers import (
 
 TAG = ["ticketera"]
 VISTAS = ("mios", "bandeja")
-FINANCIADOR = OpenApiParameter("financiador", OpenApiTypes.INT, required=True, description="Id del financiador.")
+ORGANIZACION = [
+    OpenApiParameter("financiador", OpenApiTypes.INT, description="Id del financiador (o `institucion`, no ambos)."),
+    OpenApiParameter("institucion", OpenApiTypes.INT, description="Id de la institución (o `financiador`, no ambos)."),
+]
+ETIQUETA_ORGANIZACION = {org.FINANCIADOR: "el financiador", org.INSTITUCION: "la institución"}
 
 
 class ErrorPedido(APIException):
@@ -59,29 +66,39 @@ def _entero(valor):
         return None
 
 
-def _dato(request, clave):
-    """`request.data[clave]`; un cuerpo que no es un objeto JSON es un 400."""
+def _cuerpo(request):
+    """`request.data`; un cuerpo que no es un objeto JSON es un 400."""
     if not hasattr(request.data, "get"):
         raise ErrorPedido("El cuerpo del pedido debe ser un objeto JSON.")
-    return request.data.get(clave)
+    return request.data
 
 
-def _organizacion(request, valor):
-    """El financiador pedido y el `Alcance` del usuario en él (400 / 403)."""
-    financiador_id = _entero(valor)
-    if financiador_id is None:
-        raise ErrorPedido("Indicá el financiador.")
-    financiador = Financiador.objects.filter(pk=financiador_id, activo=True).first()
-    if financiador is None:
-        raise PermissionDenied("No tenés acceso a la ticketera de este financiador.")
-    return financiador, permisos.requerir_alcance(request.user, financiador.pk)
+def _organizacion(request, origen):
+    """La organización pedida en `origen` y el `Alcance` del usuario en ella (400 / 403).
+
+    `origen` son los parámetros de la URL o el cuerpo: lleva `financiador` o
+    `institucion`, exactamente uno.
+    """
+    pedidas = [tipo for tipo in org.TIPOS if origen.get(tipo) not in (None, "")]
+    if not pedidas:
+        raise ErrorPedido("Indicá el financiador o la institución.")
+    if len(pedidas) > 1:
+        raise ErrorPedido("Indicá una sola organización.")
+    tipo = pedidas[0]
+    organizacion_id = _entero(origen.get(tipo))
+    if organizacion_id is None:
+        raise ErrorPedido(f"Indicá {ETIQUETA_ORGANIZACION[tipo]}.")
+    organizacion = org.Organizacion(tipo, organizacion_id)
+    if org.activa(organizacion) is None:
+        raise PermissionDenied("No tenés acceso a la ticketera de esta organización.")
+    return organizacion, permisos.requerir_alcance(request.user, organizacion)
 
 
-def _organizacion_admin(request, valor):
-    financiador, alcance = _organizacion(request, valor)
+def _organizacion_admin(request, origen):
+    organizacion, alcance = _organizacion(request, origen)
     if not alcance.configura:
         raise PermissionDenied("Solo la administración configura la ticketera.")
-    return financiador
+    return organizacion
 
 
 def _opciones(enumeracion):
@@ -94,11 +111,9 @@ def _validar(clase, request, partial=False):
     return serializador.validated_data
 
 
-def _roles(financiador_id):
-    """usuario id → rol de su membresía activa en el financiador."""
-    return dict(MembresiaFinanciador.objects.filter(
-        financiador_id=financiador_id, activo=True,
-    ).values_list("usuario_id", "rol"))
+def _roles(organizacion):
+    """usuario id → nivel de su membresía activa en la organización."""
+    return org.niveles_de_miembros(organizacion, cuentas_activas=False)
 
 
 class _VistaTicketera:
@@ -117,16 +132,16 @@ class TicketeraContextoViewSet(_VistaTicketera, viewsets.GenericViewSet):
     http_method_names = ["get", "head", "options"]
 
     @extend_schema(tags=TAG, summary="Contexto de la ticketera para armar las pantallas",
-                   parameters=[FINANCIADOR], responses=TicketeraContextoSerializer)
+                   parameters=ORGANIZACION, responses=TicketeraContextoSerializer)
     def list(self, request):
-        financiador, alcance = _organizacion(request, request.query_params.get("financiador"))
-        catalogo.asegurar_catalogo(financiador)
-        areas = list(AreaTicketera.objects.filter(financiador=financiador, activa=True))
+        organizacion, alcance = _organizacion(request, request.query_params)
+        catalogo.asegurar_catalogo(organizacion)
+        areas = list(AreaTicketera.objects.filter(**organizacion.filtro, activa=True))
         motivos = MotivoTicket.objects.filter(
-            financiador=financiador, activo=True, area_destino__activa=True,
+            **organizacion.filtro, activo=True, area_destino__activa=True,
         ).select_related("area_destino").prefetch_related("tipos")
         datos = {
-            "organizacion": {"tipo": "financiador", "id": financiador.pk, "nombre": financiador.nombre},
+            "organizacion": {"tipo": organizacion.tipo, "id": organizacion.id, "nombre": org.nombre(organizacion)},
             "permisos": {
                 "configurar": alcance.configura,
                 "cargar_por_terceros": alcance.carga_por_terceros,
@@ -191,7 +206,7 @@ def _filtrar(qs, parametros):
 
 
 PARAMETROS_LISTADO = [
-    FINANCIADOR,
+    *ORGANIZACION,
     OpenApiParameter("vista", OpenApiTypes.STR, description="`mios` (por defecto) o `bandeja`."),
     OpenApiParameter("estado", OpenApiTypes.STR, description="`recibido`, `en_analisis`, `esperando_dato` o `solucionado`."),
     OpenApiParameter("prioridad", OpenApiTypes.STR, description="`normal` o `alta`."),
@@ -234,9 +249,9 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
         return Response(TicketeraTicketDetalleSerializer(ticket, context={"alcance": alcance}).data, status=codigo)
 
     @staticmethod
-    def _con_archivos(request, financiador_id, operacion):
+    def _con_archivos(request, organizacion, operacion):
         """Guarda los archivos y corre la operación; si falla, no quedan archivos huérfanos."""
-        descriptores = adjuntos.guardar(financiador_id, request.FILES.getlist("archivos"))
+        descriptores = adjuntos.guardar(organizacion, request.FILES.getlist("archivos"))
         try:
             return operacion(descriptores)
         except BaseException:
@@ -246,7 +261,7 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
     @extend_schema(tags=TAG, summary="Lista de tickets (Mis tickets o bandeja)", parameters=PARAMETROS_LISTADO,
                    responses=TicketeraTicketItemSerializer(many=True))
     def list(self, request):
-        _, alcance = _organizacion(request, request.query_params.get("financiador"))
+        _, alcance = _organizacion(request, request.query_params)
         vista = request.query_params.get("vista") or "mios"
         if vista not in VISTAS:
             raise ErrorPedido("La vista debe ser «mios» o «bandeja».")
@@ -261,9 +276,9 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
     @extend_schema(tags=TAG, summary="Alta de un ticket", request=CUERPO_ARCHIVOS(TicketeraTicketCrearSerializer),
                    responses={201: TicketeraTicketDetalleSerializer})
     def create(self, request):
-        financiador, alcance = _organizacion(request, _dato(request, "financiador"))
+        organizacion, alcance = _organizacion(request, _cuerpo(request))
         datos = _validar(TicketeraTicketCrearSerializer, request)
-        motivo = MotivoTicket.objects.filter(pk=datos["motivo"], financiador=financiador).first()
+        motivo = MotivoTicket.objects.filter(pk=datos["motivo"], **organizacion.filtro).first()
         if motivo is None:
             raise motor.ErrorTicket("El motivo no está disponible.")
         tipo = None
@@ -271,8 +286,8 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
             tipo = TipoSolicitante.objects.filter(pk=datos["tipo_solicitante"]).first()
             if tipo is None:
                 raise motor.ErrorTicket("El tipo de solicitante no existe.")
-        ticket = self._con_archivos(request, financiador.pk, lambda archivos: motor.crear(
-            financiador=financiador, usuario=request.user, motivo=motivo, tipo_solicitante=tipo,
+        ticket = self._con_archivos(request, organizacion, lambda archivos: motor.crear(
+            **{organizacion.tipo: organizacion}, usuario=request.user, motivo=motivo, tipo_solicitante=tipo,
             descripcion=datos["descripcion"], canal=datos["canal"],
             solicitante_nombre=datos["solicitante_nombre"],
             solicitante_identificacion=datos["solicitante_identificacion"],
@@ -298,7 +313,7 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
     def comentarios(self, request, pk=None):
         ticket, alcance = self._del_usuario(request, pk)
         datos = _validar(TicketeraComentarioCrearSerializer, request)
-        self._con_archivos(request, ticket.financiador_id, lambda archivos: motor.comentar(
+        self._con_archivos(request, org.de(ticket), lambda archivos: motor.comentar(
             ticket, request.user, datos["texto"], interno=datos["interno"], adjuntos=archivos))
         return self._detalle(ticket.pk, alcance)
 
@@ -308,7 +323,7 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
     def pedir_dato(self, request, pk=None):
         ticket, alcance = self._del_usuario(request, pk)
         datos = _validar(TicketeraPedirDatoSerializer, request)
-        self._con_archivos(request, ticket.financiador_id, lambda archivos: motor.pedir_dato(
+        self._con_archivos(request, org.de(ticket), lambda archivos: motor.pedir_dato(
             ticket, request.user, datos["texto"], adjuntos=archivos))
         return self._detalle(ticket.pk, alcance)
 
@@ -327,7 +342,7 @@ class TicketeraTicketViewSet(_VistaTicketera, viewsets.GenericViewSet):
     def derivar(self, request, pk=None):
         ticket, alcance = self._del_usuario(request, pk)
         datos = _validar(TicketeraDerivarSerializer, request)
-        area = AreaTicketera.objects.filter(pk=datos["area"], financiador_id=ticket.financiador_id).first()
+        area = AreaTicketera.objects.filter(pk=datos["area"], **org.de(ticket).filtro).first()
         motor.derivar(ticket, request.user, area, datos["motivo"])
         return self._detalle(ticket.pk, alcance)
 
@@ -376,34 +391,34 @@ class TicketeraAreaViewSet(_VistaTicketera, viewsets.GenericViewSet):
         areas = AreaTicketera.objects.filter(pk__in=[a.pk for a in areas] if many else [areas.pk]) \
             .prefetch_related("integrantes__usuario", "integrantes__rol", "roles")
         areas = list(areas)
-        roles = _roles(areas[0].financiador_id) if areas else {}
+        roles = _roles(org.de(areas[0])) if areas else {}
         datos = TicketeraAreaConfigSerializer(areas, many=True, context={"roles": roles}).data
         return datos if many else datos[0]
 
     def _del_admin(self, request, pk):
-        area = AreaTicketera.objects.filter(pk=_entero(pk), financiador__isnull=False).first()
+        area = AreaTicketera.objects.filter(pk=_entero(pk)).first()
         if area is None:
             raise NotFound()
-        if not permisos.requerir_alcance(request.user, area.financiador_id).configura:
+        if not permisos.requerir_alcance(request.user, org.de(area)).configura:
             raise PermissionDenied("Solo la administración configura la ticketera.")
         return area
 
-    @extend_schema(tags=TAG, summary="Áreas de la ticketera (incluye inactivas)", parameters=[FINANCIADOR],
+    @extend_schema(tags=TAG, summary="Áreas de la ticketera (incluye inactivas)", parameters=ORGANIZACION,
                    responses=TicketeraAreaConfigSerializer(many=True))
     def list(self, request):
-        financiador = _organizacion_admin(request, request.query_params.get("financiador"))
-        catalogo.asegurar_catalogo(financiador)
-        areas = AreaTicketera.objects.filter(financiador=financiador)
+        organizacion = _organizacion_admin(request, request.query_params)
+        catalogo.asegurar_catalogo(organizacion)
+        areas = AreaTicketera.objects.filter(**organizacion.filtro)
         return Response(self._salida(areas, many=True))
 
     @extend_schema(tags=TAG, summary="Crea un área", request=TicketeraAreaEscrituraSerializer,
                    responses={201: TicketeraAreaConfigSerializer})
     def create(self, request):
-        financiador = _organizacion_admin(request, _dato(request, "financiador"))
+        organizacion = _organizacion_admin(request, _cuerpo(request))
         datos = _validar(TicketeraAreaEscrituraSerializer, request)
-        catalogo.asegurar_catalogo(financiador)
+        catalogo.asegurar_catalogo(organizacion)
         with transaction.atomic():
-            area = catalogo.crear_area(financiador, nombre=datos.get("nombre"), activa=datos.get("activa", True))
+            area = catalogo.crear_area(organizacion, nombre=datos.get("nombre"), activa=datos.get("activa", True))
             if datos.get("integrantes") is not None or datos.get("roles") is not None:
                 catalogo.actualizar_area(area, integrantes=datos.get("integrantes"), roles=datos.get("roles"))
         return Response(self._salida(area), status=status.HTTP_201_CREATED)
@@ -429,18 +444,18 @@ class TicketeraParametrosViewSet(_VistaTicketera, viewsets.GenericViewSet):
     serializer_class = TicketeraParametrosSerializer
     http_method_names = ["get", "post", "head", "options"]
 
-    @extend_schema(tags=TAG, summary="Parámetros de la ticketera (solo administración)", parameters=[FINANCIADOR],
+    @extend_schema(tags=TAG, summary="Parámetros de la ticketera (solo administración)", parameters=ORGANIZACION,
                    responses=TicketeraParametrosSerializer)
     def list(self, request):
-        financiador = _organizacion_admin(request, request.query_params.get("financiador"))
-        return Response({"dias_alerta_sin_tomar": catalogo.dias_alerta_sin_tomar(financiador)})
+        organizacion = _organizacion_admin(request, request.query_params)
+        return Response({"dias_alerta_sin_tomar": catalogo.dias_alerta_sin_tomar(organizacion)})
 
-    @extend_schema(tags=TAG, summary="Cambia los parámetros de la ticketera (reemplaza el registro)", parameters=[FINANCIADOR],
+    @extend_schema(tags=TAG, summary="Cambia los parámetros de la ticketera (reemplaza el registro)", parameters=ORGANIZACION,
                    request=TicketeraParametrosSerializer, responses=TicketeraParametrosSerializer)
     def create(self, request):
-        financiador = _organizacion_admin(request, request.query_params.get("financiador"))
+        organizacion = _organizacion_admin(request, request.query_params)
         datos = _validar(TicketeraParametrosSerializer, request)
-        dias = catalogo.actualizar_parametros(financiador, datos["dias_alerta_sin_tomar"])
+        dias = catalogo.actualizar_parametros(organizacion, datos["dias_alerta_sin_tomar"])
         return Response({"dias_alerta_sin_tomar": dias})
 
 
@@ -457,38 +472,38 @@ class TicketeraMotivoViewSet(_VistaTicketera, viewsets.GenericViewSet):
         return datos if many else datos[0]
 
     def _del_admin(self, request, pk):
-        motivo = MotivoTicket.objects.filter(pk=_entero(pk), financiador__isnull=False).first()
+        motivo = MotivoTicket.objects.filter(pk=_entero(pk)).first()
         if motivo is None:
             raise NotFound()
-        if not permisos.requerir_alcance(request.user, motivo.financiador_id).configura:
+        if not permisos.requerir_alcance(request.user, org.de(motivo)).configura:
             raise PermissionDenied("Solo la administración configura la ticketera.")
         return motivo
 
     @staticmethod
-    def _area(datos, financiador_id):
+    def _area(datos, organizacion):
         """El área pedida dentro de la organización; None si no se pidió ninguna."""
         if datos.get("area_destino") is None:
             return None
-        area = AreaTicketera.objects.filter(pk=datos["area_destino"], financiador_id=financiador_id).first()
+        area = AreaTicketera.objects.filter(pk=datos["area_destino"], **organizacion.filtro).first()
         if area is None:
             raise ErrorPedido("El área de destino no existe en esta organización.")
         return area
 
-    @extend_schema(tags=TAG, summary="Motivos de la ticketera (incluye inactivos)", parameters=[FINANCIADOR],
+    @extend_schema(tags=TAG, summary="Motivos de la ticketera (incluye inactivos)", parameters=ORGANIZACION,
                    responses=TicketeraMotivoConfigSerializer(many=True))
     def list(self, request):
-        financiador = _organizacion_admin(request, request.query_params.get("financiador"))
-        catalogo.asegurar_catalogo(financiador)
-        return Response(self._salida(MotivoTicket.objects.filter(financiador=financiador), many=True))
+        organizacion = _organizacion_admin(request, request.query_params)
+        catalogo.asegurar_catalogo(organizacion)
+        return Response(self._salida(MotivoTicket.objects.filter(**organizacion.filtro), many=True))
 
     @extend_schema(tags=TAG, summary="Crea un motivo", request=TicketeraMotivoEscrituraSerializer,
                    responses={201: TicketeraMotivoConfigSerializer})
     def create(self, request):
-        financiador = _organizacion_admin(request, _dato(request, "financiador"))
+        organizacion = _organizacion_admin(request, _cuerpo(request))
         datos = _validar(TicketeraMotivoEscrituraSerializer, request)
-        catalogo.asegurar_catalogo(financiador)
+        catalogo.asegurar_catalogo(organizacion)
         motivo = catalogo.crear_motivo(
-            financiador, nombre=datos.get("nombre"), area_destino=self._area(datos, financiador.pk),
+            organizacion, nombre=datos.get("nombre"), area_destino=self._area(datos, organizacion),
             tipos=datos.get("tipos"), activo=datos.get("activo", True))
         return Response(self._salida(motivo), status=status.HTTP_201_CREATED)
 
@@ -502,7 +517,7 @@ class TicketeraMotivoViewSet(_VistaTicketera, viewsets.GenericViewSet):
         motivo = self._del_admin(request, pk)
         datos = _validar(TicketeraMotivoEscrituraSerializer, request, partial=True)
         motivo = catalogo.actualizar_motivo(
-            motivo, nombre=datos.get("nombre"), area_destino=self._area(datos, motivo.financiador_id),
+            motivo, nombre=datos.get("nombre"), area_destino=self._area(datos, org.de(motivo)),
             tipos=datos.get("tipos"), activo=datos.get("activo"))
         return Response(self._salida(motivo))
 
@@ -513,11 +528,14 @@ class TicketeraUsuarioViewSet(_VistaTicketera, viewsets.GenericViewSet):
     serializer_class = TicketeraUsuarioSerializer
     http_method_names = ["get", "head", "options"]
 
-    @extend_schema(tags=TAG, summary="Miembros activos del financiador (solo administración)",
-                   parameters=[FINANCIADOR], responses=TicketeraUsuarioSerializer(many=True))
+    @extend_schema(tags=TAG, summary="Miembros activos de la organización (solo administración)",
+                   parameters=ORGANIZACION, responses=TicketeraUsuarioSerializer(many=True))
     def list(self, request):
-        financiador = _organizacion_admin(request, request.query_params.get("financiador"))
-        membresias = MembresiaFinanciador.objects.filter(
-            financiador=financiador, activo=True, usuario__is_active=True).select_related("usuario")
-        membresias = sorted(membresias, key=lambda m: (nombre_de(m.usuario).lower(), m.usuario_id))
-        return Response(TicketeraUsuarioSerializer(membresias, many=True).data)
+        organizacion = _organizacion_admin(request, request.query_params)
+        niveles = org.niveles_de_miembros(organizacion)
+        miembros = [
+            SimpleNamespace(usuario_id=usuario.pk, usuario=usuario, rol=niveles[usuario.pk])
+            for usuario in Usuario.objects.filter(pk__in=niveles)
+        ]
+        miembros.sort(key=lambda m: (nombre_de(m.usuario).lower(), m.usuario_id))
+        return Response(TicketeraUsuarioSerializer(miembros, many=True).data)

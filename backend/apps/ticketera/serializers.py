@@ -184,6 +184,7 @@ class TicketeraTicketCrearSerializer(serializers.Serializer):
     """Alta (multipart o JSON). Los archivos los valida `adjuntos.guardar`."""
 
     financiador = serializers.IntegerField(required=False)
+    institucion = serializers.IntegerField(required=False)
     tipo_solicitante = serializers.IntegerField(required=False, allow_null=True)
     motivo = serializers.IntegerField()
     descripcion = serializers.CharField(required=False, allow_blank=True, default="")
@@ -339,6 +340,7 @@ class TicketeraParametrosSerializer(serializers.Serializer):
 
 class TicketeraAreaEscrituraSerializer(serializers.Serializer):
     financiador = serializers.IntegerField(required=False)
+    institucion = serializers.IntegerField(required=False)
     nombre = serializers.CharField(required=False, allow_blank=True)
     activa = serializers.BooleanField(required=False)
     roles = TicketeraRolEscrituraSerializer(many=True, required=False)
@@ -359,6 +361,7 @@ class TicketeraMotivoConfigSerializer(serializers.Serializer):
 
 class TicketeraMotivoEscrituraSerializer(serializers.Serializer):
     financiador = serializers.IntegerField(required=False)
+    institucion = serializers.IntegerField(required=False)
     nombre = serializers.CharField(required=False, allow_blank=True)
     area_destino = serializers.IntegerField(required=False, allow_null=True)
     tipos = serializers.ListField(child=serializers.IntegerField(), required=False)

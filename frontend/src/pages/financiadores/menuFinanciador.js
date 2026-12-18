@@ -20,6 +20,7 @@ export const SECCIONES = [
   { key: "actividad", label: "Actividad en hospitales", icon: "activity" },
   { key: "fin-cobertura", label: "Fin de cobertura", icon: "power" },
   { key: "convenios", label: "Convenios", icon: "building" },
+  { key: "parametros-auditoria", label: "Parámetros de auditoría", icon: "workflow" },
   { key: "usuarios", label: "Usuarios", icon: "users" },
   { key: "catalogo", label: "Catálogo común", icon: "cube" },
 ];
@@ -39,6 +40,7 @@ export function itemsFinanciador({ organizacion, plataforma, sufijo }) {
   // El servidor devuelve el rol real, o admin para el superusuario efectivo.
   const miembro = Object.hasOwn(ROLES, organizacion?.rol);
   return SECCIONES.filter((item) => item.menu !== false && (item.key === "catalogo" ? plataforma :
+    item.key === "parametros-auditoria" ? organizacion?.rol === "admin" :
     item.key === "usuarios" ? organizacion?.rol === "admin" || plataforma && organizacion?.puede_designar_admin_inicial === true : miembro))
     .map((item) => ({ ...item, to: `/financiadores/${item.key}${item.key === "catalogo" ? "" : sufijo}` }));
 }

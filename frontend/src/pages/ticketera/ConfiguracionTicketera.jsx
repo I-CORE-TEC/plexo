@@ -9,31 +9,31 @@ import {
   actualizarArea, actualizarMotivo, claveTicketera, crearArea, crearMotivo,
   guardarParametros, listarAreas, listarMotivos, obtenerParametros, usuariosTicketera,
 } from "@/api/ticketera";
-import { errorFinanciador } from "@/api/financiadores";
-import { ROLES } from "../financiadores/menuFinanciador";
 import {
   areasDestino, cuerpoArea, cuerpoMotivo, formularioArea, formularioMotivo, idUsuario, marcarCoordinador,
   miembrosDisponibles, puedeDesactivarArea, puedeEditarActivoMotivo, quitarRol, renombrarRol, validarArea,
   validarDiasAlerta, validarMotivo,
 } from "./configuracion";
+import { errorTicketera } from "./componentes";
+import { NIVELES } from "./logicaTicketera";
 
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
 function AlertaServidor({ error }) {
   if (!error) return null;
-  return <div role="alert" className="mb-4 rounded-md border border-borde bg-badge-error-bg p-3 text-sm text-badge-error-fg">{errorFinanciador(error)}</div>;
+  return <div role="alert" className="mb-4 rounded-md border border-borde bg-badge-error-bg p-3 text-sm text-badge-error-fg">{errorTicketera(error)}</div>;
 }
 
-function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
+function DialogoArea({ area, organizacion, usuarioId, onClose, onGuardada }) {
   const formId = useId();
   const [form, setForm] = useState(() => formularioArea(area));
   const [errores, setErrores] = useState({});
   const miembros = useQuery({
-    queryKey: claveTicketera(usuarioId, financiadorId, "config", "miembros"),
-    queryFn: () => usuariosTicketera(financiadorId),
+    queryKey: claveTicketera(usuarioId, organizacion, "config", "miembros"),
+    queryFn: () => usuariosTicketera(organizacion),
   });
   const guardar = useMutation({
-    mutationFn: (cuerpo) => (area ? actualizarArea(area.id, cuerpo) : crearArea(financiadorId, cuerpo)),
+    mutationFn: (cuerpo) => (area ? actualizarArea(area.id, cuerpo) : crearArea(organizacion, cuerpo)),
     onSuccess: onGuardada,
   });
   const bloqueadaActiva = !puedeDesactivarArea(area);
@@ -100,7 +100,7 @@ function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
       <section aria-labelledby={`${formId}-integrantes`} className="space-y-3">
         <h3 id={`${formId}-integrantes`} className="text-base font-semibold text-texto-suave">Integrantes</h3>
         {miembros.isLoading ? <Spinner label="Cargando personas…" /> : miembros.error ? <div role="alert" className="rounded-md border border-borde bg-badge-error-bg p-3 text-sm text-badge-error-fg">
-          <p>{errorFinanciador(miembros.error)}</p>
+          <p>{errorTicketera(miembros.error)}</p>
           <Button type="button" className="mt-2" size="sm" variant="secondary" onClick={() => miembros.refetch()}>Reintentar</Button>
         </div> : <Field label="Agregar integrante" hint={disponibles.length ? "Solo personas con acceso activo a esta organización." : "No quedan personas con acceso activo para agregar."}>
           <Select aria-label="Agregar integrante" value="" disabled={!disponibles.length} onChange={(e) => agregar(e.target.value)}>
@@ -114,7 +114,7 @@ function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
             {form.integrantes.map((i) => <li key={i.usuario} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-3 sm:grid-cols-[minmax(0,1fr)_11rem_8.5rem_auto]">
               <div className="col-span-2 min-w-0 sm:col-span-1">
                 <div className="truncate font-medium text-texto">{i.nombre}</div>
-                <div className="truncate text-sm text-texto-debil">{i.email} · {ROLES[i.rol] || i.rol}</div>
+                <div className="truncate text-sm text-texto-debil">{i.email} · {NIVELES[i.rol] || i.rol}</div>
               </div>
               <Select className="col-span-2 w-full sm:col-span-1" aria-label={`Rol de ${i.nombre}`} value={i.rolArea || ""} onChange={(e) => asignarRol(i.usuario, e.target.value)}>
                 <option value="">Sin rol</option>
@@ -131,16 +131,16 @@ function DialogoArea({ area, financiadorId, usuarioId, onClose, onGuardada }) {
   </Modal>;
 }
 
-function TarjetaParametros({ financiadorId, usuarioId }) {
+function TarjetaParametros({ organizacion, usuarioId }) {
   const qc = useQueryClient();
   const id = useId();
-  const clave = claveTicketera(usuarioId, financiadorId, "config", "parametros");
-  const parametros = useQuery({ queryKey: clave, queryFn: () => obtenerParametros(financiadorId) });
+  const clave = claveTicketera(usuarioId, organizacion, "config", "parametros");
+  const parametros = useQuery({ queryKey: clave, queryFn: () => obtenerParametros(organizacion) });
   const [texto, setTexto] = useState(null); // null: sin editar, se muestra el valor del servidor
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const guardar = useMutation({
-    mutationFn: (dias) => guardarParametros(financiadorId, { dias_alerta_sin_tomar: dias }),
+    mutationFn: (dias) => guardarParametros(organizacion, { dias_alerta_sin_tomar: dias }),
     onSuccess: (datos) => {
       qc.setQueryData(clave, datos);
       setTexto(null);
@@ -176,12 +176,12 @@ function TarjetaParametros({ financiadorId, usuarioId }) {
   </Card>;
 }
 
-function DialogoMotivo({ motivo, areas, tipos, financiadorId, onClose, onGuardado }) {
+function DialogoMotivo({ motivo, areas, tipos, organizacion, onClose, onGuardado }) {
   const formId = useId();
   const [form, setForm] = useState(() => formularioMotivo(motivo));
   const [errores, setErrores] = useState({});
   const guardar = useMutation({
-    mutationFn: (cuerpo) => (motivo ? actualizarMotivo(motivo.id, cuerpo) : crearMotivo(financiadorId, cuerpo)),
+    mutationFn: (cuerpo) => (motivo ? actualizarMotivo(motivo.id, cuerpo) : crearMotivo(organizacion, cuerpo)),
     onSuccess: onGuardado,
   });
   const protegido = !puedeEditarActivoMotivo(motivo);
@@ -231,18 +231,18 @@ function DialogoMotivo({ motivo, areas, tipos, financiadorId, onClose, onGuardad
   </Modal>;
 }
 
-export default function ConfiguracionTicketera({ financiadorId, contexto, usuarioId }) {
+export default function ConfiguracionTicketera({ organizacion, contexto, usuarioId }) {
   const qc = useQueryClient();
   const [dialogo, setDialogo] = useState(null); // { tipo: "area" | "motivo", item }
   const [aviso, setAviso] = useState("");
   const tipos = contexto?.tipos_solicitante || [];
   const areas = useQuery({
-    queryKey: claveTicketera(usuarioId, financiadorId, "config", "areas"),
-    queryFn: () => listarAreas(financiadorId),
+    queryKey: claveTicketera(usuarioId, organizacion, "config", "areas"),
+    queryFn: () => listarAreas(organizacion),
   });
   const motivos = useQuery({
-    queryKey: claveTicketera(usuarioId, financiadorId, "config", "motivos"),
-    queryFn: () => listarMotivos(financiadorId),
+    queryKey: claveTicketera(usuarioId, organizacion, "config", "motivos"),
+    queryFn: () => listarMotivos(organizacion),
   });
   const nombreArea = useMemo(() => new Map((areas.data || []).map((a) => [a.id, a])), [areas.data]);
   const nombreTipo = useMemo(() => new Map(tipos.map((t) => [t.id, t.nombre])), [tipos]);
@@ -250,7 +250,7 @@ export default function ConfiguracionTicketera({ financiadorId, contexto, usuari
   const guardado = (mensaje) => async () => {
     setDialogo(null);
     setAviso(mensaje);
-    await qc.invalidateQueries({ queryKey: claveTicketera(usuarioId, financiadorId) });
+    await qc.invalidateQueries({ queryKey: claveTicketera(usuarioId, organizacion) });
   };
   const abrir = (tipo, item = null) => { setAviso(""); setDialogo({ tipo, item }); };
 
@@ -314,11 +314,11 @@ export default function ConfiguracionTicketera({ financiadorId, contexto, usuari
             </ul>}
     </Card>
 
-    <TarjetaParametros financiadorId={financiadorId} usuarioId={usuarioId} />
+    <TarjetaParametros organizacion={organizacion} usuarioId={usuarioId} />
 
-    {dialogo?.tipo === "area" && <DialogoArea key={dialogo.item?.id ?? "nueva"} area={dialogo.item} financiadorId={financiadorId} usuarioId={usuarioId}
+    {dialogo?.tipo === "area" && <DialogoArea key={dialogo.item?.id ?? "nueva"} area={dialogo.item} organizacion={organizacion} usuarioId={usuarioId}
       onClose={() => setDialogo(null)} onGuardada={guardado("Área guardada.")} />}
-    {dialogo?.tipo === "motivo" && <DialogoMotivo key={dialogo.item?.id ?? "nuevo"} motivo={dialogo.item} areas={areas.data || []} tipos={tipos} financiadorId={financiadorId}
+    {dialogo?.tipo === "motivo" && <DialogoMotivo key={dialogo.item?.id ?? "nuevo"} motivo={dialogo.item} areas={areas.data || []} tipos={tipos} organizacion={organizacion}
       onClose={() => setDialogo(null)} onGuardado={guardado("Motivo guardado.")} />}
   </div>;
 }

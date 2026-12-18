@@ -29,6 +29,8 @@
       "docs/funcionalidades/financiadores-cobertura/README.md",
       "backend/apps/financiadores/test_autorizaciones.py",
       "backend/apps/financiadores/test_autorizaciones_manuales.py",
+      "backend/apps/financiadores/test_circuito_autorizaciones.py",
+      "docs/funcionalidades/financiadores-cobertura/autorizaciones-etapas.md",
       "backend/apps/financiadores/test_compras.py",
       "backend/apps/financiadores/test_entrega_compra.py",
       "backend/apps/financiadores/test_factura_compra.py",

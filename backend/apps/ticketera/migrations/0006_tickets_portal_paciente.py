@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('portal', '0003_alter_eventoportal_tipo'),
-        ('ticketera', '0004_roles_genericos'),
+        ('ticketera', '0005_bandeja_institucion'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

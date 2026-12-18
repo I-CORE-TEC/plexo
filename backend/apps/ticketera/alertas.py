@@ -4,27 +4,28 @@ import datetime
 from django.db import transaction
 from django.utils import timezone
 
+from apps.accounts.models import Usuario
 from apps.casos.models import Notificacion
-from apps.financiadores.models import MembresiaFinanciador
 
 from . import motor
+from . import organizacion as org
 from .models import ConfiguracionTicketera, IntegranteArea, Ticket
 
 DIAS_POR_DEFECTO = ConfiguracionTicketera._meta.get_field("dias_alerta_sin_tomar").default
 
 
 def _destinatarios(ticket):
-    """Integrantes con el rol coordinador del área; si no hay, los admin activos."""
-    activos = MembresiaFinanciador.objects.filter(
-        financiador_id=ticket.financiador_id, activo=True, usuario__is_active=True)
+    """Integrantes con el rol coordinador del área; si no hay, los admin activos de la organización."""
+    niveles = org.niveles_de_miembros(org.de(ticket))
     coordinadores = IntegranteArea.objects.filter(
         area_id=ticket.area_id, rol__coordinador=True,
-        usuario_id__in=activos.values("usuario_id"), usuario__is_active=True,
+        usuario_id__in=list(niveles), usuario__is_active=True,
     ).select_related("usuario")
     usuarios = [i.usuario for i in coordinadores]
     if usuarios:
         return usuarios
-    return [m.usuario for m in activos.filter(rol="admin").select_related("usuario")]
+    admins = [usuario_id for usuario_id, nivel in niveles.items() if nivel == "admin"]
+    return list(Usuario.objects.filter(pk__in=admins).order_by("pk"))
 
 
 def _dias(n):
@@ -37,15 +38,13 @@ def alertar_sin_tomar(ahora=None):
     Idempotente: una sola alerta por llegada al área (`alerta_sin_tomar_en`).
     """
     ahora = ahora or timezone.now()
-    dias = dict(ConfiguracionTicketera.objects.filter(financiador__isnull=False)
-                .values_list("financiador_id", "dias_alerta_sin_tomar"))
+    dias = {org.de(c): c.dias_alerta_sin_tomar for c in ConfiguracionTicketera.objects.all()}
     pendientes = Ticket.objects.filter(
-        financiador__isnull=False, estado=Ticket.Estado.RECIBIDO, tomado_por__isnull=True,
-        alerta_sin_tomar_en__isnull=True,
+        estado=Ticket.Estado.RECIBIDO, tomado_por__isnull=True, alerta_sin_tomar_en__isnull=True,
     ).select_related("area").order_by("pk")
     avisados = 0
     for ticket in pendientes:
-        plazo = datetime.timedelta(days=dias.get(ticket.financiador_id, DIAS_POR_DEFECTO))
+        plazo = datetime.timedelta(days=dias.get(org.de(ticket), DIAS_POR_DEFECTO))
         if ticket.en_area_desde > ahora - plazo:
             continue
         with transaction.atomic():
@@ -58,7 +57,7 @@ def alertar_sin_tomar(ahora=None):
             Notificacion.objects.bulk_create([
                 Notificacion(
                     usuario=u, titulo=f"Ticket {ticket.codigo} sin tomar",
-                    enlace=f"/financiadores/tickets/{ticket.pk}",
+                    enlace=org.enlace_ticket(ticket),
                     detalle=f"Lleva {_dias(transcurridos)} en {ticket.area.nombre} sin que nadie lo tome."[:255])
                 for u in destinatarios
             ])

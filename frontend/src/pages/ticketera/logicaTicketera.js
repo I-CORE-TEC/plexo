@@ -106,3 +106,18 @@ export function textoTomado(ticket, formato) {
   }
   return ticket?.en_area_desde ? `Sin tomar · en el área desde ${formato(ticket.en_area_desde)}` : "Sin tomar";
 }
+
+// Organización dueña de la mesa de entradas: `{ tipo: "financiador" | "institucion", id }`.
+// El tipo es la clave del parámetro (`financiador=5` o `institucion=5`) y de la cache, así
+// un financiador y una institución con el mismo id nunca comparten datos ni enlaces.
+export const parametrosOrganizacion = (organizacion) => ({ [organizacion.tipo]: organizacion.id });
+
+export const claveOrganizacion = (organizacion) => `${organizacion.tipo}:${organizacion.id}`;
+
+export function consultaOrganizacion(organizacion, extra = {}) {
+  const parametros = new URLSearchParams(Object.entries({ ...parametrosOrganizacion(organizacion), ...extra }).map(([k, v]) => [k, String(v)]));
+  return parametros.toString();
+}
+
+// Nivel de la persona en la mesa de entradas (el servidor lo informa igual para ambos tipos de organización).
+export const NIVELES = { admin: "Administración", operador: "Operación", auditor: "Sólo lectura" };

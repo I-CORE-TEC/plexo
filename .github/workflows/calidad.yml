@@ -57,10 +57,13 @@ jobs:
         run: node --test src/clientes/perfiles.test.mjs src/clientes/indexHtml.test.mjs src/clientes/ostel/ostel-dial.test.mjs
 
       - name: Armazón y componentes compartidos (auditoría #325)
-        run: node --test src/lib/tituloDocumento.test.mjs src/lib/paginacion.test.mjs src/pages/financiadores/menuFinanciador.test.js src/lib/plazoAutorizacion.test.mjs src/lib/altaAfiliado.test.mjs
+        run: node --test src/lib/tituloDocumento.test.mjs src/lib/paginacion.test.mjs src/pages/financiadores/menuFinanciador.test.js src/pages/financiadores/parametrosAuditoria.test.mjs src/lib/plazoAutorizacion.test.mjs src/lib/altaAfiliado.test.mjs
 
       - name: Ticketera (#345)
         run: node --test src/pages/ticketera/logicaTicketera.test.mjs src/pages/ticketera/configuracion.test.mjs
+
+      - name: Circuito de autorizaciones entre áreas (#383)
+        run: node --test src/pages/financiadores/circuito/circuito.test.mjs
 
       - name: Auditor de clases
         # Tailwind escanea el código como texto: una clase mal escrita no rompe el

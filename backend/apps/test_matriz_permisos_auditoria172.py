@@ -43,7 +43,7 @@ PERMISO_EN_CODIGO = {
     "reportes-finanzas": "ConsultaReporte.fuentes(): gastos_en_alcance_financiero y 403 por institución/área.",
     "procesamiento-finanzas": "ConsultaReporte.fuentes(): mismo control que reportes-finanzas.",
     "reportes-costos": "list() exige admin financiero o concesión en la institución/área pedida (403).",
-    **{f"ticketera/{recurso}": "permisos.requerir_alcance por financiador (403) y alcance_de_ticket (404) por objeto; configuración y usuarios solo admin."
+    **{f"ticketera/{recurso}": "permisos.requerir_alcance por organización: financiador o institución (403) y alcance_de_ticket (404) por objeto; configuración y usuarios solo admin."
        for recurso in ("contexto", "tickets", "adjuntos", "areas", "motivos", "usuarios", "parametros")},
 }
 
@@ -76,13 +76,13 @@ SIN_ALCANCE_EN_QUERYSET = {
     "procesamiento-finanzas": "Estado de procesamiento: fuentes() filtra por institución autorizada.",
     "reportes-costos": "Reporte agregado: list() valida la institución y el área del pedido.",
     "simulaciones": "Solo superusuario (SoloSuperusuario); cada sesión filtrada por superusuario=request.user.",
-    "ticketera/contexto": "Una organización: el financiador pedido, con membresía activa (requerir_alcance).",
-    "ticketera/tickets": "Por financiador y objeto: tickets_visibles (listado) y alcance_de_ticket (detalle y acciones, 404 si no lo ve).",
+    "ticketera/contexto": "Una organización: el financiador o la institución pedida, con membresía activa (requerir_alcance).",
+    "ticketera/tickets": "Por organización y objeto: tickets_visibles (listado) y alcance_de_ticket (detalle y acciones, 404 si no lo ve).",
     "ticketera/adjuntos": "Por objeto: puede_descargar (alcance_de_ticket y visibilidad del comentario), 404 si no.",
-    "ticketera/areas": "Por financiador del objeto: requerir_alcance + configura (solo admin).",
-    "ticketera/motivos": "Por financiador del objeto: requerir_alcance + configura (solo admin).",
-    "ticketera/parametros": "Una organización: el financiador pedido, solo admin (requerir_alcance + configura).",
-    "ticketera/usuarios": "Membresías del financiador pedido, solo admin (requerir_alcance + configura).",
+    "ticketera/areas": "Por organización del objeto: requerir_alcance + configura (solo admin).",
+    "ticketera/motivos": "Por organización del objeto: requerir_alcance + configura (solo admin).",
+    "ticketera/parametros": "Una organización: el financiador o la institución pedida, solo admin (requerir_alcance + configura).",
+    "ticketera/usuarios": "Membresías de la organización pedida (financiador o institución), solo admin (requerir_alcance + configura).",
 }
 
 # Acciones que bajan el permiso de la vista a IsAuthenticated/AllowAny.

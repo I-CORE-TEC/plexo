@@ -307,13 +307,13 @@ class AutoriaTests(PortalBase):
 
 
 class MigracionTests(TransactionTestCase):
-    """0005 va y vuelve sin tocar los tickets existentes del core."""
+    """0006 va y vuelve sin tocar los tickets existentes del core."""
 
     def test_ida_y_vuelta_conserva_los_tickets_del_core(self):
         ejecutor = MigrationExecutor(connection)
         try:
-            ejecutor.migrate([("ticketera", "0004_roles_genericos")])
-            apps = MigrationExecutor(connection).loader.project_state([("ticketera", "0004_roles_genericos")]).apps
+            ejecutor.migrate([("ticketera", "0005_bandeja_institucion")])
+            apps = MigrationExecutor(connection).loader.project_state([("ticketera", "0005_bandeja_institucion")]).apps
             Fin = apps.get_model("financiadores", "Financiador")
             User = apps.get_model("accounts", "Usuario")
             Area, Motivo = apps.get_model("ticketera", "AreaTicketera"), apps.get_model("ticketera", "MotivoTicket")
@@ -326,13 +326,13 @@ class MigracionTests(TransactionTestCase):
             ticket = T.objects.create(financiador=fin, numero=1, tipo_solicitante=tipo, motivo=motivo, area=area,
                                       descripcion="Prueba", solicitante_nombre="Persona", creado_por=usuario)
 
-            MigrationExecutor(connection).migrate([("ticketera", "0005_tickets_portal_paciente")])
+            MigrationExecutor(connection).migrate([("ticketera", "0006_tickets_portal_paciente")])
             T5 = MigrationExecutor(connection).loader.project_state(
-                [("ticketera", "0005_tickets_portal_paciente")]).apps.get_model("ticketera", "Ticket")
+                [("ticketera", "0006_tickets_portal_paciente")]).apps.get_model("ticketera", "Ticket")
             self.assertEqual(T5.objects.filter(pk=ticket.pk).values_list("creado_por_id", "cuenta_paciente_id").get(),
                              (usuario.pk, None))
 
-            MigrationExecutor(connection).migrate([("ticketera", "0004_roles_genericos")])
+            MigrationExecutor(connection).migrate([("ticketera", "0005_bandeja_institucion")])
             self.assertEqual(T.objects.get(pk=ticket.pk).creado_por_id, usuario.pk)
         finally:
             MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
