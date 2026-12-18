@@ -141,6 +141,8 @@ class PrestacionComun(models.Model):
     categoria = models.CharField(max_length=80)
     tipo_producto_compra = models.CharField(max_length=16, choices=TipoProductoCompra.choices, blank=True, default="", db_default="")
     activo = models.BooleanField(default=True)
+    # Alta por importación del Nomenclador (#385); nulo para lo cargado a mano.
+    importacion_nomenclador = models.ForeignKey("financiadores.ImportacionNomenclador", null=True, blank=True, on_delete=models.PROTECT, related_name="altas")
 
     class Meta:
         ordering = ["codigo"]
@@ -173,6 +175,9 @@ class ReglaCobertura(models.Model):
     periodo = models.CharField(max_length=4, choices=[("mes", "Mes calendario"), ("anio", "Año calendario")], default="anio")
     vigente_desde = models.DateField()
     requiere_autorizacion = models.BooleanField(default=False)
+    # #385 (R10, D3): Auditoría Administrativa resuelve sola; si no, dictamina el área (vacío = Auditoría Médica).
+    sin_dictamen = models.BooleanField(default=False, db_default=False)
+    area_dictamen = models.CharField(max_length=20, blank=True, default="", db_default="", choices=[("medica", "Auditoría Médica"), ("odontologica", "Auditoría Odontológica"), ("servicio_social", "Servicio Social")])
     creado = models.DateTimeField(auto_now_add=True)
     creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
 
@@ -1177,3 +1182,7 @@ class EventoLegajoSurge(models.Model):
 
     class Meta:
         ordering = ["-pk"]
+
+
+# Parámetros de auditoría (#385) en su propio módulo para no pisar a las ramas hermanas del M3.
+from .models_auditoria import *  # noqa: E402,F401,F403

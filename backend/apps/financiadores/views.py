@@ -36,6 +36,8 @@ from .ordenes_compra_api import OrdenesCompraMixin
 from .entrega_compra_api import EntregaCompraMixin
 from .factura_compra_api import PagoProveedorCompraMixin
 from .recupero_surge_api import RecuperoSurgeMixin
+from .auditoria_parametros_api import ParametrosAuditoriaMixin
+from .auditoria_parametros import validar_dictamen_regla
 from .permisos import plataforma, rol_financiador, puede_designar_admin_inicial, requerir_consultar_historia_clinica, requerir_financiador
 from .services import auditar, registrar_afiliado, registrar_consumo_externo, corregir_consumo, corregir_identidad
 from . import fin_cobertura, vigencias
@@ -127,7 +129,7 @@ class CoberturaBaseViewSet(viewsets.GenericViewSet):
     resumen=extend_schema(responses=OpenApiTypes.OBJECT),
     plazo_autorizacion=extend_schema(request=OpenApiTypes.OBJECT, responses=s.ConvenioSerializer),
 )
-class FinanciadorViewSet(RecuperoSurgeMixin, PagoProveedorCompraMixin, EntregaCompraMixin, OrdenesCompraMixin, ComprasMixin, ProveedoresMixin, NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
+class FinanciadorViewSet(ParametrosAuditoriaMixin, RecuperoSurgeMixin, PagoProveedorCompraMixin, EntregaCompraMixin, OrdenesCompraMixin, ComprasMixin, ProveedoresMixin, NovedadesMixin, PadronMixin, CoberturaBaseViewSet):
     serializer_class = s.FinanciadorSerializer
 
     @extend_schema(methods=["GET"], responses=s.CatalogoSerializer(many=True))
@@ -418,7 +420,11 @@ class FinanciadorViewSet(RecuperoSurgeMixin, PagoProveedorCompraMixin, EntregaCo
                 plan_id = serializers.IntegerField(min_value=1).run_validation(request.query_params["plan"])
                 qs = qs.filter(plan_id=plan_id)
             return self.lista(qs, s.ReglaSerializer)
-        d = datos(request, {"plan": serializers.PrimaryKeyRelatedField(queryset=m.Plan.objects.filter(financiador=org), required=False, allow_null=True), "prestacion": serializers.PrimaryKeyRelatedField(queryset=m.PrestacionComun.objects.filter(activo=True), required=False, allow_null=True), "categoria": serializers.CharField(max_length=80, required=False, allow_blank=True, default=""), "porcentaje": serializers.DecimalField(max_digits=5, decimal_places=2, min_value=0, max_value=100), "cupo": serializers.IntegerField(min_value=0, required=False, allow_null=True), "periodo": serializers.ChoiceField(choices=["mes", "anio"]), "vigente_desde": serializers.DateField(), "requiere_autorizacion": serializers.BooleanField(default=False)})
+        d = datos(request, {"plan": serializers.PrimaryKeyRelatedField(queryset=m.Plan.objects.filter(financiador=org), required=False, allow_null=True), "prestacion": serializers.PrimaryKeyRelatedField(queryset=m.PrestacionComun.objects.filter(activo=True), required=False, allow_null=True), "categoria": serializers.CharField(max_length=80, required=False, allow_blank=True, default=""), "porcentaje": serializers.DecimalField(max_digits=5, decimal_places=2, min_value=0, max_value=100), "cupo": serializers.IntegerField(min_value=0, required=False, allow_null=True), "periodo": serializers.ChoiceField(choices=["mes", "anio"]), "vigente_desde": serializers.DateField(), "requiere_autorizacion": serializers.BooleanField(default=False), "sin_dictamen": serializers.BooleanField(default=False), "area_dictamen": serializers.ChoiceField(choices=[c for c, _ in m.AREAS_DICTAMEN], required=False, allow_blank=True, default="")})
+        try:
+            validar_dictamen_regla(d)
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.messages)
         if bool(d.get("prestacion")) == bool(d.get("categoria")):
             raise ValidationError("Elegí una prestación o una categoría del catálogo.")
         if d.get("categoria") and not m.PrestacionComun.objects.filter(categoria=d["categoria"], activo=True).exists():
