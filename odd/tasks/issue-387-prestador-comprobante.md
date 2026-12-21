@@ -25,12 +25,16 @@ Runners: Django `manage.py test` in a disposable container (SQLite settings `con
   - Year of AUT number = emission date year.
 
 ## Tasks
-- T1 [S1, S2, A1, A2] Backend: `prestadores_sugeridos(solicitud)` + `elegir_prestador` service, API `prestadores-sugeridos/` and `elegir-prestador/`, tests. Route: inline. Status: pending.
-- T2 [S3–S6, A3–A5] Backend: `ComprobanteAutorizacion` + sequence, emission on aprobada/rechazada, PDF, ticket comment with PDF + email, R15 vigencia from `pedido.fecha_solicitud`, API `comprobante/` and `emitidas/`, tests. Route: inline (Risk: item 1 migration, item 4 numbering concurrency). Status: pending.
-- T3 [S1, S2, S6, A5] Frontend: prestador picker + motive modal in DetalleAutorizacion, comprobante download, "Autorizaciones emitidas" page. Route: delegated writer (context backstop, after T1/T2 contract). Status: pending.
-- T4 [all] Docs, atlas F4 check, browser evidence, issue note, PR. Route: inline. Status: pending.
+- T1 [S1, S2, A1, A2] Backend: `prestadores_sugeridos(solicitud)` + `elegir_prestador` service, API `prestadores-sugeridos/` and `elegir-prestador/`, tests. Route: inline. Status: done (6ba63f7).
+- T2 [S3–S6, A3–A5] Backend: `ComprobanteAutorizacion` + sequence, emission on aprobada/rechazada, PDF, ticket comment with PDF + email, R15 vigencia from `pedido.fecha_solicitud`, API `comprobante/` and `emitidas/`, tests. Route: inline (Risk: item 1 migration, item 4 numbering concurrency). Status: done (6ba63f7, da81e14).
+- T3 [S1, S2, S6, A5] Frontend: prestador picker + motive modal in DetalleAutorizacion, comprobante download, "Autorizaciones emitidas" page. Route: delegated writer (context backstop, after T1/T2 contract). Status: done (be17e3e + issued-list fix).
+- T4 [all] Docs, atlas F4 check, browser evidence, issue note, PR. Route: inline. Status: done (10c672a + evidence commit).
 
 ## Log
 - L1 (2026-12-21) User request: "/issue-solver [#387](https://github.com/i-core-tec/plexo/issues/387)"
 - L2 Dependencies #383 (PR #398), #384 (PR #395), #385 (PR #394) are merged in qa. #386 is open and may run in parallel (migration renumber risk).
 - L3 Existing hooks: `autorizaciones.efectos_resolucion` runs after `resolver` and `circuito_autorizaciones.cerrar`; numbering pattern `SecuenciaOrdenCompra`; PDF helper `apps/documentos_pdf.pdf_una_pagina`; ticket comment `ticketera.motor._comentario` + `ticketera.adjuntos.guardar`.
+- L4 T1/T2 RED→GREEN observed (404s, then 18 OK). SQLite suites financiadores+ticketera+simulacion+portal: 1734, 3 known Postgres-only errors. PostgreSQL 16: 542 OK, makemigrations --check clean.
+- L5 Independent verifier (sonnet): S1–S6 and A1–A5 met, no blockers. Three non-blocking findings fixed in da81e14 with RED→GREEN tests: clinical dictamen text in voucher observations, voucher 404 after the agreement closed, unguarded email send.
+- L6 Browser journey (Orca, isolated profile, synthetic Postgres demo): order, mandatory motive, keyboard, AUT-2026-0001 PDF with F3 fields, denial with no clinical data, ticket comments and panel, issued list desktop/mobile. Fixed on the issued list: search icon alignment, number wrapping, pagination label. Not exercised in the browser: the Médica dictamen circuit path (covered by tests).
+- L7 Migration 0037 collides with #386's 0037; renumber at merge time (the #386 session suggested 0038).
