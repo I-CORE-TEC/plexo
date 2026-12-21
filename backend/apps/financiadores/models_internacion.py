@@ -5,7 +5,7 @@ from django.db.models import F, Q
 
 from .models import AdjuntoPedidoAutorizacion, SolicitudAutorizacion
 
-__all__ = ["InternacionFinanciador", "ProrrogaInternacion", "InformeTerreno"]
+__all__ = ["InternacionFinanciador", "ProrrogaInternacion", "InformeTerreno", "RechazoInternacion"]
 
 
 class InternacionFinanciador(models.Model):
@@ -41,3 +41,18 @@ class InformeTerreno(models.Model):
     auditor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     observaciones = models.TextField()
     dias_reconocidos = models.PositiveIntegerField()
+
+
+class RechazoInternacion(models.Model):
+    """Constancia administrativa de ingreso manual, en almacenamiento privado."""
+
+    internacion = models.OneToOneField(InternacionFinanciador, on_delete=models.PROTECT,
+                                      related_name="rechazo_manual")
+    ruta = models.CharField(max_length=255, unique=True)
+    nombre = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=60)
+    extension = models.CharField(max_length=8)
+    tamano = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)

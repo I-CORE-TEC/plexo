@@ -1,4 +1,8 @@
 """Internaciones y proyecciones explícitas, sin acceso clínico para Liquidaciones."""
+import logging
+from uuid import uuid4
+
+from django.http import FileResponse, Http404
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -6,14 +10,19 @@ from django.utils import timezone
 from drf_spectacular.utils import OpenApiTypes, extend_schema, extend_schema_view
 from rest_framework import serializers
 from rest_framework.decorators import action
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
 from . import models as m
 from .autorizaciones import solicitudes_visibles_financiador
-from .autorizaciones_ticket import CIE10
+from .autorizaciones_ticket import CIE10, _archivo
 from .permisos import areas_designadas, requerir_actuar_area, requerir_financiador
+from .prescripciones_autorizacion import almacenamiento
 from .services import auditar
 from .views import CoberturaBaseViewSet
+
+
+log = logging.getLogger(__name__)
 
 
 class AmbitoInternacion(serializers.Serializer):
@@ -28,6 +37,10 @@ class FichaIngreso(serializers.Serializer):
     diagnostico_cie10 = serializers.RegexField(CIE10, max_length=10)
     capitada = serializers.BooleanField()
     rechazo_conformado = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+
+
+class RechazoEntrada(serializers.Serializer):
+    archivo = serializers.FileField()
 
 
 class NuevaProrroga(serializers.Serializer):
@@ -126,8 +139,18 @@ class InternacionesFinanciadorViewSet(CoberturaBaseViewSet):
             if "medica" in areas_designadas(self.request.user, ingreso.financiador_id):
                 self.registrar_clinico(obj)
                 fila["diagnostico_cie10"] = obj.diagnostico_cie10
+            fila["tiene_rechazo"] = bool(self.rechazo_digital(obj) or getattr(obj, "rechazo_manual", None))
             fila["prorrogas"] = [vinculo(p) for p in obj.prorrogas.select_related("solicitud").order_by("pk")]
         return fila
+
+    def rechazo_digital(self, ficha):
+        if not ficha.capitada:
+            return None
+        if ficha.rechazo_conformado_id:
+            return ficha.rechazo_conformado
+        if ficha.ingreso.pedido_id:
+            return ficha.ingreso.pedido.adjuntos.filter(tipo="rechazo_conformado").first()
+        return None
 
     def registrar_clinico(self, ficha):
         from apps.auditoria.mixins import registrar_accesos
@@ -166,7 +189,9 @@ class InternacionesFinanciadorViewSet(CoberturaBaseViewSet):
         if datos["fecha_ingreso"] > timezone.localdate():
             raise serializers.ValidationError({"fecha_ingreso": "La fecha de ingreso no puede ser futura."})
         adjunto = datos.pop("rechazo_conformado", None)
-        if adjunto:
+        if adjunto is None and datos["capitada"] and ingreso.pedido_id:
+            adjunto = ingreso.pedido.adjuntos.filter(tipo="rechazo_conformado").values_list("pk", flat=True).first()
+        if adjunto is not None:
             if not datos["capitada"] or not ingreso.pedido_id or not ingreso.pedido.adjuntos.filter(pk=adjunto, tipo="rechazo_conformado").exists():
                 raise serializers.ValidationError({"rechazo_conformado": "Usá el rechazo conformado adjunto al pedido capitado."})
         obj = m.InternacionFinanciador.objects.create(ingreso=ingreso, creado_por=request.user, rechazo_conformado_id=adjunto, **datos)
@@ -221,6 +246,55 @@ class InternacionesFinanciadorViewSet(CoberturaBaseViewSet):
             self.evento(ficha, "cargar_informe_terreno")
         return Response({**informe_administrativo(informe), "observaciones": informe.observaciones},
                         status=201 if escritura else 200)
+
+    @extend_schema(parameters=[AmbitoInternacion], request=RechazoEntrada,
+                   responses={200: OpenApiTypes.BINARY, 201: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["get", "post"], url_path="rechazo-conformado", parser_classes=[MultiPartParser])
+    def rechazo_conformado(self, request, pk=None):
+        if request.method == "GET":
+            if not {"administrativa", "medica"} & areas_designadas(request.user, self.financiador()):
+                raise PermissionDenied("Se requiere Auditoría Administrativa o Médica.")
+            obj = get_object_or_404(self.fichas(), pk=pk)
+            documento = self.rechazo_digital(obj) or get_object_or_404(m.RechazoInternacion, internacion=obj)
+            try:
+                archivo = almacenamiento().open(documento.ruta, "rb")
+            except FileNotFoundError as error:
+                raise Http404 from error
+            try:
+                self.evento(obj, "descargar_rechazo_internacion")
+                respuesta = FileResponse(archivo, as_attachment=True, filename=f"rechazo-conformado{documento.extension}",
+                                         content_type=documento.content_type)
+                respuesta["X-Content-Type-Options"] = "nosniff"
+                return respuesta
+            except Exception:
+                archivo.close()
+                raise
+
+        self.exigir_area("administrativa", escritura=True)
+        if len(request.FILES.getlist("archivo")) != 1 or set(request.FILES) != {"archivo"}:
+            raise serializers.ValidationError({"archivo": "Adjuntá un solo archivo."})
+        archivo = self.leer(RechazoEntrada)["archivo"]
+        metadatos = _archivo(archivo)
+        storage = almacenamiento()
+        ruta = None
+        try:
+            with transaction.atomic():
+                obj = self.expediente(pk)
+                if not obj.capitada or obj.ingreso.origen == "ticket":
+                    raise serializers.ValidationError("La carga directa corresponde a una internación manual capitada.")
+                if m.RechazoInternacion.objects.filter(internacion=obj).exists():
+                    raise serializers.ValidationError("La internación ya tiene rechazo conformado.")
+                ruta = storage.save(f"internaciones/{uuid4().hex}{metadatos['extension']}", archivo)
+                m.RechazoInternacion.objects.create(internacion=obj, ruta=ruta, creado_por=request.user, **metadatos)
+                self.evento(obj, "adjuntar_rechazo_internacion")
+            return Response({"tiene_rechazo": True}, status=201)
+        except Exception:
+            if ruta:
+                try:
+                    storage.delete(ruta)
+                except Exception:
+                    log.error("No se pudo limpiar un adjunto fallido de internación.")
+            raise
 
     @extend_schema(parameters=[AmbitoInternacion], request=NuevaProrroga, responses={201: OpenApiTypes.OBJECT})
     @action(detail=True, methods=["post"])
