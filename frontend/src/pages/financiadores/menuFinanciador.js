@@ -13,6 +13,7 @@ export const SECCIONES = [
   { key: "padron", label: "Padrón de afiliados", icon: "idCard" },
   { key: "consumos", label: "Consumos externos", icon: "fileText" },
   { key: "autorizaciones", label: "Autorizaciones", icon: "clipboard" },
+  { key: "autorizaciones-emitidas", label: "Autorizaciones emitidas", icon: "form" },
   { key: "compras", label: "Bandeja de Compras", icon: "handshake" },
   { key: "recuperos-surge", label: "Recuperos SURGE", icon: "refresh" },
   { key: "proveedores", label: "Proveedores", icon: "mapPin" },

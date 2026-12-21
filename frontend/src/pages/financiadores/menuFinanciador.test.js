@@ -100,3 +100,11 @@ test("Parámetros de auditoría sólo aparece para la administración del financ
   assert.equal(visible({ rol: "auditor" }), false);
   assert.equal(visible({ rol: null }, { plataforma: true }), false);
 });
+
+test("Autorizaciones emitidas está disponible para todo miembro, incluido el auditor", () => {
+  for (const rol of ["admin", "operador", "auditor"]) {
+    const item = menu({ rol }).find((x) => x.key === "autorizaciones-emitidas");
+    assert.equal(item?.to, "/financiadores/autorizaciones-emitidas?financiador=7");
+  }
+  assert.equal(menu({ rol: null }, { plataforma: true }).some((x) => x.key === "autorizaciones-emitidas"), false);
+});

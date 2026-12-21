@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/api/client";
 import { POR_PAGINA } from "@/api/queries";
@@ -10,6 +10,7 @@ import EtiquetaPlazo from "@/components/financiadores/EtiquetaPlazo";
 import { Paginacion } from "@/components/ui/paginacion";
 import { fechaHora, plural } from "@/lib/format";
 import { textoSinAcciones } from "@/lib/plazoAutorizacion";
+import { cuerpoEleccion, etiquetasPrestador, formatoArancel, motivoEleccionValido, MOTIVO_OTRO, textoComprobante } from "./prestadorSugerido";
 import { ACCIONES, DECISIONES, cuerpoDecision, decisionValida, destinosDerivar } from "./circuito/circuito";
 
 export const etiquetaOrigen = (d) => d.origen === "manual" ? "Manual" : d.origen === "ticket" ? `Ticket ${d.pedido?.ticket_codigo || d.ticket_codigo || ""}`.trim() : "Institución";
@@ -73,6 +74,11 @@ export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuar
           {x.motivo_rechazo_texto && <p className="mt-1">Motivo de rechazo: {x.motivo_rechazo_texto}</p>}
           {x.motivo && <p className="mt-1 whitespace-pre-wrap break-words">{x.motivo}</p>}
           <p className="mt-1 text-texto-debil">{fechaHora(x.creado)} · {x.usuario_nombre || "Usuario registrado"}</p></li>)}</ul></section>}
+      {d.comprobante && <section className="flex flex-wrap items-center gap-2 rounded-md bg-superficie-2 p-3 text-sm" aria-label="Comprobante">
+        <span className="font-semibold">{textoComprobante(d.comprobante)}</span><span className="text-texto-debil">· {fechaHora(d.comprobante.emitido_en)}</span>
+        <DescargaComprobante solicitud={d.id} comprobante={d.comprobante} parametros={parametros} />
+      </section>}
+      {d.puede_elegir_prestador && <ElegirPrestador key={`prestador:${d.id}:${d.revision}`} solicitud={d} ambito={ambito} scope={scope} refrescar={consulta.refetch} bloqueado={ocupadoClinica || consulta.isFetching} />}
       <AccionesCircuito key={`circuito:${d.id}:${d.revision}`} solicitud={d} ambito={ambito} refrescar={consulta.refetch} onGuardado={onGuardado} bloqueado={ocupadoClinica || consulta.isFetching} />
       <AccionesAutorizacion key={`${d.id}:${d.revision}`} solicitud={d} ambito={ambito} refrescar={consulta.refetch} onGuardado={onGuardado} bloqueado={ocupadoClinica || consulta.isFetching} />
       <section className="border-t border-division pt-4"><h3 className="font-semibold">Historial de la solicitud</h3>
@@ -117,6 +123,79 @@ function DescargaAdjuntoPedido({ solicitudId, adjunto, parametros }) {
     <Button type="button" size="sm" variant="secondary" disabled={ocupado} aria-label={`Descargar ${adjunto.nombre}`} onClick={descargar}>{ocupado ? "Descargando…" : "Descargar"}</Button>
     {error && <ErrorAutorizacion error={error} />}
   </span>;
+}
+
+function DescargaComprobante({ solicitud, comprobante, parametros }) {
+  const contenedor = useRef(null);
+  const enVuelo = useRef(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState(null);
+  const vigente = () => Boolean(contenedor.current?.isConnected);
+  async function descargar() {
+    if (enVuelo.current) return;
+    enVuelo.current = true; setOcupado(true); setError(null);
+    try { await api.download(`/autorizaciones-cobertura/${solicitud}/comprobante/?${parametros}`, `${comprobante.numero || "nota-de-negativa"}.pdf`, vigente); }
+    catch (e) { if (vigente()) setError(e); }
+    finally { enVuelo.current = false; if (vigente()) setOcupado(false); }
+  }
+  return <span ref={contenedor} className="inline-flex flex-col items-start gap-1">
+    <Button type="button" size="sm" variant="secondary" disabled={ocupado} onClick={descargar}>{ocupado ? "Descargando…" : "Descargar PDF"}</Button>
+    {error && <ErrorAutorizacion error={error} />}
+  </span>;
+}
+
+// Elección del prestador en la auditoría (#387): lista sugerida por zona y arancel; elegir otro que el primero exige motivo.
+function ElegirPrestador({ solicitud: d, ambito, scope, refrescar, bloqueado }) {
+  const qc = useQueryClient();
+  const parametros = new URLSearchParams(ambito).toString();
+  const sugeridos = useQuery({
+    queryKey: [...scope, "prestadores-sugeridos", d.id, d.revision, parametros],
+    queryFn: () => api.get(`/autorizaciones-cobertura/${d.id}/prestadores-sugeridos/?${parametros}`),
+    gcTime: 0, retry: false,
+  });
+  const [elegido, setElegido] = useState(null); // { posicion, prestador } cuando requiere motivo
+  const [motivo, setMotivo] = useState("");
+  const [texto, setTexto] = useState("");
+  const [error, setError] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const enVuelo = useRef(false);
+  const clave = useRef(crypto.randomUUID());
+  const lista = sugeridos.data?.prestadores || [];
+  const motivos = sugeridos.data?.eleccion_prestador || [];
+  const conflicto = error?.status === 409 || (error?.status === 400 && /cambi[oó]|actualiz/i.test(errorFinanciador(error)));
+  const abrir = (posicion, prestador) => { setElegido({ posicion, prestador }); setMotivo(""); setTexto(""); setError(null); clave.current = crypto.randomUUID(); };
+  async function enviar(posicion, prestador) {
+    if (bloqueado || enVuelo.current || conflicto || !motivoEleccionValido(posicion, motivo, texto)) return;
+    enVuelo.current = true; setOcupado(true); setError(null);
+    try {
+      await api.post(`/autorizaciones-cobertura/${d.id}/elegir-prestador/?${parametros}`, cuerpoEleccion({ revision: d.revision, institucion: prestador.institucion, posicion, motivo, texto, clave: clave.current }));
+      setElegido(null);
+      await qc.invalidateQueries({ queryKey: scope });
+    } catch (e) { setError(e); }
+    finally { enVuelo.current = false; setOcupado(false); }
+  }
+  return <section className="space-y-3 border-t border-division pt-4" aria-labelledby={`prestador-${d.id}`}>
+    <h3 id={`prestador-${d.id}`} className="font-semibold">Prestador</h3>
+    {sugeridos.isLoading ? <Spinner label="Buscando prestadores…" /> : sugeridos.error ? <ErrorAutorizacion error={sugeridos.error} reintentar={sugeridos.refetch} /> : <>
+      <p className="text-sm text-texto-suave">{sugeridos.data.sin_zona ? "El afiliado no tiene zona determinada." : `Zona del afiliado: ${sugeridos.data.zona_afiliado}.`} Elegí el prestador que atenderá la prestación.</p>
+      {sugeridos.data.aviso && <p role="status" className="rounded-md bg-badge-amber-bg p-3 text-sm text-badge-amber-fg">{sugeridos.data.aviso}</p>}
+      {error && !elegido && <ErrorAutorizacion error={error} reintentar={conflicto ? refrescar : undefined} />}
+      {lista.length > 0 && <ul className="space-y-2">{lista.map((p, i) => <li key={p.institucion} className="rounded-md border border-borde bg-superficie p-3 text-sm">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div><p className="flex flex-wrap items-center gap-2 font-semibold">{p.nombre}{etiquetasPrestador(p, i).map((e) => <Badge key={e} tone={e === "Sugerido" ? "green" : "gray"}>{e}</Badge>)}</p>
+            <p className="mt-1 text-texto-debil">{[p.direccion, p.zona].filter(Boolean).join(" · ") || "Sin dirección"} · Arancel {formatoArancel(p.arancel)}</p></div>
+          <Button type="button" size="sm" variant={i === 0 ? "primary" : "secondary"} disabled={bloqueado || ocupado || conflicto} aria-label={`Elegir ${p.nombre}`} onClick={() => i === 0 ? enviar(0, p) : abrir(i, p)}>{ocupado && i === 0 ? "Guardando…" : "Elegir"}</Button>
+        </div>
+        {elegido?.posicion === i && i > 0 && <form className="mt-3 space-y-3 border-t border-division pt-3" onSubmit={(e) => { e.preventDefault(); enviar(i, p); }}>
+          {error && <ErrorAutorizacion error={error} reintentar={conflicto ? refrescar : undefined} />}
+          <p className="text-texto-suave">No es el prestador sugerido: indicá el motivo de la elección.</p>
+          <Field label="Motivo de la elección"><Select required value={motivo} onChange={(e) => { setMotivo(e.target.value); clave.current = crypto.randomUUID(); }}><option value="">Elegí un motivo</option>{motivos.map((m) => <option key={m} value={m}>{m}</option>)}</Select></Field>
+          {motivo === MOTIVO_OTRO && <Field label="Detalle del motivo"><Textarea required maxLength={255} value={texto} onChange={(e) => { setTexto(e.target.value); clave.current = crypto.randomUUID(); }} /></Field>}
+          <div className="flex flex-wrap gap-2"><Button type="submit" size="sm" disabled={ocupado || bloqueado || conflicto || !motivoEleccionValido(i, motivo, texto)}>{ocupado ? "Guardando…" : "Confirmar prestador"}</Button><Button type="button" size="sm" variant="ghost" disabled={ocupado} onClick={() => { setElegido(null); setError(null); }}>Cancelar</Button></div>
+        </form>}
+      </li>)}</ul>}
+    </>}
+  </section>;
 }
 
 function DescargaPrescripcion({ id, parametros }) {

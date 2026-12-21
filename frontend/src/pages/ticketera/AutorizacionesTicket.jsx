@@ -5,6 +5,7 @@ import { Badge, Button, Card, Field, Modal, Textarea } from "@/components/ui";
 import { fechaCalendario } from "@/lib/format";
 import { EstadoAutorizacion } from "@/pages/financiadores/DetalleAutorizacion";
 import { ErrorTicketera, SelectorArchivos } from "./componentes";
+import { textoComprobante } from "../financiadores/prestadorSugerido.js";
 import { CONFIG_ARCHIVOS_PEDIDO, validarArchivosPedido } from "./autorizacionesTicket";
 import NuevaSolicitudTicket from "./NuevaSolicitudTicket";
 
@@ -52,6 +53,7 @@ export default function AutorizacionesTicket({ ticketId, financiadorId, usuarioI
         </div>
         {s.estado === "observada" && s.observacion && <p role="note" className="mt-2 rounded-md bg-badge-amber-bg p-2 text-sm font-semibold text-badge-amber-fg">Qué falta: {s.observacion}</p>}
         {s.estado !== "observada" && s.observacion && <p className="mt-2 text-sm text-texto-suave">{s.observacion}</p>}
+        {s.comprobante && <p className="mt-2 text-sm font-semibold">{textoComprobante(s.comprobante)} <span className="font-normal text-texto-debil">· El PDF está en los comentarios del ticket.</span></p>}
         {(s.puede_reenviar || s.puede_anular) && <div className="mt-2 flex flex-wrap gap-2">
           {s.puede_reenviar && <Button size="sm" onClick={() => setAccion({ tipo: "reenviar", solicitud: s })}>Completar y reenviar</Button>}
           {s.puede_anular && <Button size="sm" variant="ghost" onClick={() => setAccion({ tipo: "anular", solicitud: s })}>Anular</Button>}

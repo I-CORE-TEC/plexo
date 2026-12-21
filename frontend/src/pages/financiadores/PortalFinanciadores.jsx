@@ -32,6 +32,7 @@ import FinCoberturaFinanciador from "./FinCoberturaFinanciador";
 import ParametrosAuditoria from "./ParametrosAuditoria";
 import { AREAS_DICTAMEN, etiquetaDictamen } from "./parametrosAuditoria";
 import AutorizacionesFinanciador from "./AutorizacionesFinanciador";
+import AutorizacionesEmitidas from "./AutorizacionesEmitidas";
 import FacturasFinanciador from "./FacturasFinanciador";
 import DerechosFinanciador from "./DerechosFinanciador";
 import { POR_PAGINA } from "@/api/queries";
@@ -162,7 +163,7 @@ function EspacioFinanciador({ organizacion, usuarioId, plataforma, tab }) {
   const planes = useQuery({ queryKey: [...scope, "opciones-planes"], queryFn: () => opcionesFinanciador(organizacion.id, "planes"), gcTime: 0 });
   const catalogo = useQuery({ queryKey: [...scope, "catalogo"], queryFn: () => opcionesFinanciador(organizacion.id, "catalogo"), gcTime: 0 });
   const resumen = useQuery({ queryKey: [...scope, "resumen"], queryFn: () => api.get(rutaFinanciador(organizacion.id, "resumen")), enabled: tab !== "inicio", gcTime: 0 });
-  const puedeCrear = tab === "catalogo" ? plataforma : !["inicio", "actividad", "aranceles", "autorizaciones", "fin-cobertura"].includes(tab) && (["padron", "consumos"].includes(tab) ? operador : admin);
+  const puedeCrear = tab === "catalogo" ? plataforma : !["inicio", "actividad", "aranceles", "autorizaciones", "autorizaciones-emitidas", "fin-cobertura"].includes(tab) && (["padron", "consumos"].includes(tab) ? operador : admin);
   const titulos = { planes: "Nuevo plan", reglas: "Nueva regla de cobertura", padron: "Registrar afiliación", consumos: "Registrar consumo externo", convenios: "Proponer convenio", usuarios: "Invitar usuario", catalogo: "Nueva prestación común" };
   async function actualizado(texto, resultado) {
     await Promise.all([qc.invalidateQueries({ queryKey: scope }), qc.invalidateQueries({ queryKey: ["financiador", usuarioId, organizacion.id] })]);
@@ -182,7 +183,7 @@ function EspacioFinanciador({ organizacion, usuarioId, plataforma, tab }) {
     <section aria-label={titulo}>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-2"><h1 className="text-cifra font-bold">{tituloVisual}</h1><Ayuda etiqueta={`Ayuda sobre ${titulo}`}>{DESCRIPCIONES[tab]}</Ayuda></div><p className="mt-1 text-sm text-texto-suave">{RESUMENES_SECCION[tab]}</p></div>{puedeCrear && <div className="flex flex-wrap gap-2">{["padron", "consumos"].includes(tab) && <Button variant="secondary" onClick={() => setModal("importar")}>Importar Excel</Button>}{tab === "padron" ? <Button onClick={() => navigate(`/financiadores/padron/nuevo?${parametrosFicha(parametros, organizacion.id, Number(parametros.get("page") || 1))}`)}>{titulos[tab]}</Button> : <Button onClick={() => setModal("crear")}>{titulos[tab]}</Button>}</div>}</div>
       {errorOpciones && <ErrorPortal error={errorOpciones} reintentar={() => { planes.refetch(); catalogo.refetch(); }} />}
-      {tab === "autorizaciones" ? <AutorizacionesFinanciador organizacion={organizacion} scope={scope} /> : tab === "actividad" ? <ActividadFinanciador organizacion={organizacion} scope={scope} /> : <ListaPortal key={tab} recurso={tab} organizacion={organizacion} scope={scope} admin={admin} operador={operador} plataforma={plataforma} planes={planes.data || []} catalogo={catalogo.data || []} actualizado={actualizado} />}
+      {tab === "autorizaciones" ? <AutorizacionesFinanciador organizacion={organizacion} scope={scope} /> : tab === "autorizaciones-emitidas" ? <AutorizacionesEmitidas organizacion={organizacion} scope={scope} /> : tab === "actividad" ? <ActividadFinanciador organizacion={organizacion} scope={scope} /> : <ListaPortal key={tab} recurso={tab} organizacion={organizacion} scope={scope} admin={admin} operador={operador} plataforma={plataforma} planes={planes.data || []} catalogo={catalogo.data || []} actualizado={actualizado} />}
     </section>
     {modal === "crear" && <CrearRegistro recurso={tab} organizacion={organizacion} scope={scope} planes={planes} catalogo={catalogo} titulo={titulos[tab]} onClose={() => setModal(null)} onGuardado={async (resultado) => { if (resultado?.activacion) setActivacion(resultado.activacion); await actualizado("Registro guardado."); }} />}
     {modal === "importar" && <ImportacionFinanciador usuarioId={usuarioId} organizacion={organizacion} tipo={tab} scope={scope} onClose={() => setModal(null)} onAplicado={() => Promise.all([qc.invalidateQueries({ queryKey: scope }), qc.invalidateQueries({ queryKey: ["financiador", usuarioId, organizacion.id] })])} />}
@@ -238,6 +239,7 @@ function InicioFinanciador({ organizacion, scope, plataforma }) {
 }
 
 const DESCRIPCIONES = {
+  "autorizaciones-emitidas": "Comprobantes de autorización emitidos al cerrar las solicitudes aprobadas. Permiten a Liquidaciones consultar número, prestador, prestaciones, cantidad y vigencia, y descargar el PDF.",
   autorizaciones: "Solicitudes enviadas por los hospitales. Resolver requiere un permiso explícito; aprobar habilita una prestación sin registrarla como realizada ni aceptar un copago.",
   planes: "Administrá los planes que asignás a tus afiliados. Cada plan conserva su código para las cargas masivas. Desactivar un plan impide nuevas asignaciones y conserva las existentes.",
   reglas: "Indicá el porcentaje cubierto y, cuando corresponda, el cupo mensual o anual. Las nuevas vigencias conservan el historial anterior.",
@@ -258,6 +260,7 @@ const RESUMENES_SECCION = {
   aranceles: "Precios de las prestaciones en hospitales con convenio vigente. El arancel acordado reemplaza al general.",
   padron: "Afiliaciones registradas. Las importaciones incrementales no dan de baja las afiliaciones omitidas.",
   consumos: "Prestaciones recibidas fuera de la red que se descuentan del cupo disponible.",
+  "autorizaciones-emitidas": "Comprobantes de autorización emitidos, para consulta de Liquidaciones.",
   autorizaciones: "Solicitudes de los hospitales para prestaciones que requieren autorización previa.",
   actividad: "Reservas, prestaciones realizadas y liberaciones en hospitales de la red.",
   "fin-cobertura": "Reglas que fijan hasta cuándo sigue cubierto un afiliado tras su baja, con historial de cambios.",

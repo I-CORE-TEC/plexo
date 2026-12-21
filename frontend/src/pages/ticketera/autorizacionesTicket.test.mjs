@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CIE10, construirMultipart, formularioInicial, normalizarCie10, validarArchivosPedido, validarSolicitud,
 } from "./autorizacionesTicket.js";
+import { textoComprobante } from "../financiadores/prestadorSugerido.js";
 
 const archivo = (name, size = 100, type = "application/pdf") => ({ name, size, type });
 const valido = () => ({
@@ -86,4 +87,9 @@ test("construirMultipart prefiere el prestador elegido y no manda amparo si no c
   assert.equal(datos.has("prestador_propuesto_texto"), false);
   assert.equal(datos.has("amparo_limite"), false);
   assert.equal(datos.has("oficio_amparo"), false);
+});
+
+test("el panel del ticket muestra el comprobante o la nota de negativa", () => {
+  assert.equal(textoComprobante({ tipo: "autorizacion", numero: "AUT-2026-0002" }), "Comprobante AUT-2026-0002");
+  assert.equal(textoComprobante({ tipo: "negativa", numero: "" }), "Nota de negativa");
 });
