@@ -35,7 +35,7 @@ El detalle de una solicitud trae `validaciones`: un panel que **advierte, no blo
   - Con `solo_gerencia`: «Prestación capitada sin rechazo conformado: sólo Gerencia puede liberarla (R7).»
   - Con advertencias y sin motivo: «Indicá el motivo para seguir con advertencias.»
   - Derivar a Gerencia o a Administrativa no exige motivo.
-- **Aprobar en un solo paso** (`POST resolver/`, decisión `aprobar`): mismas dos reglas.
+- **Aprobar en un solo paso** (`POST resolver/`, decisión `aprobar`): mismas dos reglas para solicitudes de ticket o manuales.
 - Al avanzar, el evento guarda `advertencias` (las claves aceptadas) en la petición. Un reintento con la misma clave sigue siendo idempotente.
 
 ## Alta desde el ticket
@@ -68,4 +68,4 @@ El detalle de una solicitud trae `validaciones`: un panel que **advierte, no blo
 - Sin zona del afiliado: la capitación se evalúa sin filtrar por zona.
 - El rechazo conformado sólo se adjunta en pedidos de ticket.
 - Las solicitudes viejas no tienen `fecha_indicacion`: muestran «Falta la fecha de emisión o la indicación médica».
-- La aprobación en un paso de solicitudes del hospital también evalúa el panel: si hay advertencias, pide motivo.
+- La aprobación en un paso de solicitudes del hospital (origen `institucion`) muestra el panel pero no exige motivo: esas solicitudes ya traen la evaluación de cobertura del caso, y una baja o un consumo posterior no deben impedir resolver el hecho original.

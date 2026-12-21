@@ -348,10 +348,12 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
             if vigencia_hasta < max(vigencia_desde, timezone.localdate()):
                 raise ValidationError(f"La vigencia por parámetro ({dias} días desde la solicitud) ya venció. Indicá las fechas de vigencia a mano.")
         validar_cantidad_vigencia(obj, cantidad_aprobada, vigencia_desde, vigencia_hasta)
-        # #386 (S2): mismas guardas que el pase a un área profesional.
-        advertencias = v.exigir_motivo(obj, motivo_advertencia)
-        if advertencias:
-            peticion = {**peticion, "advertencias": advertencias}
+        # #386 (S2): mismas guardas que el pase a un área profesional, sólo en el circuito de
+        # Auditoría (ticket o manual). Lo pedido por el hospital ya trae su evaluación de cobertura.
+        if obj.origen != "institucion":
+            advertencias = v.exigir_motivo(obj, motivo_advertencia)
+            if advertencias:
+                peticion = {**peticion, "advertencias": advertencias}
         if obj.comun.tipo_producto_compra or compra is not None or archivos:
             if not isinstance(compra, dict):
                 raise ValidationError("Completá los datos del pedido e indicá si tiene recupero.")

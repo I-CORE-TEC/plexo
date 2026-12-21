@@ -267,9 +267,7 @@ class AutorizacionApiTests(AutorizacionSetup, APITestCase):
         self.afiliado.save(update_fields=["finalizado_en"])
         self.client.force_authenticate(self.operador)
         self.assertEqual(self.client.get(self.url, {"financiador": self.financiador.pk}).data["count"], 1)
-        # #386: la baja del mismo día es una advertencia; seguir exige motivo.
-        self.assertEqual(self.resolver_http(obj).status_code, 400)
-        self.assertEqual(self.resolver_http(obj, self.aprobacion(motivo_advertencia="Baja posterior a la solicitud")).status_code, 200)
+        self.assertEqual(self.resolver_http(obj).status_code, 200)
         self.assertEqual(self.client.get(self.url, {"financiador": self.financiador.pk}).data["count"], 0)
         self.afiliado.refresh_from_db()
         self.convenio.refresh_from_db()
