@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { areasBandeja, cuerpoDecision, decisionValida, destinosDerivar, resumenArea, textoPlural } from "./circuito.js";
+import { areasBandeja, cuerpoDecision, decisionValida, decisionesCircuito, destinosDerivar, destinosSegunProducto, resumenArea, textoPlural, valoresGerencia } from "./circuito.js";
+import { compraCompleta, cuerpoCompra, envioConCompra } from "../pedidoCompra.js";
 
 const circuito = {
   areas: [{ id: "administrativa", nombre: "Auditoría Administrativa", bandeja_visible: true }, { id: "medica", nombre: "Auditoría Médica", bandeja_visible: false }, { id: "gerencia", nombre: "Gerencia", bandeja_visible: true }],
@@ -37,4 +38,36 @@ test("el cuerpo sólo lleva los campos de la decisión", () => {
   assert.deepEqual(cuerpoDecision(f), { decision: "autorizar", motivo: "ok", cantidad_aprobada: 2, vigencia_desde: "2026-01-01", vigencia_hasta: "2026-02-01" });
   assert.deepEqual(cuerpoDecision({ ...f, decision: "rechazar" }), { decision: "rechazar", motivo: "ok", motivo_rechazo: "sin_cobertura" });
   assert.deepEqual(cuerpoDecision({ ...f, decision: "observar" }), { decision: "observar", motivo: "ok" });
+});
+
+test("medicamentos y prótesis sólo se derivan a Auditoría Médica (#389)", () => {
+  const destinos = destinosDerivar(circuito, "administrativa");
+  assert.deepEqual(destinosSegunProducto(destinos, true).map((d) => d.id), ["medica"]);
+  assert.deepEqual(destinosSegunProducto(destinos, false).map((d) => d.id), ["medica", "gerencia", "odontologica"]);
+});
+test("para compras la marca de Gerencia reemplaza a derivar a Gerencia", () => {
+  assert.deepEqual(decisionesCircuito("dictaminar", "medica", true), ["autorizar", "observar", "rechazar"]);
+  assert.deepEqual(decisionesCircuito("dictaminar", "medica", false), ["autorizar", "observar", "rechazar", "derivar_gerencia"]);
+  assert.deepEqual(decisionesCircuito("resolver_gerencia", "gerencia", true), ["autorizar", "rechazar"]);
+});
+test("Gerencia parte de la cantidad y vigencia de Auditoría Médica", () => {
+  assert.deepEqual(valoresGerencia({ cantidad: 3, vigencia_desde: "2026-12-21", vigencia_hasta: "2027-01-20" }),
+    { cantidad_aprobada: "3", vigencia_desde: "2026-12-21", vigencia_hasta: "2027-01-20" });
+  assert.deepEqual(valoresGerencia(null), {});
+});
+test("el recupero es obligatorio y con resolución si es sí", () => {
+  assert.equal(compraCompleta({ tipo_producto: "protesis", tiene_recupero: "" }), false);
+  assert.equal(compraCompleta({ tipo_producto: "protesis", tiene_recupero: "si", resolucion_recupero: " " }), false);
+  assert.equal(compraCompleta({ tipo_producto: "protesis", tiene_recupero: "si", resolucion_recupero: "Res. 1" }), true);
+  assert.equal(compraCompleta({ tipo_producto: "protesis", tiene_recupero: "no" }), true);
+});
+test("el pedido viaja en JSON salvo que haya PDF para adjuntar", () => {
+  const compra = { tipo_producto: "protesis", tiene_recupero: "no", cuir: "", periodos: [{ fecha_retiro: "2026-12-21", cantidad: "2" }] };
+  assert.deepEqual(cuerpoCompra(compra), { tipo_producto: "protesis", tiene_recupero: false, cuir: "", amparo_limite: null, diagnostico_codigo: "", periodos: [{ fecha_retiro: "2026-12-21", cantidad: 2 }] });
+  assert.equal(envioConCompra({ decision: "autorizar" }, compra).multipart, false);
+  const envio = envioConCompra({ decision: "autorizar" }, compra, { receta_papel: new Blob(["%PDF"]) });
+  assert.equal(envio.multipart, true);
+  assert.equal(JSON.parse(envio.cuerpo.get("compra")).tiene_recupero, false);
+  assert.ok(envio.cuerpo.get("receta_papel"));
+  assert.equal(envioConCompra({}, { ...compra, cuir: "X" }, { receta_papel: new Blob(["%PDF"]) }).multipart, false);
 });

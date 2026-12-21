@@ -48,3 +48,19 @@ export function cuerpoDecision(f) {
   if (f.decision === "rechazar") cuerpo.motivo_rechazo = f.motivo_rechazo;
   return cuerpo;
 }
+
+// #389 (R9): medicamentos, prótesis y órtesis van siempre a Auditoría Médica.
+export const DESTINOS_COMPRA = ["administrativa", "medica"];
+export const destinosSegunProducto = (destinos, esCompra) => (esCompra ? destinos.filter((d) => DESTINOS_COMPRA.includes(d.id)) : destinos);
+
+/** Decisiones del formulario. Para compras, la marca de Gerencia reemplaza a «derivar a Gerencia». */
+export function decisionesCircuito(accion, etapa, esCompra) {
+  if (accion === "resolver_gerencia") return ["autorizar", "rechazar"];
+  return ["autorizar", "observar", "rechazar", ...(esCompra ? [] : ["derivar_gerencia"]), ...(etapa === "servicio_social" ? ["integracion"] : [])];
+}
+
+/** Gerencia aprueba lo que dictaminó Auditoría Médica: misma cantidad y vigencia. */
+export function valoresGerencia(compraDictaminada) {
+  if (!compraDictaminada) return {};
+  return { cantidad_aprobada: String(compraDictaminada.cantidad), vigencia_desde: compraDictaminada.vigencia_desde, vigencia_hasta: compraDictaminada.vigencia_hasta };
+}

@@ -11,7 +11,8 @@ import { Paginacion } from "@/components/ui/paginacion";
 import { fechaHora, plural } from "@/lib/format";
 import { textoSinAcciones } from "@/lib/plazoAutorizacion";
 import { cuerpoEleccion, etiquetasPrestador, formatoArancel, motivoEleccionValido, MOTIVO_OTRO, textoComprobante } from "./prestadorSugerido";
-import { ACCIONES, DECISIONES, cuerpoDecision, decisionValida, destinosDerivar } from "./circuito/circuito";
+import { ACCIONES, DECISIONES, cuerpoDecision, decisionValida, decisionesCircuito, destinosDerivar, destinosSegunProducto, valoresGerencia } from "./circuito/circuito";
+import { compraCompleta, envioConCompra } from "./pedidoCompra";
 import ValidacionesSolicitud from "./ValidacionesSolicitud";
 import { MENSAJE_SOLO_GERENCIA, bloqueadoSoloGerencia, cuerpoMotivoAdvertencia, destinosPermitidos, motivoAdvertenciaCompleto, requiereMotivoAdvertencia } from "./validacionesSolicitud";
 
@@ -267,23 +268,8 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
       const url = `/autorizaciones-cobertura/${d.id}/${accion}/?${new URLSearchParams(ambito)}`;
       const entrada = { ...body, revision: d.revision, clave: clave.current };
       if (accion === "resolver" && aprobado && compraActiva) {
-        const { periodos, ...producto } = compra;
-        entrada.compra = {
-          ...producto,
-          tiene_recupero: compra.tiene_recupero === "si",
-          amparo_limite: compra.amparo_limite || null,
-          ...(compra.diagnostico_sistema ? {} : { diagnostico_codigo: "" }),
-          ...(periodos.length ? { periodos: periodos.map((p) => ({ ...p, cantidad: Number(p.cantidad) })) } : {}),
-        };
-        const oficio = compra.amparo_limite && adjuntos.oficio;
-        const receta = !compra.cuir && adjuntos.receta_papel;
-        if (oficio || receta) {
-          const datos = new FormData();
-          for (const [campo, valor] of Object.entries(entrada)) datos.append(campo, campo === "compra" ? JSON.stringify(valor) : valor);
-          if (oficio) datos.append("oficio", oficio);
-          if (receta) datos.append("receta_papel", receta);
-          await api.multipart(url, datos);
-        } else await api.post(url, entrada);
+        const envio = envioConCompra(entrada, compra, adjuntos);
+        await (envio.multipart ? api.multipart(url, envio.cuerpo) : api.post(url, envio.cuerpo));
       } else await api.post(url, entrada);
       await onGuardado("Solicitud actualizada. La decisión no registra una prestación realizada.", { accion, id: d.id });
     } catch (e) { setError(e); }
@@ -300,7 +286,8 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
       {error && <ErrorAutorizacion error={error} reintentar={conflicto ? refrescar : undefined} />}
       {conflicto && <p className="text-sm text-texto-debil">La solicitud cambió mientras la revisabas. Actualizala y revisá la nueva decisión antes de continuar.</p>}
       <fieldset disabled={ocupado || bloqueado || conflicto} className="space-y-3">
-        {accion === "resolver" && <Field label="Decisión"><Select required value={formulario.decision} onChange={(e) => editar("decision", e.target.value)}><option value="">Seleccioná una decisión</option><option value="observar">Observar</option><option value="aprobar">Aprobar</option><option value="rechazar">Rechazar</option></Select></Field>}
+        {accion === "resolver" && <Field label="Decisión"><Select required value={formulario.decision} onChange={(e) => editar("decision", e.target.value)}><option value="">Seleccioná una decisión</option><option value="observar">Observar</option>{!d.compra_por_circuito && <option value="aprobar">Aprobar</option>}<option value="rechazar">Rechazar</option></Select></Field>}
+        {accion === "resolver" && d.compra_por_circuito && <p className="text-sm text-texto-debil">Los medicamentos, prótesis y órtesis se autorizan con el dictamen de Auditoría Médica. Para autorizar, derivá la solicitud.</p>}
         {accion === "reenviar" ? <Field label="Justificación actualizada" ayuda="Incluí sólo lo necesario para responder al financiador."><Textarea required maxLength={1000} value={formulario.justificacion} onChange={(e) => editar("justificacion", e.target.value)} /></Field> : <Field label={accion === "anular" ? "Motivo de anulación" : "Motivo de la decisión"}><Textarea required maxLength={255} value={formulario.motivo} onChange={(e) => editar("motivo", e.target.value)} /></Field>}
         {accion === "resolver" && <>
           <Field label="Evidencia de la decisión" ayuda={aprobado ? "Obligatoria para aprobar. Referencia o constancia de la revisión administrativa." : "Referencia o constancia de la revisión administrativa, si corresponde."}><Textarea required={aprobado} maxLength={1000} value={formulario.evidencia} onChange={(e) => editar("evidencia", e.target.value)} /></Field>
@@ -338,17 +325,29 @@ function AccionesCircuito({ solicitud: d, ambito, refrescar, onGuardado, bloquea
   const enVuelo = useRef(false);
   const clave = useRef(crypto.randomUUID());
   const editar = (campo, valor) => { setF((previo) => ({ ...previo, [campo]: valor })); clave.current = crypto.randomUUID(); };
-  const elegir = (nueva) => { setAccion(nueva); setError(null); setF((previo) => ({ ...previo, decision: "" })); clave.current = crypto.randomUUID(); };
+  const esCompra = Boolean(d.tipo_producto_compra);
+  const [compra, setCompra] = useState(() => datosCompraIniciales(d.tipo_producto_compra));
+  const [adjuntos, setAdjuntos] = useState({});
+  const cambiarCompra = (campo, valor) => { setCompra((previo) => ({ ...previo, [campo]: valor })); clave.current = crypto.randomUUID(); };
+  const cambiarAdjunto = (campo, archivo) => { setAdjuntos((previo) => ({ ...previo, [campo]: archivo })); clave.current = crypto.randomUUID(); };
+  const elegir = (nueva) => {
+    setAccion(nueva); setError(null);
+    setF((previo) => ({ ...previo, decision: "", ...(nueva === "resolver_gerencia" ? valoresGerencia(d.compra_dictaminada) : {}) }));
+    clave.current = crypto.randomUUID();
+  };
   if (!acciones.length) return null;
   const conflicto = error?.status === 409 || (error?.status === 400 && /cambi[oó]|actualiz/i.test(errorFinanciador(error)));
-  const todosDestinos = destinosDerivar(circuito.data, d.etapa);
+  const todosDestinos = destinosSegunProducto(destinosDerivar(circuito.data, d.etapa), esCompra);
   const destinos = destinosPermitidos(todosDestinos, d.validaciones);
   const ocultos = todosDestinos.length - destinos.length;
   const pideMotivo = accion === "derivar" && requiereMotivoAdvertencia(d.validaciones, f.area);
   const motivos = circuito.data?.motivos_rechazo || [];
-  const decisiones = accion === "resolver_gerencia" ? ["autorizar", "rechazar"] : ["autorizar", "observar", "rechazar", "derivar_gerencia", ...(d.etapa === "servicio_social" ? ["integracion"] : [])];
+  const decisiones = decisionesCircuito(accion, d.etapa, esCompra);
   const autoriza = f.decision === "autorizar";
-  const valido = accion === "derivar" ? Boolean(f.area && f.motivo.trim() && !bloqueadoSoloGerencia(d.validaciones, f.area) && motivoAdvertenciaCompleto(d.validaciones, f.area, f.motivo_advertencia)) : accion === "cerrar" ? Boolean(f.motivo.trim()) : decisionValida(f, d.cantidad_solicitada);
+  // #389 (R18): al autorizar un medicamento, prótesis u órtesis, Auditoría Médica carga el pedido de compra.
+  const conCompra = accion === "dictaminar" && autoriza && esCompra;
+  const gerenciaCompra = accion === "resolver_gerencia" && autoriza && Boolean(d.compra_dictaminada);
+  const valido = accion === "derivar" ? Boolean(f.area && f.motivo.trim() && !bloqueadoSoloGerencia(d.validaciones, f.area) && motivoAdvertenciaCompleto(d.validaciones, f.area, f.motivo_advertencia)) : accion === "cerrar" ? Boolean(f.motivo.trim()) : decisionValida(f, d.cantidad_solicitada) && (!conCompra || (d.puede_preparar_compra && compraCompleta(compra)));
   async function guardar(event) {
     event.preventDefault();
     if (!valido || bloqueado || enVuelo.current || conflicto) return;
@@ -357,7 +356,10 @@ function AccionesCircuito({ solicitud: d, ambito, refrescar, onGuardado, bloquea
       : accion === "cerrar" ? { motivo: f.motivo.trim(), ...(f.numero_externo.trim() ? { numero_externo: f.numero_externo.trim() } : {}) }
       : cuerpoDecision(f);
     try {
-      await api.post(`/autorizaciones-cobertura/${d.id}/${accion.replaceAll("_", "-")}/?${new URLSearchParams(ambito)}`, { ...cuerpo, revision: d.revision, clave: clave.current });
+      const url = `/autorizaciones-cobertura/${d.id}/${accion.replaceAll("_", "-")}/?${new URLSearchParams(ambito)}`;
+      const entrada = { ...cuerpo, revision: d.revision, clave: clave.current };
+      const envio = conCompra ? envioConCompra(entrada, compra, adjuntos) : { multipart: false, cuerpo: entrada };
+      await (envio.multipart ? api.multipart(url, envio.cuerpo) : api.post(url, envio.cuerpo));
       await onGuardado("Solicitud actualizada.", { accion, id: d.id });
     } catch (e) { setError(e); }
     finally { enVuelo.current = false; setOcupado(false); }
@@ -372,10 +374,17 @@ function AccionesCircuito({ solicitud: d, ambito, refrescar, onGuardado, bloquea
         <fieldset disabled={ocupado || bloqueado || conflicto} className="space-y-3">
           {accion === "derivar" && <Field label="Área de destino"><Select required value={f.area} onChange={(e) => editar("area", e.target.value)}><option value="">Elegí un área</option>{destinos.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</Select></Field>}
           {accion === "derivar" && ocultos > 0 && <p role="status" className="text-sm text-texto-suave">{MENSAJE_SOLO_GERENCIA}</p>}
+          {accion === "derivar" && esCompra && <p className="text-sm text-texto-debil">Los medicamentos, prótesis y órtesis se derivan siempre a Auditoría Médica.</p>}
           {pideMotivo && <MotivoAdvertencia valor={f.motivo_advertencia} onChange={(v) => editar("motivo_advertencia", v)} />}
           {(accion === "dictaminar" || accion === "resolver_gerencia") && <Field label="Decisión"><Select required value={f.decision} onChange={(e) => editar("decision", e.target.value)}><option value="">Elegí una decisión</option>{decisiones.map((x) => <option key={x} value={x}>{DECISIONES[x]}</option>)}</Select></Field>}
           {f.decision === "rechazar" && <Field label="Motivo de rechazo"><Select required value={f.motivo_rechazo} onChange={(e) => editar("motivo_rechazo", e.target.value)}><option value="">Elegí un motivo</option>{motivos.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</Select></Field>}
-          {autoriza && <div className="grid gap-3 sm:grid-cols-3"><Field label="Cantidad autorizada" ayuda={`Hasta ${d.cantidad_solicitada}. Una cantidad menor es una autorización parcial.`}><Input type="number" min="1" max={d.cantidad_solicitada} step="1" required value={f.cantidad_aprobada} onChange={(e) => editar("cantidad_aprobada", e.target.value)} /></Field><Field label="Válida desde"><Input type="date" required value={f.vigencia_desde} onChange={(e) => editar("vigencia_desde", e.target.value)} /></Field><Field label="Válida hasta"><Input type="date" min={f.vigencia_desde || undefined} required value={f.vigencia_hasta} onChange={(e) => editar("vigencia_hasta", e.target.value)} /></Field></div>}
+          {gerenciaCompra && <p role="status" className="rounded-md bg-superficie-2 p-3 text-sm">Pedido de compra de Auditoría Médica · {d.compra_dictaminada.tiene_recupero ? "con recupero" : "sin recupero"} · {plural(d.compra_dictaminada.periodos, "período", "períodos")} de entrega. Gerencia aprueba la cantidad y vigencia dictaminadas; al cerrar se crea el caso de compra.</p>}
+          {autoriza && <div className="grid gap-3 sm:grid-cols-3"><Field label="Cantidad autorizada" ayuda={`Hasta ${d.cantidad_solicitada}. Una cantidad menor es una autorización parcial.`}><Input type="number" min="1" max={d.cantidad_solicitada} step="1" required readOnly={gerenciaCompra} value={f.cantidad_aprobada} onChange={(e) => editar("cantidad_aprobada", e.target.value)} /></Field><Field label="Válida desde"><Input type="date" required readOnly={gerenciaCompra} value={f.vigencia_desde} onChange={(e) => editar("vigencia_desde", e.target.value)} /></Field><Field label="Válida hasta"><Input type="date" min={f.vigencia_desde || undefined} required readOnly={gerenciaCompra} value={f.vigencia_hasta} onChange={(e) => editar("vigencia_hasta", e.target.value)} /></Field></div>}
+          {conCompra && (d.puede_preparar_compra
+            ? <DatosPedidoCompra datos={compra} cambiar={cambiarCompra} solicitud={d} desde={f.vigencia_desde}
+              hasta={f.vigencia_hasta} adjuntos={adjuntos} cambiarAdjunto={cambiarAdjunto} />
+            : <p role="status">El pedido de compra lo carga una persona designada para Auditoría Médica.</p>)}
+          {conCompra && <p className="text-sm text-texto-debil">El caso de compra se crea al cerrar la solicitud. Con «Requiere aprobación de Gerencia», antes pasa por Gerencia.</p>}
           <Field label="Motivo"><Textarea required maxLength={255} value={f.motivo} onChange={(e) => editar("motivo", e.target.value)} /></Field>
           {accion === "cerrar" && <Field label="Número externo (opcional)"><Input maxLength={120} value={f.numero_externo} onChange={(e) => editar("numero_externo", e.target.value)} /></Field>}
         </fieldset>

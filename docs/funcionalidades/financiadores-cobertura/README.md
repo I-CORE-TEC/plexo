@@ -405,3 +405,7 @@ Prestador sugerido por zona y arancel, elección con motivo, comprobante
 AUT-AAAA-NNNN o nota de negativa al cerrar, publicación en el ticket y por
 correo, y autorizaciones emitidas para Liquidaciones (#387):
 [`autorizaciones-prestador-comprobante.md`](autorizaciones-prestador-comprobante.md).
+
+Medicamentos de alto costo, prótesis y órtesis: siempre por Auditoría Médica,
+recupero y marca de Gerencia al dictaminar, y caso de compra creado al cerrar
+(#389): [`autorizaciones-compras-al-cerrar.md`](autorizaciones-compras-al-cerrar.md).
