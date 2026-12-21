@@ -393,6 +393,9 @@ def consulta_solicitudes():
     circuito=extend_schema(responses=OpenApiTypes.OBJECT),
     reenviar=extend_schema(request=ReenviarAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
     anular=extend_schema(request=AnularAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
+    prestadores_sugeridos=extend_schema(responses=OpenApiTypes.OBJECT),
+    elegir_prestador=extend_schema(request=ElegirPrestadorSerializer, responses=OpenApiTypes.OBJECT),
+    emitidas=extend_schema(responses=OpenApiTypes.OBJECT),
 )
 class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
     serializer_class = SolicitudAutorizacionSerializer
