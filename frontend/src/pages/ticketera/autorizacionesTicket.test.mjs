@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CIE10, construirMultipart, formularioInicial, normalizarCie10, validarArchivosPedido, validarSolicitud,
 } from "./autorizacionesTicket.js";
+import { textoComprobante } from "../financiadores/prestadorSugerido.js";
 
 const archivo = (name, size = 100, type = "application/pdf") => ({ name, size, type });
 const valido = () => ({
@@ -130,4 +131,9 @@ test("construirMultipart envía fecha_indicacion sólo si se cargó", () => {
   assert.equal(con.get("fecha_indicacion"), "2026-12-01");
   const sin = construirMultipart({ ticket: 1, afiliado: 2, formulario: valido(), clave: "k" });
   assert.equal(sin.has("fecha_indicacion"), false);
+});
+
+test("el panel del ticket muestra el comprobante o la nota de negativa", () => {
+  assert.equal(textoComprobante({ tipo: "autorizacion", numero: "AUT-2026-0002" }), "Comprobante AUT-2026-0002");
+  assert.equal(textoComprobante({ tipo: "negativa", numero: "" }), "Nota de negativa");
 });

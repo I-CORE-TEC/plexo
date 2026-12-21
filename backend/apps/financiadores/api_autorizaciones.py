@@ -6,7 +6,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Sum, Value, When
 from django.shortcuts import get_object_or_404
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import action
@@ -18,7 +18,7 @@ from apps.auditoria.mixins import registrar_accesos
 from apps.auditoria.models import AccesoClinico
 from apps.finanzas.models import Prestacion
 from apps.instituciones.models import Institucion
-from . import autorizaciones as a, circuito_autorizaciones as circuito, etapas, models as m, validaciones_autorizacion as validaciones
+from . import autorizaciones as a, circuito_autorizaciones as circuito, etapas, models as m, prestador_autorizacion as prestador, validaciones_autorizacion as validaciones
 from .cobertura import regla_aplicable
 from .compras import archivos_compra, validar_pdf
 from .permisos import (
@@ -185,10 +185,28 @@ class CerrarAutorizacionSerializer(serializers.Serializer):
     clave = serializers.UUIDField()
 
 
+class ElegirPrestadorSerializer(serializers.Serializer):
+    revision = serializers.IntegerField(min_value=1)
+    institucion = serializers.IntegerField(min_value=1)
+    motivo = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
+    texto = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    clave = serializers.UUIDField()
+
+
 class AnularAutorizacionSerializer(serializers.Serializer):
     revision = serializers.IntegerField(min_value=1)
     motivo = serializers.CharField(max_length=255)
     clave = serializers.UUIDField()
+
+
+def datos_comprobante(obj):
+    """Comprobante o negativa emitidos al cerrar (#387); None mientras no se cerró."""
+    try:
+        comprobante = obj.comprobante
+    except m.ComprobanteAutorizacion.DoesNotExist:
+        return None
+    return {"id": comprobante.pk, "tipo": comprobante.tipo, "tipo_texto": comprobante.get_tipo_display(),
+            "numero": comprobante.numero, "emitido_en": comprobante.emitido_en}
 
 
 class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
@@ -219,6 +237,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
     autorizada_parcial = serializers.BooleanField(read_only=True)
     acciones_circuito = serializers.SerializerMethodField()
     vigencia_sugerida = serializers.SerializerMethodField()
+    comprobante = serializers.SerializerMethodField()
 
     class Meta:
         model = m.SolicitudAutorizacion
@@ -230,7 +249,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
             "actualizado", "puede_resolver", "puede_reenviar", "puede_anular", "motivo_sin_acciones",
             "etapa", "etapa_texto", "etapa_desde", "plazo_etapa", "etapa_observo", "cierre", "situacion", "alerta",
             "plazo_texto", "autorizada_parcial", "acciones_circuito", "vigencia_sugerida",
-            "pedido", "tipo_pedido", "alerta_pedido", "ticket", "ticket_codigo", "sin_prestador"]
+            "pedido", "tipo_pedido", "alerta_pedido", "ticket", "ticket_codigo", "sin_prestador", "comprobante"]
 
     def get_cantidades(self, obj) -> dict:
         comprometida, consumida = obj.cantidad_comprometida, obj.cantidad_consumida
@@ -247,6 +266,9 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
             cache[obj.financiador_id] = parametros(obj.financiador)
         desde, hasta, dias = vigencia_autorizacion(obj, parametros_actuales=cache[obj.financiador_id])
         return {"desde": desde, "hasta": hasta, "dias": dias}
+
+    def get_comprobante(self, obj) -> dict | None:
+        return datos_comprobante(obj)
 
     def get_prestacion_nombre(self, obj) -> str:
         return obj.prestacion.nombre if obj.prestacion_id else obj.comun.nombre
@@ -374,6 +396,9 @@ def consulta_solicitudes():
     circuito=extend_schema(responses=OpenApiTypes.OBJECT),
     reenviar=extend_schema(request=ReenviarAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
     anular=extend_schema(request=AnularAutorizacionSerializer, responses=OpenApiTypes.OBJECT),
+    prestadores_sugeridos=extend_schema(responses=OpenApiTypes.OBJECT),
+    elegir_prestador=extend_schema(request=ElegirPrestadorSerializer, responses=OpenApiTypes.OBJECT),
+    emitidas=extend_schema(responses=OpenApiTypes.OBJECT),
 )
 class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
     serializer_class = SolicitudAutorizacionSerializer
@@ -469,6 +494,9 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
             datos["prescripcion_estado"] = "presentada"
         if detalle and obj.pedido_id:
             datos["pedido"] = self.datos_pedido(obj.pedido, financiador)
+        if detalle and financiador:
+            datos["puede_elegir_prestador"] = bool(obj.origen == "ticket" and obj.estado == "pendiente"
+                                                   and prestador.puede_elegir(self.request.user, obj))
         return datos
 
     def datos_pedido(self, pedido, financiador):
@@ -729,6 +757,66 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
     def cerrar(self, request, pk=None):
         return self._mutar(CerrarAutorizacionSerializer, circuito.cerrar, financiador=True)
 
+    # --- Prestador sugerido y elección (#387) ---
+
+    @action(detail=True, methods=["get"], url_path="prestadores-sugeridos")
+    def prestadores_sugeridos(self, request, pk=None):
+        obj = self.get_object()
+        if not self.ambito().get("financiador"):
+            raise PermissionDenied("El prestador se elige en el ámbito financiador.")
+        prestador.requerir_elegir(request.user, obj)
+        return Response(prestador.prestadores_sugeridos(obj))
+
+    @extend_schema(responses={(200, "application/pdf"): OpenApiTypes.BINARY})
+    @action(detail=True, methods=["get"])
+    def comprobante(self, request, pk=None):
+        from .comprobante_autorizacion import nombre_archivo, pdf
+        financiador = self.ambito().get("financiador")
+        if not financiador:
+            raise PermissionDenied("El comprobante se descarga en el ámbito financiador.")
+        requerir_financiador(request.user, financiador)
+        # Por el comprobante y no por la solicitud visible: Liquidaciones lo necesita aunque el convenio
+        # o la cobertura ya hayan cerrado (mismo alcance que `emitidas`).
+        comprobante = get_object_or_404(m.ComprobanteAutorizacion.objects.select_related("financiador"),
+                                        solicitud_id=pk, financiador_id=financiador)
+        auditar(request.user, "descargar_comprobante_autorizacion", comprobante.solicitud_id, financiador=comprobante.financiador)
+        respuesta = HttpResponse(pdf(comprobante), content_type="application/pdf")
+        respuesta["Content-Disposition"] = f'attachment; filename="{nombre_archivo(comprobante)}"'
+        return respuesta
+
+    @action(detail=False, methods=["get"])
+    def emitidas(self, request):
+        """Autorizaciones emitidas para el control de Liquidaciones (S6): número, prestador, prestaciones, cantidad y vigencia."""
+        f = self.ambito()
+        if not f.get("financiador"):
+            raise PermissionDenied("Las autorizaciones emitidas se consultan en el ámbito financiador.")
+        requerir_financiador(request.user, f["financiador"])
+        qs = m.ComprobanteAutorizacion.objects.filter(financiador_id=f["financiador"], tipo="autorizacion").select_related(
+            "solicitud__institucion", "solicitud__afiliado").order_by("-emitido_en", "-pk")
+        if f.get("search"):
+            texto = f["search"]
+            qs = qs.filter(Q(numero__icontains=texto) | Q(solicitud__afiliado__nombre__icontains=texto)
+                           | Q(solicitud__afiliado__numero__icontains=texto) | Q(solicitud__institucion__nombre__icontains=texto))
+        if f.get("hospital"):
+            qs = qs.filter(solicitud__institucion_id=f["hospital"])
+        if f.get("desde"):
+            qs = qs.filter(emitido_en__date__gte=f["desde"])
+        if f.get("hasta"):
+            qs = qs.filter(emitido_en__date__lte=f["hasta"])
+        pagina = self.paginate_queryset(qs)
+        filas = [{"id": c.pk, "numero": c.numero, "solicitud": c.solicitud_id, "emitido_en": c.emitido_en,
+                  "afiliado_nombre": c.datos["afiliado"]["nombre"], "afiliado_numero": c.datos["afiliado"]["numero"],
+                  "prestador": c.datos["prestador"]["nombre"], "institucion": c.solicitud.institucion_id,
+                  "prestaciones": c.datos["prestaciones"], "cantidad": sum(p["cantidad"] for p in c.datos["prestaciones"]),
+                  "vigencia_desde": c.datos["vigencia_desde"], "vigencia_hasta": c.datos["vigencia_hasta"],
+                  "estado_solicitud": c.solicitud.estado} for c in pagina]
+        return self.get_paginated_response(filas)
+
+    @action(detail=True, methods=["post"], url_path="elegir-prestador")
+    @transaction.atomic
+    def elegir_prestador(self, request, pk=None):
+        return self._mutar(ElegirPrestadorSerializer, prestador.elegir_prestador, financiador=True)
+
     @action(detail=True, methods=["post"])
     @transaction.atomic
     def reenviar(self, request, pk=None):
@@ -818,6 +906,7 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 "observacion": obj.motivo_resolucion if obj.estado in ("observada", "rechazada", "anulada") else "",
                 "puede_reenviar": bool(opera and obj.estado == "observada" and vigente),
                 "puede_anular": bool(opera and obj.estado in obj.ABIERTAS),
+                "comprobante": datos_comprobante(obj),
                 "actualizado": obj.actualizado,
             })
         datos = []

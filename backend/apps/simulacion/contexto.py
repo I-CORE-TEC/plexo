@@ -56,6 +56,7 @@ CAMPOS_AUTORIA = {
     "financiadores.Importacion": ("creado_por",),
     "financiadores.AdjuntoPedidoAutorizacion": ("creado_por",),
     "financiadores.PedidoAutorizacion": ("creado_por",),
+    "financiadores.ComprobanteAutorizacion": ("emitido_por",),
     "financiadores.PrescripcionAutorizacion": ("creado_por",),
     "financiadores.RegistroFactura": ("creado_por", "adjunto_subido_por"),
     "financiadores.ReglaCobertura": ("creado_por",),
