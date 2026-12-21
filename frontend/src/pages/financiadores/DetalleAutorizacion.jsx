@@ -11,6 +11,12 @@ import { Paginacion } from "@/components/ui/paginacion";
 import { fechaHora, plural } from "@/lib/format";
 import { textoSinAcciones } from "@/lib/plazoAutorizacion";
 import { ACCIONES, DECISIONES, cuerpoDecision, decisionValida, destinosDerivar } from "./circuito/circuito";
+import ValidacionesSolicitud from "./ValidacionesSolicitud";
+import { MENSAJE_SOLO_GERENCIA, bloqueadoSoloGerencia, cuerpoMotivoAdvertencia, destinosPermitidos, motivoAdvertenciaCompleto, requiereMotivoAdvertencia } from "./validacionesSolicitud";
+
+function MotivoAdvertencia({ valor, onChange }) {
+  return <Field label="Motivo para seguir con advertencias" ayuda="Queda registrado en el historial de la solicitud."><Textarea required maxLength={255} value={valor} onChange={(e) => onChange(e.target.value)} /></Field>;
+}
 
 export const etiquetaOrigen = (d) => d.origen === "manual" ? "Manual" : d.origen === "ticket" ? `Ticket ${d.pedido?.ticket_codigo || d.ticket_codigo || ""}`.trim() : "Institución";
 export const ESTADOS_AUTORIZACION = {
@@ -51,6 +57,7 @@ export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuar
         {[["Institución", d.institucion_nombre || "Sin prestador — se elige en la auditoría"], ["Financiador", d.financiador_nombre], ["Afiliado", d.afiliado_nombre], ["Número de afiliado", d.afiliado_numero], ["Documento", d.documento], ["Prestación", d.prestacion_nombre], ["Cantidad solicitada", d.cantidad_solicitada], ["Plazo de respuesta", d.plazo_respuesta ? <span className="inline-flex flex-wrap items-center gap-2">{fechaHora(d.plazo_respuesta)}<EtiquetaPlazo plazo={d.plazo_respuesta} estado={d.estado} /></span> : "Sin plazo de respuesta"], ["Cargada por", d.creado_por_nombre], ["Fecha de carga", fechaHora(d.creado)]].map(([label, valor]) => <div key={label}><dt className="text-texto-debil">{label}</dt><dd className="mt-1 break-words font-semibold">{valor ?? "—"}</dd></div>)}
       </dl>
       {d.pedido && <PedidoMesaEntradas pedido={d.pedido} solicitudId={d.id} parametros={parametros} />}
+      <ValidacionesSolicitud validaciones={d.validaciones} solicitudId={d.id} />
       {d.anterior && <div className="flex flex-wrap items-center gap-2 rounded-md bg-superficie-2 p-3 text-sm"><span>Solicitud anterior: #{d.anterior}</span>{onVerSolicitud && <Button type="button" size="sm" variant="secondary" onClick={() => onVerSolicitud(d.anterior)}>Ver antecedente {d.anterior}</Button>}</div>}
       <section><h3 className="font-semibold">Justificación para el financiador</h3><p className="mt-1 whitespace-pre-wrap break-words text-sm">{d.justificacion}</p></section>
       {String(d.id) === String(id) && d.prescripcion_estado === "presentada" && <section className="space-y-2 rounded-md bg-superficie-2 p-3 text-sm">
@@ -76,7 +83,7 @@ export default function DetalleAutorizacion({ id, ambito, scope, onClose, onGuar
       <AccionesCircuito key={`circuito:${d.id}:${d.revision}`} solicitud={d} ambito={ambito} refrescar={consulta.refetch} onGuardado={onGuardado} bloqueado={ocupadoClinica || consulta.isFetching} />
       <AccionesAutorizacion key={`${d.id}:${d.revision}`} solicitud={d} ambito={ambito} refrescar={consulta.refetch} onGuardado={onGuardado} bloqueado={ocupadoClinica || consulta.isFetching} />
       <section className="border-t border-division pt-4"><h3 className="font-semibold">Historial de la solicitud</h3>
-        <ol className="mt-3 space-y-3">{(d.historial || []).map((h) => <li key={h.id} className="border-l-2 border-division pl-3 text-sm"><p className="font-semibold">{ESTADOS_AUTORIZACION[h.estado] || h.accion}</p>{h.etapa_texto && <p className="mt-1">{h.etapa_anterior_texto && h.etapa_anterior !== h.etapa ? `${h.etapa_anterior_texto} → ${h.etapa_texto}` : h.etapa_texto}{h.decision && ` · Decisión: ${DECISIONES[h.decision] || h.decision}`}</p>}<p className="mt-1 whitespace-pre-wrap break-words">{h.motivo}</p><p className="mt-1 text-texto-debil">{fechaHora(h.creado)} · {h.usuario_nombre || "Usuario registrado"}</p></li>)}</ol>
+        <ol className="mt-3 space-y-3">{(d.historial || []).map((h) => <li key={h.id} className="border-l-2 border-division pl-3 text-sm"><p className="font-semibold">{ESTADOS_AUTORIZACION[h.estado] || h.accion}</p>{h.etapa_texto && <p className="mt-1">{h.etapa_anterior_texto && h.etapa_anterior !== h.etapa ? `${h.etapa_anterior_texto} → ${h.etapa_texto}` : h.etapa_texto}{h.decision && ` · Decisión: ${DECISIONES[h.decision] || h.decision}`}</p>}<p className="mt-1 whitespace-pre-wrap break-words">{h.motivo}</p>{h.motivo_advertencia && <p className="mt-1 whitespace-pre-wrap break-words">Advertencias aceptadas: {h.motivo_advertencia}</p>}<p className="mt-1 text-texto-debil">{fechaHora(h.creado)} · {h.usuario_nombre || "Usuario registrado"}</p></li>)}</ol>
       </section>
     </div>}
   </Modal>;
@@ -140,7 +147,7 @@ function DescargaPrescripcion({ id, parametros }) {
 
 function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, bloqueado }) {
   const [accion, setAccion] = useState("");
-  const [formulario, setFormulario] = useState({ decision: "", motivo: "", evidencia: "", numero_externo: "", cantidad_aprobada: String(d.cantidad_solicitada), vigencia_desde: d.vigencia_sugerida?.desde ?? "", vigencia_hasta: d.vigencia_sugerida?.hasta ?? "", justificacion: "" });
+  const [formulario, setFormulario] = useState({ decision: "", motivo: "", evidencia: "", numero_externo: "", cantidad_aprobada: String(d.cantidad_solicitada), vigencia_desde: d.vigencia_sugerida?.desde ?? "", vigencia_hasta: d.vigencia_sugerida?.hasta ?? "", justificacion: "", motivo_advertencia: "" });
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const enVuelo = useRef(false);
@@ -162,7 +169,11 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
   const aprobado = formulario.decision === "aprobar";
   const fechasValidas = formulario.vigencia_desde && formulario.vigencia_hasta && formulario.vigencia_desde <= formulario.vigencia_hasta;
   const puedeAprobarCompra = !compraActiva || (d.puede_preparar_compra && compra.tipo_producto && compra.tiene_recupero);
-  const valido = accion === "resolver" ? formulario.decision && formulario.motivo.trim() && (!aprobado || (formulario.evidencia.trim() && Number(formulario.cantidad_aprobada) > 0 && fechasValidas && puedeAprobarCompra)) : accion === "reenviar" ? formulario.justificacion.trim() : formulario.motivo.trim();
+  const destinoAprobar = aprobado ? "aprobar" : "";
+  const soloGerencia = accion === "resolver" && bloqueadoSoloGerencia(d.validaciones, destinoAprobar);
+  const pideMotivo = accion === "resolver" && requiereMotivoAdvertencia(d.validaciones, destinoAprobar);
+  const motivoOk = accion !== "resolver" || (!soloGerencia && motivoAdvertenciaCompleto(d.validaciones, destinoAprobar, formulario.motivo_advertencia));
+  const valido = motivoOk && (accion === "resolver" ? formulario.decision && formulario.motivo.trim() && (!aprobado || (formulario.evidencia.trim() && Number(formulario.cantidad_aprobada) > 0 && fechasValidas && puedeAprobarCompra)) : accion === "reenviar" ? formulario.justificacion.trim() : formulario.motivo.trim());
 
   async function guardar(event) {
     event.preventDefault();
@@ -170,6 +181,7 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
     enVuelo.current = true; setOcupado(true); setError(null);
     const body = accion === "resolver" ? {
       decision: formulario.decision, motivo: formulario.motivo.trim(), evidencia: formulario.evidencia.trim(), numero_externo: formulario.numero_externo.trim(),
+      ...(aprobado ? cuerpoMotivoAdvertencia(d.validaciones, "aprobar", formulario.motivo_advertencia) : {}),
       ...(aprobado ? { cantidad_aprobada: Number(formulario.cantidad_aprobada), vigencia_desde: formulario.vigencia_desde, vigencia_hasta: formulario.vigencia_hasta } : {}),
     } : accion === "reenviar" ? { justificacion: formulario.justificacion.trim() } : { motivo: formulario.motivo.trim() };
     try {
@@ -215,6 +227,8 @@ function AccionesAutorizacion({ solicitud: d, ambito, refrescar, onGuardado, blo
           <Field label="Evidencia de la decisión" ayuda={aprobado ? "Obligatoria para aprobar. Referencia o constancia de la revisión administrativa." : "Referencia o constancia de la revisión administrativa, si corresponde."}><Textarea required={aprobado} maxLength={1000} value={formulario.evidencia} onChange={(e) => editar("evidencia", e.target.value)} /></Field>
           <Field label="Número externo (opcional)"><Input maxLength={120} value={formulario.numero_externo} onChange={(e) => editar("numero_externo", e.target.value)} /></Field>
           {aprobado && <div className="grid gap-3 sm:grid-cols-3"><Field label="Cantidad autorizada"><Input type="number" min="1" max={d.cantidad_solicitada} step="1" required value={formulario.cantidad_aprobada} onChange={(e) => editar("cantidad_aprobada", e.target.value)} /></Field><Field label="Válida desde"><Input type="date" required value={formulario.vigencia_desde} onChange={(e) => editar("vigencia_desde", e.target.value)} /></Field><Field label="Válida hasta"><Input type="date" min={formulario.vigencia_desde || undefined} required value={formulario.vigencia_hasta} onChange={(e) => editar("vigencia_hasta", e.target.value)} /></Field></div>}
+          {soloGerencia && <p role="status" className="rounded-md bg-badge-error-bg p-3 text-sm text-badge-error-fg">{MENSAJE_SOLO_GERENCIA}</p>}
+          {pideMotivo && !soloGerencia && <MotivoAdvertencia valor={formulario.motivo_advertencia} onChange={(v) => editar("motivo_advertencia", v)} />}
           {aprobado && d.vigencia_sugerida && <p className="text-xs text-texto-debil">Sugerida según los parámetros: {d.vigencia_sugerida.dias} días desde la solicitud.</p>}
           {aprobado && d.puede_preparar_compra && !d.tipo_producto_compra && <Checkbox label="La autorización genera un pedido de compra"
             checked={compraManual} onChange={(e) => { setCompraManual(e.target.checked); clave.current = crypto.randomUUID(); }} />}
@@ -239,7 +253,7 @@ function AccionesCircuito({ solicitud: d, ambito, refrescar, onGuardado, bloquea
     enabled: acciones.length > 0, retry: false,
   });
   const [accion, setAccion] = useState("");
-  const [f, setF] = useState({ area: "", decision: "", motivo: "", motivo_rechazo: "", numero_externo: "", cantidad_aprobada: String(d.cantidad_solicitada), vigencia_desde: "", vigencia_hasta: "" });
+  const [f, setF] = useState({ area: "", decision: "", motivo: "", motivo_rechazo: "", numero_externo: "", cantidad_aprobada: String(d.cantidad_solicitada), vigencia_desde: "", vigencia_hasta: "", motivo_advertencia: "" });
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const enVuelo = useRef(false);
@@ -248,16 +262,19 @@ function AccionesCircuito({ solicitud: d, ambito, refrescar, onGuardado, bloquea
   const elegir = (nueva) => { setAccion(nueva); setError(null); setF((previo) => ({ ...previo, decision: "" })); clave.current = crypto.randomUUID(); };
   if (!acciones.length) return null;
   const conflicto = error?.status === 409 || (error?.status === 400 && /cambi[oó]|actualiz/i.test(errorFinanciador(error)));
-  const destinos = destinosDerivar(circuito.data, d.etapa);
+  const todosDestinos = destinosDerivar(circuito.data, d.etapa);
+  const destinos = destinosPermitidos(todosDestinos, d.validaciones);
+  const ocultos = todosDestinos.length - destinos.length;
+  const pideMotivo = accion === "derivar" && requiereMotivoAdvertencia(d.validaciones, f.area);
   const motivos = circuito.data?.motivos_rechazo || [];
   const decisiones = accion === "resolver_gerencia" ? ["autorizar", "rechazar"] : ["autorizar", "observar", "rechazar", "derivar_gerencia", ...(d.etapa === "servicio_social" ? ["integracion"] : [])];
   const autoriza = f.decision === "autorizar";
-  const valido = accion === "derivar" ? Boolean(f.area && f.motivo.trim()) : accion === "cerrar" ? Boolean(f.motivo.trim()) : decisionValida(f, d.cantidad_solicitada);
+  const valido = accion === "derivar" ? Boolean(f.area && f.motivo.trim() && !bloqueadoSoloGerencia(d.validaciones, f.area) && motivoAdvertenciaCompleto(d.validaciones, f.area, f.motivo_advertencia)) : accion === "cerrar" ? Boolean(f.motivo.trim()) : decisionValida(f, d.cantidad_solicitada);
   async function guardar(event) {
     event.preventDefault();
     if (!valido || bloqueado || enVuelo.current || conflicto) return;
     enVuelo.current = true; setOcupado(true); setError(null);
-    const cuerpo = accion === "derivar" ? { area: f.area, motivo: f.motivo.trim() }
+    const cuerpo = accion === "derivar" ? { area: f.area, motivo: f.motivo.trim(), ...cuerpoMotivoAdvertencia(d.validaciones, f.area, f.motivo_advertencia) }
       : accion === "cerrar" ? { motivo: f.motivo.trim(), ...(f.numero_externo.trim() ? { numero_externo: f.numero_externo.trim() } : {}) }
       : cuerpoDecision(f);
     try {
@@ -275,6 +292,8 @@ function AccionesCircuito({ solicitud: d, ambito, refrescar, onGuardado, bloquea
         {circuito.error && <ErrorAutorizacion error={circuito.error} reintentar={circuito.refetch} />}
         <fieldset disabled={ocupado || bloqueado || conflicto} className="space-y-3">
           {accion === "derivar" && <Field label="Área de destino"><Select required value={f.area} onChange={(e) => editar("area", e.target.value)}><option value="">Elegí un área</option>{destinos.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</Select></Field>}
+          {accion === "derivar" && ocultos > 0 && <p role="status" className="text-sm text-texto-suave">{MENSAJE_SOLO_GERENCIA}</p>}
+          {pideMotivo && <MotivoAdvertencia valor={f.motivo_advertencia} onChange={(v) => editar("motivo_advertencia", v)} />}
           {(accion === "dictaminar" || accion === "resolver_gerencia") && <Field label="Decisión"><Select required value={f.decision} onChange={(e) => editar("decision", e.target.value)}><option value="">Elegí una decisión</option>{decisiones.map((x) => <option key={x} value={x}>{DECISIONES[x]}</option>)}</Select></Field>}
           {f.decision === "rechazar" && <Field label="Motivo de rechazo"><Select required value={f.motivo_rechazo} onChange={(e) => editar("motivo_rechazo", e.target.value)}><option value="">Elegí un motivo</option>{motivos.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</Select></Field>}
           {autoriza && <div className="grid gap-3 sm:grid-cols-3"><Field label="Cantidad autorizada" ayuda={`Hasta ${d.cantidad_solicitada}. Una cantidad menor es una autorización parcial.`}><Input type="number" min="1" max={d.cantidad_solicitada} step="1" required value={f.cantidad_aprobada} onChange={(e) => editar("cantidad_aprobada", e.target.value)} /></Field><Field label="Válida desde"><Input type="date" required value={f.vigencia_desde} onChange={(e) => editar("vigencia_desde", e.target.value)} /></Field><Field label="Válida hasta"><Input type="date" min={f.vigencia_desde || undefined} required value={f.vigencia_hasta} onChange={(e) => editar("vigencia_hasta", e.target.value)} /></Field></div>}

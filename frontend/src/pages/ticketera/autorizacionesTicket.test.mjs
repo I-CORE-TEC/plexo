@@ -79,6 +79,13 @@ test("construirMultipart arma los campos y archivos que espera la API", () => {
   assert.equal(datos.getAll("oficio_amparo").length, 1);
 });
 
+test("construirMultipart manda el rechazo conformado del prestador capitado (#386)", () => {
+  assert.deepEqual(formularioInicial("2026-12-18").rechazo_conformado, []);
+  const datos = construirMultipart({ ticket: 5, afiliado: 9, formulario: { ...valido(), rechazo_conformado: [archivo("rechazo.pdf")] }, clave: "k" });
+  assert.equal(datos.getAll("rechazo_conformado").length, 1);
+  assert.equal(construirMultipart({ ticket: 5, afiliado: 9, formulario: valido(), clave: "k" }).has("rechazo_conformado"), false);
+});
+
 test("construirMultipart prefiere el prestador elegido y no manda amparo si no corresponde", () => {
   const f = { ...valido(), prestador: "12", prestador_texto: "ignorado", amparo_limite: "2026-12-30", oficio: archivo("o.pdf") };
   const datos = construirMultipart({ ticket: 5, afiliado: 9, formulario: f, clave: "k" });
@@ -86,4 +93,41 @@ test("construirMultipart prefiere el prestador elegido y no manda amparo si no c
   assert.equal(datos.has("prestador_propuesto_texto"), false);
   assert.equal(datos.has("amparo_limite"), false);
   assert.equal(datos.has("oficio_amparo"), false);
+});
+
+import {
+  fechaIndicacionMax, mensajeSinAutorizacion, opcionesPrestacion, validarFechaIndicacion,
+} from "./autorizacionesTicket.js";
+
+test("opcionesPrestacion marca las que no requieren autorización", () => {
+  const o = opcionesPrestacion([{ id: 1, codigo: "A1", nombre: "Consulta" }], [{ id: 2, codigo: "B2", nombre: "Radiografía" }]);
+  assert.deepEqual(o.map((x) => [x.id, x.sinAutorizacion]), [[1, false], [2, true]]);
+  assert.equal(o[1].etiqueta, "B2 · Radiografía (no requiere autorización)");
+  assert.equal(opcionesPrestacion(undefined, undefined).length, 0);
+});
+
+test("mensajeSinAutorizacion informa que no se abre solicitud", () => {
+  assert.equal(mensajeSinAutorizacion({ codigo: "B2", nombre: "Radiografía" }), "B2 · Radiografía no requiere autorización para el plan del afiliado: no se abre solicitud.");
+});
+
+test("validarSolicitud rechaza prestaciones que no requieren autorización", () => {
+  const f = { ...valido(), prestaciones: [{ comun: "9", cantidad: "1" }] };
+  assert.ok(validarSolicitud(f, "2026-12-18", new Set(["9"])).some((m) => /no requieren autorización/.test(m)));
+  assert.equal(validarSolicitud(valido(), "2026-12-18", new Set(["9"])).length, 0);
+});
+
+test("fecha de indicación: opcional, no futura ni posterior a la solicitud", () => {
+  assert.equal(fechaIndicacionMax({ fecha_solicitud: "2026-12-10" }, "2026-12-18"), "2026-12-10");
+  assert.equal(fechaIndicacionMax({ fecha_solicitud: "" }, "2026-12-18"), "2026-12-18");
+  assert.equal(validarFechaIndicacion({ fecha_indicacion: "", fecha_solicitud: "2026-12-10" }, "2026-12-18"), null);
+  assert.match(validarFechaIndicacion({ fecha_indicacion: "2026-12-19", fecha_solicitud: "2026-12-18" }, "2026-12-18"), /futura/);
+  assert.match(validarFechaIndicacion({ fecha_indicacion: "2026-12-11", fecha_solicitud: "2026-12-10" }, "2026-12-18"), /posterior a la fecha de solicitud/);
+  assert.equal(validarFechaIndicacion({ fecha_indicacion: "2026-12-09", fecha_solicitud: "2026-12-10" }, "2026-12-18"), null);
+});
+
+test("construirMultipart envía fecha_indicacion sólo si se cargó", () => {
+  const con = construirMultipart({ ticket: 1, afiliado: 2, formulario: { ...valido(), fecha_indicacion: "2026-12-01" }, clave: "k" });
+  assert.equal(con.get("fecha_indicacion"), "2026-12-01");
+  const sin = construirMultipart({ ticket: 1, afiliado: 2, formulario: valido(), clave: "k" });
+  assert.equal(sin.has("fecha_indicacion"), false);
 });

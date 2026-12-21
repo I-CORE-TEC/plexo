@@ -69,14 +69,14 @@ export default function AutorizacionesTicket({ ticketId, financiadorId, usuarioI
 function AccionSolicitud({ tipo, solicitud: s, financiadorId, onClose, onHecha, onConflicto }) {
   const reenviar = tipo === "reenviar";
   const [texto, setTexto] = useState("");
-  const [archivos, setArchivos] = useState({ indicacion_medica: [], documentacion: [] });
+  const [archivos, setArchivos] = useState({ indicacion_medica: [], documentacion: [], rechazo_conformado: [] });
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const clave = useRef(crypto.randomUUID());
   const enVuelo = useRef(false);
   const subidos = useRef(new Set()); // tipos ya subidos: un reintento no duplica adjuntos
-  const errores = validarArchivosPedido([...archivos.indicacion_medica, ...archivos.documentacion]);
-  const etiquetas = { indicacion_medica: "Indicación médica", documentacion: "Documentación" };
+  const errores = validarArchivosPedido([...archivos.indicacion_medica, ...archivos.documentacion, ...archivos.rechazo_conformado]);
+  const etiquetas = { indicacion_medica: "Indicación médica", documentacion: "Documentación", rechazo_conformado: "Rechazo conformado del prestador capitado" };
   const url = (ruta) => `/autorizaciones-cobertura/${s.id}/${ruta}/?${base(financiadorId)}`;
 
   async function enviar(event) {
