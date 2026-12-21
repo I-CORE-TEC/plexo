@@ -7,7 +7,8 @@ import { Button, Card, Field, Input, Spinner } from "@/components/ui";
 import { EstadoVacio } from "@/components/ui/estados";
 import { Buscador } from "@/components/ui/filtros";
 import { fechaHora } from "@/lib/format";
-import { ErrorAutorizacion, PaginasAutorizacion } from "./DetalleAutorizacion";
+import { Paginacion } from "@/components/ui/paginacion";
+import { ErrorAutorizacion } from "./DetalleAutorizacion";
 import { consultaEmitidas, textoPrestaciones, textoVigencia } from "./autorizacionesEmitidas";
 
 /** Autorizaciones emitidas (#387): consulta para Liquidaciones, visible a todo miembro del financiador. */
@@ -31,10 +32,10 @@ export default function AutorizacionesEmitidas({ organizacion, scope }) {
   const filas = consulta.data?.results || [];
   const cambiarFecha = (poner) => (event) => { poner(event.target.value); setPagina(1); };
   return <div className="space-y-5">
-    <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr]">
-      <Buscador aria-label="Buscar por número, afiliado o prestador" placeholder="Buscar por número, afiliado o prestador" maxLength={120} valor={texto} onChange={setTexto} />
-      <Field label="Emitida desde"><Input type="date" max={hasta || undefined} value={desde} onChange={cambiarFecha(setDesde)} /></Field>
-      <Field label="Emitida hasta"><Input type="date" min={desde || undefined} value={hasta} onChange={cambiarFecha(setHasta)} /></Field>
+    <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr] sm:items-end">
+      <Buscador className="sm:mb-0.5" aria-label="Buscar por número, afiliado o prestador" placeholder="Buscar por número, afiliado o prestador" maxLength={120} valor={texto} onChange={setTexto} />
+      <Field label="Emitida desde"><Input size="sm" type="date" max={hasta || undefined} value={desde} onChange={cambiarFecha(setDesde)} /></Field>
+      <Field label="Emitida hasta"><Input size="sm" type="date" min={desde || undefined} value={hasta} onChange={cambiarFecha(setHasta)} /></Field>
     </div>
     <Card className="overflow-hidden">{consulta.isLoading ? <Spinner label="Consultando autorizaciones emitidas…" /> : consulta.error ? <div className="p-4"><ErrorAutorizacion error={consulta.error} reintentar={consulta.refetch} />{pagina > 1 && <Button className="mt-3" variant="secondary" onClick={() => setPagina(1)}>Volver a la primera página</Button>}</div> : <>
       {!filas.length ? <EstadoVacio titulo="No hay autorizaciones emitidas para estos filtros" detalle="Los comprobantes aparecerán acá al cerrarse las solicitudes aprobadas." /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm">
@@ -42,7 +43,7 @@ export default function AutorizacionesEmitidas({ organizacion, scope }) {
           {["Número", "Afiliado", "Prestador", "Prestaciones", "Cantidad", "Vigencia", "Emitida", "PDF"].map((titulo) => <th key={titulo} scope="col" className="px-4 py-3 font-semibold">{titulo}</th>)}
         </tr></thead>
         <tbody className="divide-y divide-division">{filas.map((fila) => <tr key={fila.id}>
-          <td className="px-4 py-3 align-top font-medium text-texto">{fila.numero}</td>
+          <td className="whitespace-nowrap px-4 py-3 align-top font-medium text-texto">{fila.numero}</td>
           <td className="px-4 py-3 align-top"><span className="font-medium text-texto">{fila.afiliado_nombre}</span><p className="mt-1 text-xs text-texto-debil">{fila.afiliado_numero}</p></td>
           <td className="px-4 py-3 align-top">{fila.prestador || fila.institucion || <span className="text-texto-debil">Sin prestador</span>}</td>
           <td className="px-4 py-3 align-top"><ul className="space-y-1">{textoPrestaciones(fila.prestaciones).map((linea) => <li key={linea}>{linea}</li>)}</ul></td>
@@ -52,7 +53,8 @@ export default function AutorizacionesEmitidas({ organizacion, scope }) {
           <td className="px-4 py-3 align-top"><DescargaComprobante solicitud={fila.solicitud} numero={fila.numero} financiador={organizacion.id} /></td>
         </tr>)}</tbody>
       </table></div>}
-      <PaginasAutorizacion consulta={consulta} pagina={pagina} cambiar={setPagina} />
+      <Paginacion pagina={pagina} total={consulta.data?.count ?? 0} tamanio={POR_PAGINA} onCambiar={setPagina}
+        etiqueta={["autorización", "autorizaciones"]} cargando={consulta.isFetching} />
     </>}</Card>
   </div>;
 }
