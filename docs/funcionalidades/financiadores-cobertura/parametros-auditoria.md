@@ -78,7 +78,7 @@ Todas las rutas cuelgan de `/api/financiadores/{id}/`.
 | `GET auditoria/nomenclador/` | Historial de importaciones y total del catálogo |
 | `POST auditoria/nomenclador/previsualizar/`, `POST .../importar/` | Importación en dos pasos (multipart `archivo`, más `nombre` y `version` al importar) |
 | `POST reglas/` | Acepta `sin_dictamen` y `area_dictamen` |
-| Detalle de solicitud | `vigencia_sugerida: {desde, hasta, dias}` mientras está abierta |
+| Detalle de solicitud | `vigencia_sugerida: {desde, hasta, dias}` mientras está abierta, y `validaciones` (#386, ver [`validaciones-auditoria.md`](validaciones-auditoria.md)) |
 
 Los helpers de Python viven en `backend/apps/financiadores/auditoria_parametros.py`. Su docstring lista la API pública. Los modelos están en `models_auditoria.py`, separados para no chocar con las ramas hermanas del M3. Las claves de área coinciden con la `etapa` de #383.
 

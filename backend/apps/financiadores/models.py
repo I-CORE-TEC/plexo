@@ -760,6 +760,8 @@ class PedidoAutorizacion(models.Model):
     prestador_propuesto_texto = models.CharField(max_length=160, blank=True)
     alerta = models.CharField(max_length=10, choices=ALERTAS, default="ninguna")
     amparo_limite = models.DateField(null=True, blank=True)
+    # #386 (R8): emisión de la indicación médica; las solicitudes anteriores no la tienen.
+    fecha_indicacion = models.DateField(null=True, blank=True)
     creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     creado = models.DateTimeField(auto_now_add=True)
 
@@ -772,7 +774,8 @@ class PedidoAutorizacion(models.Model):
 
 class AdjuntoPedidoAutorizacion(models.Model):
     """Documento protegido del pedido; el oficio de amparo es administrativo."""
-    TIPOS = [("indicacion_medica", "Indicación médica"), ("documentacion", "Documentación"), ("oficio_amparo", "Oficio de amparo")]
+    TIPOS = [("indicacion_medica", "Indicación médica"), ("documentacion", "Documentación"), ("oficio_amparo", "Oficio de amparo"),
+             ("rechazo_conformado", "Rechazo conformado del prestador capitado")]
     CLINICOS = ("indicacion_medica", "documentacion")
     pedido = models.ForeignKey(PedidoAutorizacion, on_delete=models.PROTECT, related_name="adjuntos")
     tipo = models.CharField(max_length=20, choices=TIPOS)

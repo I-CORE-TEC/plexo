@@ -5,7 +5,7 @@ import { Button, Field, Input, Modal, Select, Textarea } from "@/components/ui";
 import { Buscador } from "@/components/ui/filtros";
 import { ErrorTicketera, SelectorArchivos } from "./componentes";
 import {
-  CONFIG_ARCHIVOS_PEDIDO, construirMultipart, filaPrestacion, formularioInicial, hoyISO, validarArchivosPedido, validarSolicitud,
+  CONFIG_ARCHIVOS_PEDIDO, construirMultipart, filaPrestacion, fechaIndicacionMax, formularioInicial, hoyISO, mensajeSinAutorizacion, opcionesPrestacion, validarArchivosPedido, validarSolicitud,
 } from "./autorizacionesTicket";
 
 const ALERTAS = [{ id: "ninguna", nombre: "Sin alerta" }, { id: "urgente", nombre: "Urgente" }, { id: "amparo", nombre: "Amparo judicial" }];
@@ -36,7 +36,8 @@ export default function NuevaSolicitudTicket({ financiadorId, ticketId, scope, o
     placeholderData: keepPreviousData, retry: false,
   });
   const catalogo = opciones.data || {};
-  const prestaciones = catalogo.prestaciones || [];
+  const prestaciones = opcionesPrestacion(catalogo.prestaciones, catalogo.sin_autorizacion);
+  const sinAutorizacion = new Set(prestaciones.filter((p) => p.sinAutorizacion).map((p) => String(p.id)));
 
   const editar = (cambios) => { setFormulario((f) => ({ ...f, ...cambios })); clave.current = crypto.randomUUID(); };
   const elegirAfiliado = (elegido) => {
@@ -46,7 +47,7 @@ export default function NuevaSolicitudTicket({ financiadorId, ticketId, scope, o
   const editarFila = (i, cambios) => editar({ prestaciones: formulario.prestaciones.map((p, j) => (j === i ? { ...p, ...cambios } : p)) });
   const quitarFila = (i) => editar({ prestaciones: formulario.prestaciones.filter((_, j) => j !== i) });
 
-  const errores = [...(afiliado ? [] : ["Elegí el afiliado."]), ...validarSolicitud(formulario, hoy)];
+  const errores = [...(afiliado ? [] : ["Elegí el afiliado."]), ...validarSolicitud(formulario, hoy, sinAutorizacion)];
   const amparo = formulario.alerta === "amparo";
 
   async function guardar(event) {
@@ -87,6 +88,7 @@ export default function NuevaSolicitudTicket({ financiadorId, ticketId, scope, o
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Tipo de pedido"><Select value={formulario.tipo_pedido} onChange={(e) => editar({ tipo_pedido: e.target.value })}><option value="">Elegí un tipo</option>{(catalogo.tipos || []).map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}</Select></Field>
         <Field label="Fecha de solicitud"><Input type="date" max={hoy} value={formulario.fecha_solicitud} onChange={(e) => editar({ fecha_solicitud: e.target.value })} /></Field>
+        <Field label="Fecha de emisión de la indicación (opcional)"><Input type="date" max={fechaIndicacionMax(formulario, hoy)} value={formulario.fecha_indicacion} onChange={(e) => editar({ fecha_indicacion: e.target.value })} /></Field>
         <Field label="Médico solicitante"><Input maxLength={160} value={formulario.medico_solicitante} onChange={(e) => editar({ medico_solicitante: e.target.value })} /></Field>
         <Field label="Matrícula"><Input maxLength={40} value={formulario.matricula} onChange={(e) => editar({ matricula: e.target.value })} /></Field>
         <Field label="Diagnóstico CIE-10 (opcional)"><Input maxLength={10} placeholder="Ej.: M54.5" value={formulario.diagnostico_cie10} onChange={(e) => editar({ diagnostico_cie10: e.target.value })} /></Field>
@@ -97,10 +99,11 @@ export default function NuevaSolicitudTicket({ financiadorId, ticketId, scope, o
       <fieldset className="space-y-2"><legend className="mb-1.5 text-base font-semibold text-texto-suave">Prestaciones</legend>
         {!afiliado && <p className="text-sm text-texto-debil">Elegí primero al afiliado para ver las prestaciones.</p>}
         {formulario.prestaciones.map((fila, i) => <div key={i} className="grid grid-cols-[1fr_6rem_auto] items-end gap-2">
-          <Field label={`Prestación ${i + 1}`}><Select disabled={!afiliado} value={fila.comun} onChange={(e) => editarFila(i, { comun: e.target.value })}><option value="">Elegí una prestación</option>{prestaciones.filter((p) => String(p.id) === fila.comun || !formulario.prestaciones.some((o) => o.comun === String(p.id))).map((p) => <option key={p.id} value={p.id}>{p.codigo} · {p.nombre}</option>)}</Select></Field>
+          <Field label={`Prestación ${i + 1}`}><Select disabled={!afiliado} value={fila.comun} onChange={(e) => editarFila(i, { comun: e.target.value })}><option value="">Elegí una prestación</option>{prestaciones.filter((p) => String(p.id) === fila.comun || !formulario.prestaciones.some((o) => o.comun === String(p.id))).map((p) => <option key={p.id} value={p.id}>{p.etiqueta}</option>)}</Select></Field>
           <Field label="Cantidad"><Input type="number" min="1" step="1" value={fila.cantidad} onChange={(e) => editarFila(i, { cantidad: e.target.value })} /></Field>
           <Button type="button" variant="ghost" size="sm" disabled={formulario.prestaciones.length === 1} aria-label={`Quitar prestación ${i + 1}`} onClick={() => quitarFila(i)}>Quitar</Button>
         </div>)}
+        {prestaciones.filter((p) => p.sinAutorizacion && formulario.prestaciones.some((fila) => fila.comun === String(p.id))).map((p) => <p key={p.id} role="status" className="rounded-md bg-superficie-2 p-3 text-sm">{mensajeSinAutorizacion(p)}</p>)}
         <Button type="button" size="sm" variant="secondary" disabled={!afiliado || formulario.prestaciones.length >= 20} onClick={() => editar({ prestaciones: [...formulario.prestaciones, filaPrestacion()] })}>Agregar prestación</Button>
       </fieldset>
 
@@ -113,6 +116,7 @@ export default function NuevaSolicitudTicket({ financiadorId, ticketId, scope, o
       <Field label="Observación (opcional)"><Textarea maxLength={1000} rows={3} value={formulario.justificacion} onChange={(e) => editar({ justificacion: e.target.value })} /></Field>
       <SelectorArchivos label="Indicación médica" archivos={formulario.indicacion_medica} onChange={(f) => editar({ indicacion_medica: f })} config={CONFIG_ARCHIVOS_PEDIDO} errores={erroresIndicacion} />
       <SelectorArchivos label="Documentación" archivos={formulario.documentacion} onChange={(f) => editar({ documentacion: f })} config={CONFIG_ARCHIVOS_PEDIDO} errores={erroresDocumentacion} />
+      <SelectorArchivos label="Rechazo conformado del prestador capitado (opcional)" archivos={formulario.rechazo_conformado} onChange={(f) => editar({ rechazo_conformado: f })} config={CONFIG_ARCHIVOS_PEDIDO} errores={validarArchivosPedido(formulario.rechazo_conformado)} />
 
       {intentado && errores.length > 0 && <ul role="alert" className="space-y-1 rounded-md bg-badge-error-bg p-3 text-sm text-badge-error-fg">{errores.map((m) => <li key={m}>{m}</li>)}</ul>}
       <div className="flex gap-2"><Button type="submit" disabled={ocupado}>{ocupado ? "Creando…" : "Crear solicitud"}</Button><Button type="button" variant="secondary" disabled={ocupado} onClick={onClose}>Cancelar</Button></div>

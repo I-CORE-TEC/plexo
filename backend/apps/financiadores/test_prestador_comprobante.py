@@ -22,6 +22,8 @@ from . import models as m
 from .test_autorizaciones import AutorizacionSetup
 
 ESTATICOS = {"staticfiles": settings.STORAGES["staticfiles"]}
+# #386: el pedido de prueba no trae indicación; seguir con advertencias exige motivo.
+MOTIVO_ADVERTENCIA = "Documentación pendiente revisada"
 ALMACENAMIENTOS = {**ESTATICOS, **{alias: {"BACKEND": "django.core.files.storage.InMemoryStorage"}
                                    for alias in ("default", "prescripciones")}}
 
@@ -202,7 +204,7 @@ class PrestadorSugeridoTests(PrestadorSetup, APITestCase):
                                               resuelve_autorizaciones=True, auditoria_medica=True)
         self.client.force_authenticate(self.operador)
         derivada = self.client.post(f"{self.url}{solicitud.pk}/derivar/?financiador={self.financiador.pk}",
-                                    {"revision": 1, "area": "medica", "motivo": "Requiere dictamen", "clave": str(uuid4())}, format="json")
+                                    {"revision": 1, "area": "medica", "motivo": "Requiere dictamen", "clave": str(uuid4()), "motivo_advertencia": MOTIVO_ADVERTENCIA}, format="json")
         self.assertEqual(derivada.status_code, 200, derivada.data)
         self.assertEqual(self.elegir(solicitud, norte).status_code, 403)
         self.assertEqual(self.sugeridos(solicitud, usuario=medico).status_code, 200)
@@ -228,7 +230,8 @@ class ComprobanteTests(PrestadorSetup, APITestCase):
         solicitud.refresh_from_db()
         self.client.force_authenticate(self.operador)
         cuerpo = {"revision": solicitud.revision, "decision": "aprobar", "motivo": "Documentación completa",
-                  "cantidad_aprobada": 2, "evidencia": "Presentar con la indicación médica original.", "clave": str(uuid4()), **datos}
+                  "cantidad_aprobada": 2, "evidencia": "Presentar con la indicación médica original.", "clave": str(uuid4()),
+                  "motivo_advertencia": MOTIVO_ADVERTENCIA, **datos}
         with self.captureOnCommitCallbacks(execute=True):
             respuesta = self.client.post(f"{self.url}{solicitud.pk}/resolver/?financiador={self.financiador.pk}", cuerpo, format="json")
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
@@ -320,7 +323,7 @@ class ComprobanteTests(PrestadorSetup, APITestCase):
         base = f"?financiador={self.financiador.pk}"
         self.client.force_authenticate(self.operador)
         self.assertEqual(self.client.post(f"{self.url}{solicitud.pk}/derivar/{base}", {"revision": 1, "area": "medica",
-                         "motivo": "Requiere dictamen", "clave": str(uuid4())}, format="json").status_code, 200)
+                         "motivo": "Requiere dictamen", "clave": str(uuid4()), "motivo_advertencia": MOTIVO_ADVERTENCIA}, format="json").status_code, 200)
         self.client.force_authenticate(medico)
         dictamen = self.client.post(f"{self.url}{solicitud.pk}/dictaminar/{base}", {"revision": 2, "decision": "rechazar",
                    "motivo": "Lumbalgia crónica M54.5 sin estudio que avale la patología",
@@ -351,7 +354,7 @@ class ComprobanteTests(PrestadorSetup, APITestCase):
         solicitud = self.solicitud_ticket()
         base = f"?financiador={self.financiador.pk}"
         self.client.force_authenticate(self.operador)
-        self.client.post(f"{self.url}{solicitud.pk}/derivar/{base}", {"revision": 1, "area": "medica", "motivo": "Dictamen", "clave": str(uuid4())}, format="json")
+        self.client.post(f"{self.url}{solicitud.pk}/derivar/{base}", {"revision": 1, "area": "medica", "motivo": "Dictamen", "clave": str(uuid4()), "motivo_advertencia": MOTIVO_ADVERTENCIA}, format="json")
         self.assertEqual(self.elegir(solicitud, self.norte, usuario=medico).status_code, 200)
         self.client.force_authenticate(medico)
         dictamen = self.client.post(f"{self.url}{solicitud.pk}/dictaminar/{base}", {"revision": 3, "decision": "autorizar",
@@ -401,7 +404,8 @@ class ComprobanteTests(PrestadorSetup, APITestCase):
         solicitud = self.solicitud_ticket()
         self.assertEqual(self.elegir(solicitud, self.norte).status_code, 200)
         solicitud.refresh_from_db()
-        cuerpo = {"revision": solicitud.revision, "decision": "aprobar", "motivo": "Ok", "cantidad_aprobada": 2, "evidencia": "Orden validada", "clave": str(uuid4())}
+        cuerpo = {"revision": solicitud.revision, "decision": "aprobar", "motivo": "Ok", "cantidad_aprobada": 2, "evidencia": "Orden validada", "clave": str(uuid4()),
+                  "motivo_advertencia": MOTIVO_ADVERTENCIA}
         self.client.force_authenticate(self.operador)
         for _ in range(2):
             with self.captureOnCommitCallbacks(execute=True):

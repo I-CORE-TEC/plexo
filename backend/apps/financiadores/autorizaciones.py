@@ -96,10 +96,15 @@ def _clave(valor):
         raise ValidationError("La clave de reintento no es válida.") from error
 
 
+def _sin_advertencias(peticion):
+    """Las advertencias aceptadas (#386) se agregan al evento después de comparar el reintento."""
+    return {k: v for k, v in peticion.items() if k != "advertencias"}
+
+
 def _reintento(clave, usuario, accion, peticion, solicitud=None):
     previo = m.EventoAutorizacion.objects.filter(clave=clave).select_related("solicitud").first()
     if previo:
-        if previo.usuario_id != usuario.pk or previo.accion != accion or previo.peticion != peticion or (solicitud and previo.solicitud_id != solicitud.pk):
+        if previo.usuario_id != usuario.pk or previo.accion != accion or _sin_advertencias(previo.peticion) != peticion or (solicitud and previo.solicitud_id != solicitud.pk):
             raise ValidationError("La clave ya fue utilizada para otra operación de autorización.")
         return previo.solicitud
     return None
@@ -297,8 +302,8 @@ def resultado_cierre(obj):
 
 
 @transaction.atomic
-def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia="", numero_externo="", cantidad_aprobada=None, vigencia_desde=None, vigencia_hasta=None, compra=None, carga_compra=None):
-    from . import compras
+def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia="", numero_externo="", cantidad_aprobada=None, vigencia_desde=None, vigencia_hasta=None, compra=None, carga_compra=None, motivo_advertencia=""):
+    from . import compras, validaciones_autorizacion as v
 
     requerir_resolver_autorizaciones(usuario, solicitud.financiador_id)
     obj = bloquear_solicitud(solicitud)
@@ -314,6 +319,9 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
         "numero_externo": numero_externo.strip(), "cantidad_aprobada": cantidad_aprobada,
         "vigencia_desde": str(vigencia_desde) if vigencia_desde else None,
         "vigencia_hasta": str(vigencia_hasta) if vigencia_hasta else None}
+    motivo_advertencia = (motivo_advertencia or "").strip()
+    if motivo_advertencia:
+        peticion["motivo_advertencia"] = _texto(motivo_advertencia, 255, "el motivo para seguir con advertencias")
     archivos = carga_compra.huella if carga_compra else {}
     if compra is not None or archivos:
         # La clave de reintento se vincula a los datos sin copiar la prescripción
@@ -343,6 +351,12 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
             if vigencia_hasta < max(vigencia_desde, timezone.localdate()):
                 raise ValidationError(f"La vigencia por parámetro ({dias} días desde la solicitud) ya venció. Indicá las fechas de vigencia a mano.")
         validar_cantidad_vigencia(obj, cantidad_aprobada, vigencia_desde, vigencia_hasta)
+        # #386 (S2): mismas guardas que el pase a un área profesional, sólo en el circuito de
+        # Auditoría (ticket o manual). Lo pedido por el hospital ya trae su evaluación de cobertura.
+        if obj.origen != "institucion":
+            advertencias = v.exigir_motivo(obj, motivo_advertencia)
+            if advertencias:
+                peticion = {**peticion, "advertencias": advertencias}
         if obj.comun.tipo_producto_compra or compra is not None or archivos:
             if not isinstance(compra, dict):
                 raise ValidationError("Completá los datos del pedido e indicá si tiene recupero.")

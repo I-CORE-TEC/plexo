@@ -388,6 +388,10 @@ Parámetros de auditoría del M3 (#385, pantalla P6): nomenclador, dictamen por
 regla, plazos y vigencias, motivos, zonas y contratos capitados, con la API que
 usan #386–#391: [`parametros-auditoria.md`](parametros-auditoria.md).
 
+Panel de validaciones de Auditoría a la fecha de solicitud (#386, pantalla P2):
+afiliación, plan, tope, coseguro, capitación, documentación y CUD, con las guardas
+al derivar o aprobar: [`validaciones-auditoria.md`](validaciones-auditoria.md).
+
 Reglas de Compras acordadas con OSTEL (presupuestos 0–5, Gerencia por marca de
 Auditoría, motivo de elección, contactos del proveedor y PDF de la autorización
 de entrega, #381): [`compras-reglas-ostel.md`](compras-reglas-ostel.md).
