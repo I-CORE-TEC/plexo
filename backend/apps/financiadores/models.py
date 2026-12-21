@@ -727,6 +727,9 @@ class DictamenAutorizacion(models.Model):
     vigencia_hasta = models.DateField(null=True, blank=True)
     motivo_rechazo = models.CharField(max_length=160, blank=True, default="")
     motivo = models.CharField(max_length=255)
+    # Pedido de compra de Auditoría Médica para medicamentos, prótesis y órtesis (#389, R18).
+    # Dato clínico: no se serializa con el dictamen. El cierre lo convierte en casos de compra.
+    compra = models.JSONField(null=True, blank=True)
     revision = models.PositiveIntegerField()
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     creado = models.DateTimeField(auto_now_add=True)

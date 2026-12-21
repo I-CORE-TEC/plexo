@@ -163,9 +163,9 @@ class DerivarAutorizacionSerializer(serializers.Serializer):
     clave = serializers.UUIDField()
 
 
-class DictaminarAutorizacionSerializer(serializers.Serializer):
+class ResolverGerenciaSerializer(serializers.Serializer):
     revision = serializers.IntegerField(min_value=1)
-    decision = serializers.ChoiceField(choices=circuito.DECISIONES_DICTAMEN)
+    decision = serializers.ChoiceField(choices=["autorizar", "rechazar"])
     motivo = serializers.CharField(max_length=255)
     motivo_rechazo = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
     cantidad_aprobada = serializers.IntegerField(min_value=1, max_value=100000, required=False)
@@ -174,8 +174,12 @@ class DictaminarAutorizacionSerializer(serializers.Serializer):
     clave = serializers.UUIDField()
 
 
-class ResolverGerenciaSerializer(DictaminarAutorizacionSerializer):
-    decision = serializers.ChoiceField(choices=["autorizar", "rechazar"])
+class DictaminarAutorizacionSerializer(ResolverGerenciaSerializer):
+    decision = serializers.ChoiceField(choices=circuito.DECISIONES_DICTAMEN)
+    # Pedido de compra de Auditoría Médica (#389): JSON o multipart con la receta y el oficio en PDF.
+    compra = serializers.JSONField(required=False)
+    oficio = serializers.FileField(required=False, validators=[validar_pdf])
+    receta_papel = serializers.FileField(required=False, validators=[validar_pdf])
 
 
 class CerrarAutorizacionSerializer(serializers.Serializer):
@@ -298,8 +302,7 @@ class SolicitudAutorizacionSerializer(serializers.ModelSerializer):
     def _resuelve_en_un_paso(self, obj):
         # Mismo criterio que `permisos.puede_resolver_en_un_paso`, sin consultas por fila.
         return bool(self.context.get("resuelve_autorizaciones", False) and (
-            obj.comun.tipo_producto_compra or not self.context.get("circuito_en_uso", False)
-            or "administrativa" in self.context.get("areas", set())))
+            not self.context.get("circuito_en_uso", False) or "administrativa" in self.context.get("areas", set())))
 
     def get_situacion(self, obj) -> str:
         return etapas.situacion(obj)
@@ -455,6 +458,19 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
             qs = qs.filter(Q(afiliado__nombre__icontains=texto) | Q(afiliado__numero__icontains=texto) | Q(afiliado__documento__icontains=texto) | Q(numero_externo__icontains=texto))
         return qs
 
+    def datos_compra_circuito(self, obj):
+        """Medicamentos, prótesis y órtesis en el circuito (#389), sin datos clínicos del pedido."""
+        if not obj.comun.tipo_producto_compra:
+            return {"compra_por_circuito": False, "compra_dictaminada": None}
+        dictamen = circuito.dictamen_con_compra(obj)
+        resumen = None
+        if dictamen:
+            pedido = dictamen.compra["pedido"]
+            resumen = {"cantidad": dictamen.cantidad, "vigencia_desde": dictamen.vigencia_desde,
+                       "vigencia_hasta": dictamen.vigencia_hasta, "tiene_recupero": pedido["tiene_recupero"],
+                       "requiere_gerencia": bool(pedido.get("requiere_gerencia")), "periodos": len(dictamen.compra["periodos"])}
+        return {"compra_por_circuito": bool(getattr(self, "_circuito_en_uso", False)), "compra_dictaminada": resumen}
+
     def serializar(self, obj, *, detalle=False, financiador=None):
         if financiador and not hasattr(self, "_resuelve_autorizaciones"):
             self._resuelve_autorizaciones = puede_resolver_autorizaciones(self.request.user, financiador)
@@ -486,6 +502,7 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 for d in obj.dictamenes.select_related("usuario").all()]
         if detalle and financiador:
             datos["validaciones"] = validaciones.evaluar(obj)
+            datos.update(self.datos_compra_circuito(obj))
         if detalle and financiador and self._resuelve_autorizaciones:
             datos["puede_preparar_compra"] = puede_consultar_prescripciones(self.request.user, financiador)
             if datos["puede_preparar_compra"]:
@@ -743,9 +760,16 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
         return self._mutar(DerivarAutorizacionSerializer, circuito.derivar, financiador=True)
 
     @action(detail=True, methods=["post"])
-    @transaction.atomic
     def dictaminar(self, request, pk=None):
-        return self._mutar(DictaminarAutorizacionSerializer, circuito.dictaminar, financiador=True)
+        with ExitStack() as cargas, transaction.atomic():
+            def dictaminar_con_adjuntos(*, oficio=None, receta_papel=None, **datos):
+                archivos = {campo: archivo for campo, archivo in {
+                    "oficio_ruta": oficio, "receta_papel_ruta": receta_papel,
+                }.items() if archivo is not None}
+                carga = cargas.enter_context(archivos_compra(archivos))
+                return circuito.dictaminar(**datos, carga_compra=carga)
+
+            return self._mutar(DictaminarAutorizacionSerializer, dictaminar_con_adjuntos, financiador=True)
 
     @action(detail=True, methods=["post"], url_path="resolver-gerencia")
     @transaction.atomic

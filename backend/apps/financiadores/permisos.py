@@ -112,13 +112,11 @@ def circuito_en_uso(financiador_id):
 def puede_resolver_en_un_paso(usuario, financiador_id, solicitud=None):
     """Resolución en un paso (R10). Con el circuito en uso es de Auditoría Administrativa.
 
-    Medicamentos, prótesis y órtesis conservan la regla anterior hasta el pase a
-    Compras al cerrar (#389): los aprueba quien tiene lectura clínica y resuelve.
+    Medicamentos, prótesis y órtesis siguen la misma regla (#389): con el circuito en
+    uso Administrativa sólo los observa o rechaza; autorizarlos es de Auditoría Médica.
     """
     if not puede_resolver_autorizaciones(usuario, financiador_id):
         return False
-    if solicitud is not None and solicitud.comun.tipo_producto_compra:
-        return True
     return not circuito_en_uso(financiador_id) or "administrativa" in areas_designadas(usuario, financiador_id)
 
 

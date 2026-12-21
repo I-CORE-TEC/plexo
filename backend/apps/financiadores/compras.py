@@ -1,4 +1,4 @@
-"""Creación del pedido de Compras al resolver una autorización."""
+"""Creación del pedido de Compras al aprobar una autorización (en un paso o al cerrar, #389)."""
 from contextlib import contextmanager
 import logging
 from uuid import uuid4
@@ -135,10 +135,10 @@ def validar_pedido(obj, usuario, datos, archivos, desde, hasta, cantidad):
     return validado, periodos
 
 
-def crear_casos(obj, usuario, pedido, periodos, carga):
+def crear_casos(obj, usuario, pedido, periodos, carga=None, rutas=None):
     pedido = dict(pedido)
     requiere_gerencia = pedido.pop("requiere_gerencia", False)
-    rutas = carga.guardar() if carga else {}
+    rutas = dict(rutas) if rutas is not None else (carga.guardar() if carga else {})
     if obj.amparo_oficio_ruta:
         rutas["oficio_ruta"] = obj.amparo_oficio_ruta
     pedido = m.PedidoCompraAutorizado.objects.create(
@@ -149,6 +149,29 @@ def crear_casos(obj, usuario, pedido, periodos, carga):
         registrar_evento(caso, usuario, "")
         if pedido.tiene_recupero:
             m.LegajoSurge.objects.create(caso=caso, cronico=len(periodos) > 1)
+
+
+def pedido_para_dictamen(pedido, periodos, carga):
+    """Pedido validado de Auditoría Médica, en JSON, para crear los casos al cerrar (#389).
+
+    Los PDF se guardan ahora: la clave de reintento ya fija sus huellas y el cierre
+    sólo necesita sus rutas.
+    """
+    return {
+        "pedido": {campo: valor.isoformat() if hasattr(valor, "isoformat") else valor for campo, valor in pedido.items()},
+        "periodos": [{"fecha_retiro": p["fecha_retiro"].isoformat(), "cantidad": p["cantidad"]} for p in periodos],
+        "rutas": carga.guardar() if carga else {},
+    }
+
+
+def crear_casos_dictaminados(obj, usuario, compra):
+    """Cierre administrativo de un medicamento, prótesis u órtesis autorizado (#389, R18)."""
+    from datetime import date
+    pedido = dict(compra["pedido"])
+    if pedido.get("amparo_limite"):
+        pedido["amparo_limite"] = date.fromisoformat(pedido["amparo_limite"])
+    periodos = [{"fecha_retiro": date.fromisoformat(p["fecha_retiro"]), "cantidad": p["cantidad"]} for p in compra["periodos"]]
+    crear_casos(obj, usuario, pedido, periodos, rutas=compra.get("rutas", {}))
 
 
 def registrar_evento(caso, usuario, anterior, motivo="", *, accion=""):
