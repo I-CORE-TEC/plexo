@@ -762,13 +762,15 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
     @action(detail=True, methods=["get"])
     def comprobante(self, request, pk=None):
         from .comprobante_autorizacion import nombre_archivo, pdf
-        obj = self.get_object()
-        if not self.ambito().get("financiador"):
+        financiador = self.ambito().get("financiador")
+        if not financiador:
             raise PermissionDenied("El comprobante se descarga en el ámbito financiador.")
-        comprobante = m.ComprobanteAutorizacion.objects.filter(solicitud=obj).first()
-        if not comprobante:
-            raise Http404
-        auditar(request.user, "descargar_comprobante_autorizacion", obj.pk, financiador=obj.financiador)
+        requerir_financiador(request.user, financiador)
+        # Por el comprobante y no por la solicitud visible: Liquidaciones lo necesita aunque el convenio
+        # o la cobertura ya hayan cerrado (mismo alcance que `emitidas`).
+        comprobante = get_object_or_404(m.ComprobanteAutorizacion.objects.select_related("financiador"),
+                                        solicitud_id=pk, financiador_id=financiador)
+        auditar(request.user, "descargar_comprobante_autorizacion", comprobante.solicitud_id, financiador=comprobante.financiador)
         respuesta = HttpResponse(pdf(comprobante), content_type="application/pdf")
         respuesta["Content-Disposition"] = f'attachment; filename="{nombre_archivo(comprobante)}"'
         return respuesta

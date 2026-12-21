@@ -71,6 +71,14 @@ def _ultimo_dictamen(obj, decision):
     return obj.dictamenes.filter(decision=decision).select_related("usuario").order_by("-pk").first()
 
 
+def _observaciones(obj, dictamen):
+    """Las escribe Auditoría Administrativa (motivo del cierre o evidencia del paso único).
+
+    El texto del dictamen profesional puede ser clínico: no llega al afiliado ni al prestador.
+    """
+    return obj.motivo_resolucion if dictamen else obj.evidencia
+
+
 def _datos(obj, usuario):
     solicitada = fecha_solicitud(obj)
     cierre = timezone.localtime(obj.resuelto_en or timezone.now())
@@ -86,7 +94,7 @@ def _datos(obj, usuario):
         return {**base, "prestaciones": [{"codigo": obj.comun.codigo, "nombre": obj.comun.nombre, "cantidad": obj.cantidad_aprobada}],
                 "prestador": {"nombre": obj.institucion.nombre, "direccion": obj.institucion.direccion},
                 "coseguro": _coseguro(obj, solicitada), "vigencia_desde": str(obj.vigencia_desde),
-                "vigencia_hasta": str(obj.vigencia_hasta), "observaciones": dictamen.motivo if dictamen else obj.evidencia,
+                "vigencia_hasta": str(obj.vigencia_hasta), "observaciones": _observaciones(obj, dictamen),
                 "autorizo": autorizo}
     dictamen = _ultimo_dictamen(obj, "rechazar")
     motivo = (dictamen.motivo_rechazo if dictamen and dictamen.motivo_rechazo else obj.motivo_resolucion)
@@ -165,12 +173,13 @@ def _publicar_en_ticket(comprobante, ticket, usuario, contenido):
 
 
 def _enviar_correo(comprobante_id, destino):
-    comprobante = m.ComprobanteAutorizacion.objects.select_related("solicitud").get(pk=comprobante_id)
-    asunto = (f"{comprobante.datos['financiador']}: autorización {comprobante.numero}" if comprobante.numero
-              else f"{comprobante.datos['financiador']}: nota de negativa")
-    correo = EmailMessage(asunto, resumen(comprobante), settings.DEFAULT_FROM_EMAIL, [destino])
-    correo.attach(nombre_archivo(comprobante), pdf(comprobante), "application/pdf")
+    """Corre después del commit: ningún error puede cambiar la respuesta del cierre ya guardado."""
     try:
+        comprobante = m.ComprobanteAutorizacion.objects.get(pk=comprobante_id)
+        asunto = (f"{comprobante.datos['financiador']}: autorización {comprobante.numero}" if comprobante.numero
+                  else f"{comprobante.datos['financiador']}: nota de negativa")
+        correo = EmailMessage(asunto, resumen(comprobante), settings.DEFAULT_FROM_EMAIL, [destino])
+        correo.attach(nombre_archivo(comprobante), pdf(comprobante), "application/pdf")
         correo.send(fail_silently=False)
     except Exception as exc:  # noqa: BLE001
         log.error("autorizaciones: no se pudo enviar el comprobante %s (%s)", comprobante_id, type(exc).__name__)

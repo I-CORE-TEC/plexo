@@ -40,7 +40,7 @@ Se emite una sola vez por solicitud, al quedar `aprobada` o `rechazada`, en cual
 |---|---|---|
 | Número | `AUT-AAAA-NNNN`, correlativo por financiador y año de emisión (`SecuenciaComprobanteAutorizacion`, con bloqueo) | Sin número. No consume la secuencia |
 | Datos | Número, fechas de solicitud y de autorización, afiliado (nombre, documento, número y plan), prestación con código y cantidad autorizada, prestador y dirección, coseguro, vigencia, observaciones para el prestador, quién autorizó y quién cerró con fecha y hora | Fechas, afiliado, prestación pedida, motivo y quién cerró |
-| Motivo u observación | Observación del dictamen «autorizar» o, en un paso, la evidencia de aprobación | Motivo de rechazo de la **lista**. Si no hay, el motivo de cierre de Administrativa |
+| Motivo u observación | Texto de Auditoría Administrativa: el motivo del cierre o, en un paso, la evidencia de aprobación. El texto del dictamen profesional no se imprime porque puede ser clínico | Motivo de rechazo de la **lista**. Si no hay, el motivo de cierre de Administrativa |
 
 **Sin datos clínicos.** La nota de negativa nunca incluye el texto libre del dictamen, el diagnóstico, el médico, la matrícula ni la indicación. El comentario del ticket y el correo tampoco.
 
@@ -67,7 +67,7 @@ Todas bajo `/api/autorizaciones-cobertura/` con `?financiador=<id>`.
 |---|---|
 | `GET <id>/prestadores-sugeridos/` | `{zona_afiliado, sin_zona, ampliada, aviso, prestadores: [{institucion, nombre, direccion, zona, en_zona, convenio, arancel}], eleccion_prestador}` |
 | `POST <id>/elegir-prestador/` | `{revision, institucion, motivo?, texto?, clave}`. Devuelve el detalle |
-| `GET <id>/comprobante/` | PDF del comprobante o de la negativa. Se registra en la auditoría (`descargar_comprobante_autorizacion`) |
+| `GET <id>/comprobante/` | PDF del comprobante o de la negativa, para cualquier miembro del financiador, aunque el convenio o la cobertura ya hayan cerrado. Se registra en la auditoría (`descargar_comprobante_autorizacion`) |
 | `GET emitidas/` | Paginado. Admite `search`, `desde`, `hasta` y `hospital` |
 | Detalle y lista | Suman `comprobante: {id, tipo, tipo_texto, numero, emitido_en}`. El detalle suma `puede_elegir_prestador` |
 
@@ -75,7 +75,7 @@ Para #390 y #391: el número y la vigencia están en `ComprobanteAutorizacion` (
 
 ## Verificación
 
-- `apps.financiadores.test_prestador_comprobante`: 17 casos. Cubren el orden por zona y arancel, la búsqueda ampliada, la falta de zona, el motivo obligatorio y «Otro», los prestadores no sugeridos, el origen hospital y los permisos por área. También cubren la numeración correlativa y que la negativa no consume número, los campos F3 en el PDF, la vigencia desde el pedido, el ticket y el correo, el caso sin correo, la negativa del circuito sin texto clínico, quién autorizó en el circuito, el listado para Liquidaciones y el reintento sin doble emisión.
+- `apps.financiadores.test_prestador_comprobante`: 18 casos. Cubren el orden por zona y arancel, la búsqueda ampliada, la falta de zona, el motivo obligatorio y «Otro», los prestadores no sugeridos, el origen hospital y los permisos por área. También cubren la numeración correlativa y que la negativa no consume número, los campos F3 en el PDF, la vigencia desde el pedido, el ticket y el correo, el caso sin correo, la negativa del circuito sin texto clínico, quién autorizó en el circuito, el listado para Liquidaciones, la descarga con el convenio ya cerrado y el reintento sin doble emisión.
 - Siguen pasando las suites de `apps.financiadores`, `apps.ticketera`, `apps.simulacion` y `apps.portal`.
 
 ## Limitaciones

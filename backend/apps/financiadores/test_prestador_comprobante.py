@@ -360,12 +360,15 @@ class ComprobanteTests(PrestadorSetup, APITestCase):
         self.assertEqual(dictamen.status_code, 200, dictamen.data)
         self.client.force_authenticate(self.operador)
         with self.captureOnCommitCallbacks(execute=True):
-            cerrada = self.client.post(f"{self.url}{solicitud.pk}/cerrar/{base}", {"revision": 4, "motivo": "Completa", "clave": str(uuid4())}, format="json")
+            cerrada = self.client.post(f"{self.url}{solicitud.pk}/cerrar/{base}", {"revision": 4, "motivo": "Presentar la orden original",
+                     "clave": str(uuid4())}, format="json")
         self.assertEqual(cerrada.status_code, 200, cerrada.data)
         texto = texto_pdf(self.descargar(solicitud).content)
         self.assertIn(f"AUT-{self.anio}-0001", texto)
         self.assertIn("Autorizó: Médica Ficticia (Auditoría Médica)", texto)
-        self.assertIn("Turno por la mañana", texto)
+        # Las observaciones las escribe Administrativa al cerrar; el texto del dictamen profesional no llega al afiliado.
+        self.assertIn("Observaciones: Presentar la orden original", texto)
+        self.assertNotIn("Turno por la mañana", texto)
         self.assertIn("Cantidad autorizada: 1", texto)
 
     def test_autorizaciones_emitidas_para_liquidaciones(self):
@@ -385,6 +388,14 @@ class ComprobanteTests(PrestadorSetup, APITestCase):
         self.client.force_authenticate(ajeno)
         self.assertEqual(self.client.get(f"{self.url}emitidas/?financiador={self.financiador.pk}").status_code, 403)
         self.assertEqual(self.descargar(solicitud, usuario=ajeno).status_code, 403)
+
+    def test_el_comprobante_se_descarga_aunque_el_convenio_haya_cerrado(self):
+        solicitud, _ = self.aprobar_ticket()
+        from django.utils import timezone
+        m.Convenio.objects.filter(pk=solicitud.convenio_id).update(estado="finalizado", cerrado_en=timezone.now() - timedelta(minutes=1))
+        self.client.force_authenticate(self.operador)
+        self.assertEqual(self.client.get(f"{self.url}emitidas/?financiador={self.financiador.pk}").data["count"], 1)
+        self.assertEqual(self.descargar(solicitud).status_code, 200)
 
     def test_reintento_exacto_no_emite_dos_veces(self):
         solicitud = self.solicitud_ticket()
