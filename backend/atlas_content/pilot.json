@@ -31,6 +31,8 @@
       "backend/apps/financiadores/test_autorizaciones_manuales.py",
       "backend/apps/financiadores/test_autorizaciones_ticket.py",
       "backend/apps/financiadores/test_circuito_autorizaciones.py",
+      "backend/apps/financiadores/test_prestador_comprobante.py",
+      "docs/funcionalidades/financiadores-cobertura/autorizaciones-prestador-comprobante.md",
       "docs/funcionalidades/financiadores-cobertura/autorizaciones-etapas.md",
       "backend/apps/financiadores/test_compras.py",
       "backend/apps/financiadores/test_entrega_compra.py",
