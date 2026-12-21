@@ -311,7 +311,7 @@ prestación del hospital.
 |---|---|
 | `financiadores` | `planes`, `editar-plan`, `reglas`, `catalogo`, `padron`, `corregir-identidad`, `finalizar-afiliacion`, `reactivar-afiliacion`, `consumos`, `corregir-consumo`, `convenios`, `aceptar-convenio`, `rechazar-convenio`, `cerrar-convenio`, `plazo-autorizacion`, `aranceles`, `actividad`, `instituciones`, `usuarios`, `activar`, `importaciones`, `confirmar-importacion`, `plantilla`, `rechazos`, `resumen` |
 | `coberturas` | `opciones`, `configurar`, `vincular-prestacion`, `convenio`, `aceptar-convenio`, `cerrar-convenio`, `rechazar-convenio`, `arancel`, `afiliados`, `afiliacion`, `evaluar`, `reservar`, `liberar`, `resolver`, `completar`, `recuperables`, `revisar-contexto`, `recuperar` |
-| `autorizaciones-cobertura` | `contexto`, `manual`, `opciones-manual`, `resolver`, `reenviar`, `anular`, `circuito`, `derivar`, `dictaminar`, `resolver-gerencia`, `cerrar` ([etapas y circuito entre áreas](autorizaciones-etapas.md)) |
+| `autorizaciones-cobertura` | `contexto`, `manual`, `opciones-manual`, `resolver`, `reenviar`, `anular`, `circuito`, `derivar`, `dictaminar`, `resolver-gerencia`, `cerrar` ([etapas y circuito entre áreas](autorizaciones-etapas.md)), `prestadores-sugeridos`, `elegir-prestador`, `comprobante`, `emitidas` ([prestador y comprobante](autorizaciones-prestador-comprobante.md)) |
 | `seguimiento-cobros` | Cuentas por cobrar, pendientes administrativos y atenciones sin captura |
 | Acciones del caso | `casos/{id}/cobertura`, `cobertura-afiliacion`, `cobertura-evaluar`, `cobertura-confirmar` |
 
@@ -396,3 +396,8 @@ Solicitudes de autorización que Mesa de Entradas crea desde el ticket del
 afiliado, sin prestador definido, con tipo de pedido, varias prestaciones,
 alerta de urgencia o amparo y adjuntos protegidos (#384):
 [`autorizaciones-desde-ticket.md`](autorizaciones-desde-ticket.md).
+
+Prestador sugerido por zona y arancel, elección con motivo, comprobante
+AUT-AAAA-NNNN o nota de negativa al cerrar, publicación en el ticket y por
+correo, y autorizaciones emitidas para Liquidaciones (#387):
+[`autorizaciones-prestador-comprobante.md`](autorizaciones-prestador-comprobante.md).

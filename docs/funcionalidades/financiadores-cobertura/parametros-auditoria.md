@@ -27,7 +27,7 @@ El administrador del financiador configura el circuito de autorizaciones sin cam
 
 Los días hábiles van de lunes a viernes. Todavía no hay calendario de feriados.
 
-**Vigencia de la autorización.** Al aprobar se copian las fechas a la solicitud. Si después se cambia el parámetro (por ejemplo, a 45 días), sólo cambian las aprobaciones nuevas; las emitidas conservan sus fechas. Si la solicitud es manual, la vigencia no empieza antes de hoy. Si el auditor carga fechas a mano, se usan esas.
+**Vigencia de la autorización.** Al aprobar se copian las fechas a la solicitud. Si después se cambia el parámetro (por ejemplo, a 45 días), sólo cambian las aprobaciones nuevas; las emitidas conservan sus fechas. Si la solicitud viene de un ticket, se cuenta desde la fecha de solicitud del pedido (#387). Si la solicitud es manual, la vigencia no empieza antes de hoy. Si el auditor carga fechas a mano, se usan esas.
 
 ## Reglas de cobertura: dictamen
 

@@ -265,6 +265,9 @@ def efectos_resolucion(solicitud, usuario):
     aplicar_resolucion(solicitud, usuario)
     from .esperas import resolver_espera
     resolver_espera(solicitud, usuario)
+    # #387: al cerrar aprobada o rechazada se emite el comprobante o la nota de negativa.
+    from .comprobante_autorizacion import emitir
+    emitir(solicitud, usuario)
 
 
 def efectos_solicitud(solicitud, usuario):
