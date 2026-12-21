@@ -126,6 +126,27 @@ class CircuitoComprasTests(CircuitoSetup, APITestCase):
         caso = m.CasoCompra.objects.get(pedido__solicitud=obj)
         self.assertTrue(caso.requiere_gerencia)
 
+    def test_reintento_y_datos_clinicos_fuera_del_historial_y_del_detalle(self):
+        obj = self.en_medica()
+        obj.refresh_from_db()
+        revision, clave = obj.revision, str(uuid4())
+        cuerpo = self.autorizar_compra(requiere_gerencia=True, matricula_numero="MAT-SECRETA", diagnostico_sistema="CIE-10",
+                                       diagnostico_codigo="Z99", diagnostico_descripcion="DIAGNOSTICO-SECRETO")
+        self.assertEqual(self.post(obj, "dictaminar", self.medico, revision=revision, clave=clave, **cuerpo).status_code, 200)
+        r = self.post(obj, "dictaminar", self.medico, revision=revision, clave=clave, **self.autorizar_compra())
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("clave ya fue utilizada", str(r.data))
+        self.assertEqual(obj.dictamenes.count(), 1)
+        secretos = ("DIAGNOSTICO-SECRETO", "RECETA-FICTICIA", "MAT-SECRETA", "Z99")
+        historial = json.dumps(list(m.EventoAutorizacion.objects.values_list("peticion", flat=True)), default=str)
+        self.client.force_authenticate(self.gerente)
+        detalle = self.client.get(f"{self.url}{obj.pk}/", {"financiador": self.financiador.pk}).data
+        self.assertEqual(detalle["compra_dictaminada"]["requiere_gerencia"], True)
+        for secreto in secretos:
+            self.assertNotIn(secreto, historial)
+            self.assertNotIn(secreto, json.dumps(detalle, default=str))
+        self.assert_sin_compra()
+
     def test_quien_marca_gerencia_no_la_resuelve(self):
         medico_gerente = self.miembro("medico-gerente@financiador.local", auditoria_medica=True, auditoria_gerencia=True)
         obj = self.en_medica()

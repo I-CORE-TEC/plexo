@@ -48,10 +48,12 @@ flowchart LR
 
 - F5 dice «si los autoriza, no se elige prestador». La base exige prestador en toda solicitud aprobada (`fin_autorizacion_aprobada_con_prestador`), así que una solicitud desde un ticket (sin prestador) todavía necesita elegirlo antes de cerrar. Quitar ese requisito cambia una restricción de integridad y queda como decisión pendiente.
 - Si una solicitud se devuelve y Médica vuelve a dictaminar con otra receta en papel, el PDF anterior queda guardado sin uso.
+- Solicitudes de estos tipos que ya estén «En cierre» o en Gerencia al desplegar, con un «autorizar» sin pedido de compra, no cierran: responden «Falta el pedido de compra de Auditoría Médica. Devolvé la solicitud al área.» y se devuelven a Médica.
+- Tras una decisión de Gerencia, Administrativa puede devolver la solicitud a Médica; un nuevo «autorizar» sin la marca va directo al cierre (misma semántica de devolución de #383).
 
 ## Verificación
 
-- `apps.financiadores.test_circuito_compras`: derivación sólo a Médica, sin aprobación en un paso con circuito, recupero y datos obligatorios, caso creado sólo al cerrar, marca de Gerencia (caso después de Gerencia, separación de funciones, cantidad igual), rechazo con negativa sin caso, último dictamen tras devolución, receta en papel por multipart, reintento exacto y comportamiento de #361 sin circuito.
+- `apps.financiadores.test_circuito_compras`: derivación sólo a Médica, sin aprobación en un paso con circuito, recupero y datos obligatorios, caso creado sólo al cerrar, marca de Gerencia (caso después de Gerencia, separación de funciones, cantidad igual), rechazo con negativa sin caso, último dictamen tras devolución, receta en papel por multipart, reintento exacto y con otro cuerpo, datos clínicos fuera del historial y del detalle, y comportamiento de #361 sin circuito.
 - `test_compras` (#361) sigue pasando.
 - Frontend: `node --test src/pages/financiadores/circuito/circuito.test.mjs`.
 
