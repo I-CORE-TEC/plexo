@@ -63,7 +63,8 @@ def plazo_area(financiador, area):
 def vigencia_autorizacion(solicitud, hoy=None, parametros_actuales=None):
     """Vigencia desde la fecha de la solicitud (R15). Una manual no cubre días pasados."""
     dias = (parametros_actuales or parametros(solicitud.financiador)).vigencia_autorizacion_dias
-    inicio = timezone.localdate(solicitud.creado)
+    # La fecha de la solicitud es la del pedido de Mesa de Entradas cuando existe (#384, #387).
+    inicio = solicitud.pedido.fecha_solicitud if solicitud.pedido_id else timezone.localdate(solicitud.creado)
     desde = max(inicio, hoy or timezone.localdate()) if solicitud.origen == "manual" else inicio
     return desde, inicio + timedelta(days=dias), dias
 
