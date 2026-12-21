@@ -10,7 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.simulacion.contexto import autor_real
-from . import autorizaciones as a, models as m
+from . import autorizaciones as a, models as m, validaciones_autorizacion as v
 from .etapas import AREAS_PROFESIONALES, entrar_etapa, motivos_rechazo
 from .padron import RevisionObsoleta
 from .permisos import requerir_actuar_area
@@ -55,10 +55,13 @@ def _fecha(valor):
 
 
 @transaction.atomic
-def derivar(*, solicitud, usuario, revision, area, motivo, clave):
+def derivar(*, solicitud, usuario, revision, area, motivo, clave, motivo_advertencia=""):
     """Auditoría Administrativa pasa la solicitud a un área (R9) o la devuelve desde el cierre."""
     clave, motivo = a._clave(clave), a._texto(motivo, 255, "un motivo de derivación")
     peticion = {"revision": revision, "area": area, "motivo": motivo}
+    motivo_advertencia = (motivo_advertencia or "").strip()
+    if motivo_advertencia:
+        peticion["motivo_advertencia"] = a._texto(motivo_advertencia, 255, "el motivo para seguir con advertencias")
     obj, previo = _inicio(solicitud, usuario, E.ADMINISTRATIVA, "derivar", clave, peticion, revision)
     if previo:
         return previo
@@ -66,6 +69,11 @@ def derivar(*, solicitud, usuario, revision, area, motivo, clave):
         raise ValidationError(f"La solicitud está en {obj.get_etapa_display()}: el área debe dictaminar antes.")
     if area not in DESTINOS_DERIVAR or area == obj.etapa:
         raise ValidationError("Elegí un área de destino distinta de la actual.")
+    if area in AREAS_PROFESIONALES:
+        # #386 (S2): las validaciones advierten; capitada sin rechazo conformado sólo avanza por Gerencia (R7).
+        advertencias = v.exigir_motivo(obj, motivo_advertencia)
+        if advertencias:
+            peticion = {**peticion, "advertencias": advertencias}
     etapa_anterior = obj.etapa
     campos = entrar_etapa(obj, area)
     if area == E.GERENCIA:

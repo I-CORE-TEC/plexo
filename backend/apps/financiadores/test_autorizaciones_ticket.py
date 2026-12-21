@@ -279,7 +279,8 @@ class TicketAutorizacionTests(AutorizacionSetup, APITestCase):
             return self.client.post(f"{self.url}{solicitud.pk}/{accion}/?financiador={self.financiador.pk}",
                                     {"revision": solicitud.revision, "clave": str(uuid4()), **datos}, format="json")
 
-        self.assertEqual(post(self.operador, "derivar", area="medica", motivo="Corresponde a Auditoría Médica").status_code, 200)
+        self.assertEqual(post(self.operador, "derivar", area="medica", motivo="Corresponde a Auditoría Médica",
+                         motivo_advertencia="Documentación a completar").status_code, 200)
         dictamen = post(medico, "dictaminar", decision="autorizar", motivo="Pertinente", cantidad_aprobada=1,
                         vigencia_desde=str(self.hoy), vigencia_hasta=str(self.hoy + timedelta(days=30)))
         self.assertEqual(dictamen.status_code, 200, dictamen.data)

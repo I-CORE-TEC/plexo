@@ -23,7 +23,7 @@ from .autorizaciones import _clave, _evento, _reintento, _texto, efectos_solicit
 from .cobertura import regla_aplicable
 from .permisos import puede_cargar_manual, puede_consultar_prescripciones, puede_resolver_autorizaciones
 from .prescripciones_autorizacion import TIPOS as TIPOS_ARCHIVO, almacenamiento
-from .vigencias import tiene_cobertura
+from .validaciones_autorizacion import afiliacion_a_fecha
 
 log = logging.getLogger(__name__)
 CIE10 = re.compile(r"^[A-Z][0-9]{2}(\.?[0-9A-Z]{1,4})?$")
@@ -142,7 +142,7 @@ def _clave_hija(clave, indice):
 @transaction.atomic
 def solicitar_desde_ticket(*, ticket, afiliado, usuario, tipo_pedido, fecha_solicitud, medico_solicitante, matricula,
                            prestaciones, clave, justificacion="", diagnostico_cie10="", prestador_propuesto=None,
-                           prestador_propuesto_texto="", alerta="ninguna", amparo_limite=None, adjuntos=()):
+                           prestador_propuesto_texto="", alerta="ninguna", amparo_limite=None, adjuntos=(), fecha_indicacion=None):
     """Crea el pedido y una solicitud pendiente por prestación, sin prestador.
 
     `prestaciones`: lista de `{"comun": PrestacionComun, "cantidad": int}`.
@@ -168,6 +168,10 @@ def solicitar_desde_ticket(*, ticket, afiliado, usuario, tipo_pedido, fecha_soli
         raise ValidationError("El prestador propuesto admite hasta 160 caracteres.")
     if not fecha_solicitud or fecha_solicitud > timezone.localdate():
         raise ValidationError("La fecha de solicitud no puede ser futura.")
+    if fecha_indicacion and fecha_indicacion > timezone.localdate():
+        raise ValidationError("La fecha de la indicación no puede ser futura.")
+    if fecha_indicacion and fecha_indicacion > fecha_solicitud:
+        raise ValidationError("La fecha de la indicación no puede ser posterior a la fecha de solicitud.")
     justificacion = (justificacion or "").strip() or f"Pedido cargado desde el ticket {ticket.codigo}"
     justificacion = _texto(justificacion, 1000, "una observación del pedido")
     preparados = _preparar_adjuntos(list(adjuntos))
@@ -181,7 +185,8 @@ def solicitar_desde_ticket(*, ticket, afiliado, usuario, tipo_pedido, fecha_soli
         # Como en `resolver`, el evento administrativo no copia datos clínicos: sólo su huella.
         "huella_clinica": sha256(json.dumps([medico_solicitante, matricula, diagnostico_cie10]).encode()).hexdigest(),
         "prestador_propuesto": getattr(prestador_propuesto, "pk", None), "prestador_texto": prestador_propuesto_texto,
-        "alerta": alerta, "amparo_limite": str(amparo_limite) if amparo_limite else None, "justificacion": justificacion,
+        "alerta": alerta, "amparo_limite": str(amparo_limite) if amparo_limite else None,
+        "fecha_indicacion": str(fecha_indicacion) if fecha_indicacion else None, "justificacion": justificacion,
         "prestaciones": [[getattr(p.get("comun"), "pk", None), p.get("cantidad")] for p in prestaciones],
         # La huella vincula la clave a los archivos sin copiar su contenido al evento.
         "adjuntos": sha256(json.dumps(sorted([t, d["sha256"]] for t, _, d in preparados)).encode()).hexdigest(),
@@ -190,7 +195,8 @@ def solicitar_desde_ticket(*, ticket, afiliado, usuario, tipo_pedido, fecha_soli
     if previo:
         return previo.pedido
     afiliado = m.Afiliado.objects.select_for_update().get(pk=afiliado.pk)
-    if afiliado.financiador_id != ticket.financiador_id or not tiene_cobertura(afiliado)[0]:
+    # #386: la vigencia se evalúa a la fecha de solicitud (fin de cobertura por baja, #321; trámite, R5).
+    if afiliado.financiador_id != ticket.financiador_id or not afiliacion_a_fecha(afiliado, fecha_solicitud)[0]:
         raise ValidationError("La afiliación no está vigente en este financiador.")
     items = _prestaciones(prestaciones, afiliado)
     abiertas = m.SolicitudAutorizacion.objects.filter(
@@ -206,7 +212,7 @@ def solicitar_desde_ticket(*, ticket, afiliado, usuario, tipo_pedido, fecha_soli
                 fecha_solicitud=fecha_solicitud, medico_solicitante=medico_solicitante, matricula=matricula,
                 diagnostico_cie10=diagnostico_cie10, prestador_propuesto=prestador_propuesto,
                 prestador_propuesto_texto=prestador_propuesto_texto, alerta=alerta, amparo_limite=amparo_limite,
-                creado_por=usuario,
+                fecha_indicacion=fecha_indicacion, creado_por=usuario,
             )
             guardados.guardar(pedido, usuario, preparados)
             for indice, (comun, cantidad) in enumerate(items):

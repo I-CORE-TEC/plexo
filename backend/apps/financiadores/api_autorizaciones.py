@@ -18,7 +18,7 @@ from apps.auditoria.mixins import registrar_accesos
 from apps.auditoria.models import AccesoClinico
 from apps.finanzas.models import Prestacion
 from apps.instituciones.models import Institucion
-from . import autorizaciones as a, circuito_autorizaciones as circuito, etapas, models as m
+from . import autorizaciones as a, circuito_autorizaciones as circuito, etapas, models as m, validaciones_autorizacion as validaciones
 from .cobertura import regla_aplicable
 from .compras import archivos_compra, validar_pdf
 from .permisos import (
@@ -107,6 +107,7 @@ class SolicitarDesdeTicketSerializer(serializers.Serializer):
     prestador_propuesto_texto = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
     alerta = serializers.ChoiceField(choices=m.PedidoAutorizacion.ALERTAS, required=False, default="ninguna")
     amparo_limite = serializers.DateField(required=False)
+    fecha_indicacion = serializers.DateField(required=False, allow_null=True)
     justificacion = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
     # Multipart no anida listas: las prestaciones viajan como JSON.
     prestaciones = serializers.JSONField()
@@ -136,6 +137,7 @@ class ResolverAutorizacionSerializer(serializers.Serializer):
     revision = serializers.IntegerField(min_value=1)
     decision = serializers.ChoiceField(choices=["observar", "aprobar", "rechazar"])
     motivo = serializers.CharField(max_length=255)
+    motivo_advertencia = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
     evidencia = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
     numero_externo = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     cantidad_aprobada = serializers.IntegerField(min_value=1, max_value=100000, required=False)
@@ -157,6 +159,7 @@ class DerivarAutorizacionSerializer(serializers.Serializer):
     revision = serializers.IntegerField(min_value=1)
     area = serializers.ChoiceField(choices=circuito.DESTINOS_DERIVAR)
     motivo = serializers.CharField(max_length=255)
+    motivo_advertencia = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
     clave = serializers.UUIDField()
 
 
@@ -446,6 +449,7 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 "etapa_anterior": e.etapa_anterior, "etapa": e.etapa,
                 "etapa_anterior_texto": etiquetas.get(e.etapa_anterior, ""), "etapa_texto": etiquetas.get(e.etapa, ""),
                 "decision": e.peticion.get("decision", "") if e.accion in ("dictaminar", "resolver_gerencia") else "",
+                "motivo_advertencia": e.peticion.get("motivo_advertencia", ""),
                 "usuario_nombre": e.usuario.nombre_completo if e.usuario_id else "Sistema",
                 "creado": e.creado} for e in obj.historial.select_related("usuario").all()]
         if detalle and financiador:
@@ -455,6 +459,8 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 "motivo_rechazo_texto": d.motivo_rechazo, "motivo": d.motivo,
                 "usuario_nombre": d.usuario.nombre_completo, "creado": d.creado}
                 for d in obj.dictamenes.select_related("usuario").all()]
+        if detalle and financiador:
+            datos["validaciones"] = validaciones.evaluar(obj)
         if detalle and financiador and self._resuelve_autorizaciones:
             datos["puede_preparar_compra"] = puede_consultar_prescripciones(self.request.user, financiador)
             if datos["puede_preparar_compra"]:
@@ -474,7 +480,7 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
             "prestador_propuesto": pedido.prestador_propuesto_id,
             "prestador_propuesto_nombre": pedido.prestador_propuesto.nombre if pedido.prestador_propuesto_id else "",
             "prestador_propuesto_texto": pedido.prestador_propuesto_texto, "alerta": pedido.alerta,
-            "amparo_limite": pedido.amparo_limite,
+            "amparo_limite": pedido.amparo_limite, "fecha_indicacion": pedido.fecha_indicacion,
             "adjuntos": [{"id": adj.pk, "tipo": adj.tipo, "tipo_nombre": adj.get_tipo_display(), "nombre": adj.nombre,
                           "tamano": adj.tamano, "creado": adj.creado,
                           "puede_descargar": bool(financiador and puede_descargar_adjunto(self.request.user, adj, financiador))}
@@ -843,7 +849,7 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
         busqueda = request.query_params.get("search", "").strip() or ticket.solicitante_identificacion.strip()
         sugeridos = afiliados.filter(Q(nombre__icontains=busqueda) | Q(numero__icontains=busqueda)
                                      | Q(documento__icontains=busqueda)) if busqueda else afiliados.none()
-        prestaciones = []
+        prestaciones, sin_autorizacion = [], []
         afiliado_id = request.query_params.get("afiliado", "")
         afiliado = afiliados.filter(pk=afiliado_id).first() if afiliado_id.isdigit() else None
         if afiliado:
@@ -852,10 +858,13 @@ class AutorizacionCoberturaViewSet(CoberturaBaseViewSet):
                 regla = regla_aplicable(SimpleNamespace(afiliado=afiliado, plan_id=afiliado.plan_id), comun, hoy, ahora)
                 if regla and regla.requiere_autorizacion:
                     prestaciones.append({"id": comun.pk, "nombre": comun.nombre, "codigo": comun.codigo})
+                elif regla:
+                    # #386 (S3): se informa al cargar el pedido; no se abre solicitud.
+                    sin_autorizacion.append({"id": comun.pk, "nombre": comun.nombre, "codigo": comun.codigo})
         convenios = convenios_vigentes().filter(financiador_id=financiador)
         return Response({
             "afiliados": list(sugeridos.order_by("nombre", "pk").values("id", "nombre", "numero", "documento")[:30]),
-            "prestaciones": prestaciones,
+            "prestaciones": prestaciones, "sin_autorizacion": sin_autorizacion,
             "instituciones": list(Institucion.objects.filter(pk__in=convenios.values("institucion_id"))
                                   .order_by("nombre", "pk").values("id", "nombre")),
             "tipos": [{"id": k, "nombre": v} for k, v in m.PedidoAutorizacion.TIPOS],
