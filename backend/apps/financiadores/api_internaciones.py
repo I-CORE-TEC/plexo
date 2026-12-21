@@ -106,7 +106,12 @@ class InternacionesFinanciadorViewSet(CoberturaBaseViewSet):
         return m.InternacionFinanciador.objects.filter(ingreso__financiador_id=self.financiador())
 
     def expediente(self, pk):
-        return get_object_or_404(self.fichas().select_for_update(), pk=pk)
+        return get_object_or_404(self.fichas().select_for_update(of=("self",)), pk=pk)
+
+    def solicitudes_bloqueadas(self, financiador):
+        # La visibilidad cruza relaciones opcionales; PostgreSQL sólo permite
+        # bloquear la fila de solicitud, no el lado nullable de esos joins.
+        return solicitudes_visibles_financiador(financiador).select_for_update(of=("self",))
 
     def leer(self, entrada):
         datos = entrada(data=self.request.data)
@@ -181,7 +186,7 @@ class InternacionesFinanciadorViewSet(CoberturaBaseViewSet):
     def create(self, request):
         financiador = self.exigir_area("administrativa", escritura=True)
         datos = self.leer(FichaIngreso)
-        ingreso = get_object_or_404(solicitudes_visibles_financiador(financiador).select_for_update(), pk=datos.pop("ingreso"))
+        ingreso = get_object_or_404(self.solicitudes_bloqueadas(financiador), pk=datos.pop("ingreso"))
         if not ingreso.institucion_id or (ingreso.pedido_id and ingreso.pedido.tipo != "internacion"):
             raise serializers.ValidationError({"ingreso": "Elegí una solicitud de internación con institución asignada."})
         if m.ProrrogaInternacion.objects.filter(solicitud=ingreso).exists():
@@ -302,7 +307,7 @@ class InternacionesFinanciadorViewSet(CoberturaBaseViewSet):
     def prorrogas(self, request, pk=None):
         financiador = self.exigir_area("administrativa", escritura=True)
         obj = self.expediente(pk)
-        solicitud = get_object_or_404(solicitudes_visibles_financiador(financiador).select_for_update(),
+        solicitud = get_object_or_404(self.solicitudes_bloqueadas(financiador),
                                     pk=self.leer(NuevaProrroga)["solicitud"], afiliado_id=obj.ingreso.afiliado_id,
                                     institucion_id=obj.ingreso.institucion_id)
         if (obj.fecha_alta or (solicitud.pedido_id and solicitud.pedido.tipo != "internacion") or
