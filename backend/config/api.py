@@ -77,10 +77,12 @@ router = DefaultRouter()
 from apps.financiadores.views import FinanciadorViewSet
 from apps.financiadores.api_autorizaciones import AutorizacionCoberturaViewSet
 from apps.financiadores.api_hospital import CoberturaHospitalViewSet
+from apps.financiadores.api_internaciones import InternacionesFinanciadorViewSet
 from apps.finanzas.api_seguimiento_cobertura import SeguimientoCobrosViewSet
 
 router.register("financiadores", FinanciadorViewSet, basename="financiador")
 router.register("autorizaciones-cobertura", AutorizacionCoberturaViewSet, basename="autorizacion-cobertura")
+router.register("internaciones-financiador", InternacionesFinanciadorViewSet, basename="internacion-financiador")
 router.register("coberturas", CoberturaHospitalViewSet, basename="cobertura")
 router.register("seguimiento-cobros", SeguimientoCobrosViewSet, basename="seguimiento-cobros")
 
