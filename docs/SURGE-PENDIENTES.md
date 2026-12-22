@@ -4,10 +4,10 @@ Estado al 22 de diciembre de 2026. El circuito local incluido en la
 [épica #403] cubre configuración, presentación del afiliado, auditoría,
 observaciones, apelaciones, expedientes vinculados y alertas. La
 implementación está en la rama local `docs/issue-404-surge-estados`,
-con base en `qa`. El commit de implementación más reciente es
-`8997a07`. Los issues siguen abiertos.
+con base en `qa`. La implementación del circuito local se presenta para revisión en QA.
+Las definiciones externas quedan abiertas en sus issues.
 
-## Decisiones funcionales con Belén y OSTEL
+## Lo que falta confirmar con Belén y OSTEL
 
 | Issue | Pendiente | Criterio para cerrar |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ con base en `qa`. El commit de implementación más reciente es
 Los supuestos y el [diagrama de estados](SURGE-MAQUINA-DE-ESTADOS.md)
 quedan disponibles para la revisión funcional.
 
-## Superintendencia
+## Lo que falta confirmar con la Superintendencia
 
 | Issue | Pendiente | Criterio para cerrar |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ quedan disponibles para la revisión funcional.
 - [ ] Confirmar la configuración de OSTEL en QA y programar
   `avisar_renovaciones_surge` en el planificador de ese entorno.
 - [ ] Abrir el PR hacia `qa`, verificar los controles de GitHub y
-  realizar el merge cuando se cumpla el alcance acordado.
+  realizar el merge del alcance local cuando terminen las verificaciones de QA. Mantener abiertos los issues de integración hasta contar con la respuesta oficial.
 - [ ] Enlazar desde el [#411] el
   [documento de estados](SURGE-MAQUINA-DE-ESTADOS.md) publicado.
 - [ ] Registrar en la descripción del PR el alcance con respecto al
