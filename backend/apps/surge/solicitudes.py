@@ -20,7 +20,7 @@ from apps.portal.models import CuentaPaciente
 
 from .configuracion import FORMATO_DOCX, FORMATOS_DOCUMENTO, LIMITE_DOCUMENTO_MB
 from .forms import EXTENSIONES_POR_FORMATO, formulario_afiliado
-from .models import AdjuntoSurge, ParametrosSurge, SolicitudSurge, VersionRequisitosSurge
+from .models import AdjuntoSurge, EventoSolicitudSurge, ParametrosSurge, SolicitudSurge, VersionRequisitosSurge
 
 log = logging.getLogger(__name__)
 
@@ -103,6 +103,10 @@ def presentar(*, cuenta, afiliacion, version, requisitos, clave_envio, datos, ar
                 clave_envio=clave_envio, huella_envio=huella_envio,
                 respuestas=json.loads(json.dumps(respuestas, cls=DjangoJSONEncoder)),
                 plazo_auditoria=sumar_dias_habiles(timezone.localtime(), parametros.dias_habiles_auditor),
+            )
+            EventoSolicitudSurge.objects.create(
+                solicitud=solicitud, cuenta=cuenta, accion="enviar",
+                estado_anterior="", estado_resultante=solicitud.estado,
             )
             for clave, archivo, tipo, extension, tamano, _ in adjuntos:
                 ruta = storage.save(f"surge/{uuid4().hex}{extension}", archivo)

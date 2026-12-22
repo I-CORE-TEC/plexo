@@ -79,3 +79,39 @@ class AuditoriaSurgeTests(Base):
                 self.assertTrue(AccesoClinico.objects.filter(
                     usuario=self.usuario, recurso="surge-adjuntos", objeto_id=str(propios.pk),
                 ).exists())
+
+    def test_observa_reenvia_autoriza_parcial_y_confirma_con_historial(self):
+        from .models import ParametrosSurge
+
+        ParametrosSurge.objects.create(
+            dias_habiles_auditor=5, dias_responder_observacion=10,
+            dias_confirmar_o_apelar=7, apelaciones_por_item=1, meses_presentar_reintegro=18,
+        )
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        auditor = self.cliente_institucional
+        afiliado = self.cliente(self.cuenta)
+        base = f"/api/surge/auditoria/{self.a.pk}/solicitudes/{self.propia.pk}/"
+        portal = f"/api/mi/surge/solicitudes/{self.propia.pk}/"
+        self.assertEqual(auditor.post(base + "decision/", {"accion": "observar"}).status_code, 400)
+        observacion = auditor.post(base + "decision/", {"accion": "observar", "motivo": "Adjuntá la orden."})
+        self.assertEqual(observacion.status_code, 200, observacion.data)
+        self.assertEqual(observacion.data["estado"], "observado")
+        self.assertIsNotNone(observacion.data["plazo_afiliado"])
+        self.assertEqual(auditor.post(base + "decision/", {"accion": "rechazar", "motivo": "Prueba"}).status_code, 409)
+        self.assertEqual(afiliado.get(portal).data["historial"][0]["motivo"], "Adjuntá la orden.")
+        respuesta = afiliado.post(portal, {"accion": "reenviar", "motivo": "Aclaro la observación."})
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.assertEqual(respuesta.data["estado_codigo"], "pendiente")
+        self.assertEqual(auditor.post(base + "decision/", {"accion": "autorizar", "cantidad": "4"}).status_code, 400)
+        parcial = auditor.post(base + "decision/", {"accion": "autorizar", "cantidad": "4", "motivo": "Evaluación inicial."})
+        self.assertEqual(parcial.status_code, 200, parcial.data)
+        self.assertEqual(parcial.data["estado"], "confirmacion")
+        self.assertEqual(afiliado.get(portal).data["historial"][-1]["cantidades"], {"pedido": "10", "autorizado": "4.0000"})
+        confirmacion = afiliado.post(portal, {"accion": "confirmar"})
+        self.assertEqual(confirmacion.status_code, 200, confirmacion.data)
+        self.assertEqual(confirmacion.data["estado_codigo"], "aceptado")
+        reabierta = auditor.post(base + "decision/", {"accion": "reabrir", "motivo": "Revisión interna."})
+        self.assertEqual(reabierta.status_code, 200, reabierta.data)
+        self.assertEqual(reabierta.data["estado"], "pendiente")
+        self.assertEqual(self.propia.historial.count(), 5)

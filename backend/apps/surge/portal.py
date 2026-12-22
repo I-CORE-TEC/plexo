@@ -20,6 +20,7 @@ from apps.portal.red import patron_documento
 from apps.portal.views import _ConCuenta
 from apps.portal.views_datos import afiliaciones_de
 
+from .estados import aplicar, historial
 from .models import AdjuntoSurge, PrestacionSurge, SolicitudSurge, VersionPrestacionSurge, VersionRequisitosSurge
 from .solicitudes import presentar
 
@@ -133,6 +134,8 @@ def _resumen(solicitud):
         "numero": f"SUR-{solicitud.pk}",
         "prestacion": solicitud.version.prestacion.nombre,
         "estado": solicitud.get_estado_display(),
+        "estado_codigo": solicitud.estado,
+        "plazo_afiliado": solicitud.plazo_afiliado,
         "plazo_auditoria": solicitud.plazo_auditoria,
         "adjuntos": [{"id": adjunto.pk, "nombre": adjunto.nombre} for adjunto in solicitud.adjuntos.all()],
     }
@@ -198,3 +201,33 @@ class AdjuntoSurgeView(_ConCuenta):
         respuesta = FileResponse(archivo, as_attachment=True, filename=adjunto.nombre, content_type=adjunto.content_type)
         respuesta["X-Content-Type-Options"] = "nosniff"
         return respuesta
+
+
+class RespuestaAfiliadoSerializer(serializers.Serializer):
+    accion = serializers.ChoiceField(choices=["reenviar", "confirmar"])
+    motivo = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+
+@method_decorator(never_cache, name="dispatch")
+class DetalleSolicitudSurgeView(_ConCuenta):
+    permission_classes = [IdentidadValidada]
+    throttle_classes = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
+
+    def get(self, request, solicitud_id):
+        solicitud = get_object_or_404(
+            SolicitudSurge.objects.filter(cuenta=request.user).select_related("version__prestacion")
+            .prefetch_related("adjuntos", "historial"), pk=solicitud_id,
+        )
+        return Response({
+            **_resumen(solicitud),
+            "historial": [evento for evento in historial(solicitud) if evento["accion"] != "reabrir"],
+        })
+
+    def post(self, request, solicitud_id):
+        datos = RespuestaAfiliadoSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        solicitud = aplicar(
+            alcance=SolicitudSurge.objects.filter(cuenta=request.user), id_solicitud=solicitud_id,
+            cuenta=request.user, **datos.validated_data,
+        )
+        return Response(_resumen(solicitud))

@@ -104,12 +104,18 @@ export function Surge() {
 const CATEGORIAS = { medicamento: "Medicamentos", tratamiento: "Tratamientos y sesiones", discapacidad: "Discapacidad" };
 
 function MisSolicitudes({ consulta, recibida, alCrear }) {
+  const [abierta, setAbierta] = useState(null);
   const descarga = useMutation({
     mutationFn: async (id) => {
       const { blob, nombre } = await portal.archivo(`/surge/adjuntos/${id}/`);
       guardarArchivo(blob, nombre);
     },
   });
+
+  if (abierta) return <DetalleSolicitud id={abierta} volver={() => {
+    setAbierta(null);
+    void consulta.refetch();
+  }} />;
 
   return <div className="space-y-4">
     <Cabecera titulo="Mis solicitudes" atras="/mi/inicio" />
@@ -122,6 +128,7 @@ function MisSolicitudes({ consulta, recibida, alCrear }) {
       <p className="text-xs text-texto-suave">{solicitud.numero}</p>
       <h2 className="font-semibold">{solicitud.prestacion}</h2>
       <p className="text-sm">{solicitud.estado}</p>
+      <Boton chico variante="secundario" onClick={() => setAbierta(solicitud.id)}>Ver solicitud</Boton>
       {solicitud.estado === "Pendiente" && <p className="text-sm text-texto-suave">
         Plazo de auditoría hasta el {new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(solicitud.plazo_auditoria))}
       </p>}
@@ -222,5 +229,49 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
     <Boton type="submit" disabled={envio.isPending}>{envio.isPending ? "Enviando…" : "Enviar solicitud"}</Boton>
     </form>
     <Boton variante="secundario" disabled={envio.isPending} onClick={volver}>Volver a las prestaciones</Boton>
+  </div>;
+}
+
+function DetalleSolicitud({ id, volver }) {
+  const [motivo, setMotivo] = useState("");
+  const url = `/surge/solicitudes/${id}/`;
+  const detalle = useQuery({ queryKey: ["portal", "surge-solicitud", id], queryFn: () => portal.get(url), gcTime: 0 });
+  const respuesta = useMutation({
+    mutationFn: (accion) => portal.post(url, { accion, motivo }),
+    onSuccess: async () => {
+      setMotivo("");
+      await detalle.refetch();
+    },
+  });
+  const datos = detalle.data;
+  const plazoVencido = datos?.plazo_afiliado && new Date(datos.plazo_afiliado) < new Date();
+
+  return <div className="space-y-4">
+    <Boton variante="secundario" onClick={volver}>Volver a mis solicitudes</Boton>
+    {detalle.isPending && <p role="status">Cargando solicitud…</p>}
+    {detalle.isError && <Alerta>{mensajePortal(detalle.error, "No pudimos cargar la solicitud.")}</Alerta>}
+    {datos && <>
+      <Cabecera titulo={datos.prestacion}>{datos.numero} · {datos.estado}</Cabecera>
+      {datos.plazo_afiliado && <Aviso>{plazoVencido ? "El plazo para responder venció." :
+        `Respondé antes del ${new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(datos.plazo_afiliado))}.`}</Aviso>}
+      {datos.historial.map((evento) => <Tarjeta key={evento.id} className="space-y-1 p-4">
+        <p className="text-sm font-semibold">{evento.actor} · {evento.estado}</p>
+        {evento.motivo && <p className="whitespace-pre-wrap break-words">{evento.motivo}</p>}
+        {evento.cantidades?.pedido && <p>Pediste {evento.cantidades.pedido} · Autorizado {evento.cantidades.autorizado}</p>}
+      </Tarjeta>)}
+      {datos.estado_codigo === "observado" && !plazoVencido && <form className="space-y-3" onSubmit={(evento) => {
+        evento.preventDefault();
+        respuesta.mutate("reenviar");
+      }}>
+        <Campo etiqueta="Respuesta a Auditoría Médica">
+          <textarea className={CLASE_CAMPO} rows={4} required maxLength={2000} value={motivo}
+            onChange={(evento) => setMotivo(evento.target.value)} />
+        </Campo>
+        <Boton type="submit" disabled={respuesta.isPending}>Reenviar solicitud</Boton>
+      </form>}
+      {datos.estado_codigo === "confirmacion" && !plazoVencido &&
+        <Boton disabled={respuesta.isPending} onClick={() => respuesta.mutate("confirmar")}>Aceptar lo autorizado</Boton>}
+      {respuesta.isError && <Alerta>{mensajePortal(respuesta.error, "No pudimos guardar la respuesta.")}</Alerta>}
+    </>}
   </div>;
 }

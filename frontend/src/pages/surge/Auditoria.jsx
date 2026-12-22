@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/api/client";
-import { Badge, Button, Card, Field, Input, Select, Table } from "@/components/ui";
+import { Badge, Button, Card, Field, Input, Select, Table, Textarea } from "@/components/ui";
 import { EstadoError, Skeleton } from "@/components/ui/estados";
 
 const estados = {
@@ -84,6 +84,7 @@ export default function Auditoria({ organizacion, usuarioId }) {
 }
 
 function DetalleAuditoria({ id, alcance, base, volver }) {
+  const qc = useQueryClient();
   const detalle = useQuery({
     queryKey: [...alcance, "detalle", id], queryFn: () => api.get(`${base}/solicitudes/${id}/`), gcTime: 0,
   });
@@ -111,6 +112,17 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
           <div key={respuesta.clave}><dt className="text-sm text-texto-suave">{respuesta.etiqueta}</dt>
             <dd className="break-words">{respuesta.valor ?? "—"}</dd></div>)}</dl>
       </Card>
+      <DecisionAuditoria key={`${solicitud.id}:${solicitud.estado}`} solicitud={solicitud} base={base}
+        alGuardar={() => qc.invalidateQueries({ queryKey: alcance })} />
+      <Card className="space-y-3 p-4">
+        <h2 className="font-semibold">Historial</h2>
+        {!solicitud.historial.length && <p className="text-sm text-texto-suave">Todavía no hay movimientos.</p>}
+        {solicitud.historial.map((evento) => <div key={evento.id} className="border-t border-borde pt-2">
+          <p className="font-medium">{evento.estado} · {evento.actor} · {mostrarFecha(evento.fecha)}</p>
+          {evento.motivo && <p className="whitespace-pre-wrap break-words">{evento.motivo}</p>}
+          {evento.cantidades?.pedido && <p>Pedido: {evento.cantidades.pedido} · Autorizado: {evento.cantidades.autorizado}</p>}
+        </div>)}
+      </Card>
       <Card className="space-y-3 p-4">
         <h2 className="font-semibold">Adjuntos</h2>
         {descargar.isError && <EstadoError error={descargar.error} />}
@@ -123,4 +135,44 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
       </Card>
     </>}
   </section>;
+}
+
+
+function DecisionAuditoria({ solicitud, base, alGuardar }) {
+  const [accion, setAccion] = useState(solicitud.estado === "aceptado" ? "reabrir" : "observar");
+  const [motivo, setMotivo] = useState("");
+  const [cantidad, setCantidad] = useState(solicitud.cantidad_pedida ?? "");
+  const decision = useMutation({
+    mutationFn: (cuerpo) => api.post(`${base}/solicitudes/${solicitud.id}/decision/`, cuerpo),
+    onSuccess: alGuardar,
+  });
+  if (!["pendiente", "aceptado"].includes(solicitud.estado)) return null;
+
+  const conCantidad = accion === "autorizar" && solicitud.cantidad_pedida != null;
+  const parcial = conCantidad && Number(cantidad) < Number(solicitud.cantidad_pedida);
+  return <Card className="space-y-3 p-4">
+    <h2 className="font-semibold">Decisión de Auditoría Médica</h2>
+    <form onSubmit={(evento) => {
+      evento.preventDefault();
+      decision.mutate({ accion, motivo, ...(conCantidad ? { cantidad } : {}) });
+    }} className="space-y-3">
+      <Field label="Acción">
+        <Select aria-label="Acción" value={accion} onChange={(evento) => setAccion(evento.target.value)} disabled={decision.isPending}>
+          {solicitud.estado === "aceptado" ? <option value="reabrir">Reabrir expediente</option> : <>
+            <option value="observar">Observar</option><option value="autorizar">Autorizar</option><option value="rechazar">Rechazar</option>
+          </>}
+        </Select>
+      </Field>
+      {conCantidad && <Field label={`Cantidad autorizada de ${solicitud.cantidad_pedida} pedidas`}>
+        <Input aria-label="Cantidad autorizada" type="number" step="0.0001" min="0.0001" max={solicitud.cantidad_pedida}
+          value={cantidad} required onChange={(evento) => setCantidad(evento.target.value)} disabled={decision.isPending} />
+      </Field>}
+      <Field label={accion === "observar" ? "Mensaje para el afiliado" : "Motivo"}>
+        <Textarea aria-label="Motivo de la decisión" value={motivo} required={accion !== "autorizar" || parcial}
+          maxLength={2000} onChange={(evento) => setMotivo(evento.target.value)} disabled={decision.isPending} />
+      </Field>
+      {decision.isError && <EstadoError error={decision.error} />}
+      <Button type="submit" disabled={decision.isPending}>{decision.isPending ? "Guardando…" : "Registrar decisión"}</Button>
+    </form>
+  </Card>;
 }

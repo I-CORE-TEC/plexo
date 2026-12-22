@@ -6,6 +6,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
+from rest_framework import serializers
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
@@ -15,6 +16,7 @@ from rest_framework.views import APIView
 from apps.auditoria.models import AccesoClinico
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 
+from .estados import aplicar, cantidad_pedida, historial
 from .models import AdjuntoSurge, SolicitudSurge
 from .permisos import puede_auditar_surge
 
@@ -41,7 +43,7 @@ def _resumen(solicitud):
         "afiliado": solicitud.afiliado.nombre, "numero_afiliado": solicitud.afiliado.numero,
         "prestacion": solicitud.version.prestacion.nombre,
         "estado": solicitud.estado, "estado_etiqueta": solicitud.get_estado_display(),
-        "plazo_auditoria": solicitud.plazo_auditoria,
+        "plazo_auditoria": solicitud.plazo_auditoria, "plazo_afiliado": solicitud.plazo_afiliado,
     }
 
 
@@ -82,7 +84,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
     def get(self, request, financiador_id, solicitud_id):
         solicitud = get_object_or_404(
             self.solicitudes().select_related("afiliado", "version__prestacion", "requisitos")
-            .prefetch_related("adjuntos"), pk=solicitud_id,
+            .prefetch_related("adjuntos", "historial"), pk=solicitud_id,
         )
         config = solicitud.requisitos or solicitud.version
         campos = {f"campo_{campo['clave']}": campo for campo in config.campos}
@@ -93,6 +95,8 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
         return Response({
             **_resumen(solicitud),
             "version": solicitud.version.numero,
+            "cantidad_pedida": cantidad_pedida(solicitud),
+            "historial": historial(solicitud),
             "version_requisitos": solicitud.requisitos.numero if solicitud.requisitos else None,
             "respuestas": [
                 {"clave": clave, "etiqueta": campos[clave].get("etiqueta") or campos[clave]["clave"], "valor": valor}
@@ -125,3 +129,20 @@ class AdjuntoAuditoriaSurgeView(AuditoriaSurgeView):
         respuesta = FileResponse(archivo, as_attachment=True, filename=adjunto.nombre, content_type=adjunto.content_type)
         respuesta["X-Content-Type-Options"] = "nosniff"
         return respuesta
+
+
+class DecisionAuditoriaSerializer(serializers.Serializer):
+    accion = serializers.ChoiceField(choices=["observar", "autorizar", "rechazar", "reabrir"])
+    motivo = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+    cantidad = serializers.DecimalField(max_digits=14, decimal_places=4, required=False)
+
+
+class DecisionAuditoriaSurgeView(AuditoriaSurgeView):
+    def post(self, request, financiador_id, solicitud_id):
+        datos = DecisionAuditoriaSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        solicitud = aplicar(
+            alcance=self.solicitudes(), id_solicitud=solicitud_id,
+            auditor=request.user, **datos.validated_data,
+        )
+        return Response(_resumen(solicitud))

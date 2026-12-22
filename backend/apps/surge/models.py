@@ -298,6 +298,7 @@ class SolicitudSurge(models.Model):
     respuestas = models.JSONField(default=dict)
     creada_en = models.DateTimeField(auto_now_add=True)
     plazo_auditoria = models.DateTimeField()
+    plazo_afiliado = models.DateTimeField(null=True)
 
     class Meta:
         ordering = ["-creada_en", "-pk"]
@@ -312,3 +313,24 @@ class AdjuntoSurge(models.Model):
     content_type = models.CharField(max_length=100)
     tamano = models.PositiveIntegerField()
     vencimiento = models.DateField(null=True)
+
+
+class EventoSolicitudSurge(models.Model):
+    solicitud = models.ForeignKey(SolicitudSurge, on_delete=models.PROTECT, related_name="historial")
+    auditor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    cuenta = models.ForeignKey("portal.CuentaPaciente", null=True, on_delete=models.PROTECT)
+    accion = models.CharField(max_length=20)
+    estado_anterior = models.CharField(max_length=20, choices=SolicitudSurge.Estado)
+    estado_resultante = models.CharField(max_length=20, choices=SolicitudSurge.Estado)
+    motivo = models.TextField(blank=True)
+    cantidades = models.JSONField(default=dict)
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["creado_en", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(auditor__isnull=False, cuenta__isnull=True) | Q(auditor__isnull=True, cuenta__isnull=False),
+                name="surge_evento_un_autor",
+            ),
+        ]
