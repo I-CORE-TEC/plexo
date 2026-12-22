@@ -6,6 +6,8 @@ from django.db import models, transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 
+from .configuracion import validar_campos, validar_documentos
+
 
 class PrestacionSurge(models.Model):
     codigo = models.SlugField(max_length=80, unique=True)
@@ -80,6 +82,12 @@ class VersionPrestacionSurge(models.Model):
                 errores[campo] = "Ingresá una lista de objetos."
         if not isinstance(self.reglas, dict):
             errores["reglas"] = "Ingresá un objeto con las reglas de la prestación."
+        for campo, validar in (("campos", validar_campos), ("documentos", validar_documentos)):
+            if campo not in errores:
+                try:
+                    validar(getattr(self, campo))
+                except ValidationError as error:
+                    errores[campo] = error.messages
         if errores:
             raise ValidationError(errores)
 
@@ -107,3 +115,51 @@ class VersionPrestacionSurge(models.Model):
         version.full_clean()
         version.save(update_fields=["numero", "publicada_en", "publicada_por"])
         return version
+
+
+class ParametrosSurge(models.Model):
+    """Valores generales editables, compartidos por las prestaciones."""
+
+    clave = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    dias_habiles_auditor = models.PositiveSmallIntegerField()
+    dias_responder_observacion = models.PositiveSmallIntegerField()
+    dias_confirmar_o_apelar = models.PositiveSmallIntegerField()
+    apelaciones_por_item = models.PositiveSmallIntegerField()
+    meses_presentar_reintegro = models.PositiveSmallIntegerField()
+
+    class Meta:
+        verbose_name = "parámetros generales de SURGE"
+        verbose_name_plural = "parámetros generales de SURGE"
+        constraints = [
+            models.CheckConstraint(condition=Q(clave=1), name="surge_parametros_clave_unica"),
+            models.CheckConstraint(
+                condition=Q(
+                    dias_habiles_auditor__gt=0,
+                    dias_responder_observacion__gt=0,
+                    dias_confirmar_o_apelar__gt=0,
+                    meses_presentar_reintegro__gt=0,
+                ),
+                name="surge_parametros_plazos_positivos",
+            ),
+        ]
+
+    def __str__(self):
+        return "Parámetros generales de SURGE"
+
+
+class AvisoSurge(models.Model):
+    class Evento(models.TextChoices):
+        RECIBIDA = "recibida", "Solicitud recibida"
+        OBSERVADA = "observada", "Observada"
+        CONFIRMACION = "confirmacion", "Esperando confirmación"
+        AUTORIZADA = "autorizada", "Autorizada"
+        RECHAZADA = "rechazada", "Rechazada"
+        VENCIMIENTO = "vencimiento", "Vence el empadronamiento"
+
+    evento = models.CharField(max_length=20, choices=Evento.choices, unique=True)
+    activo = models.BooleanField(default=False)
+    asunto = models.CharField(max_length=160)
+    plantilla = models.TextField(help_text="Variables disponibles: {estado} y {enlace}.")
+
+    def __str__(self):
+        return self.get_evento_display()
