@@ -49,6 +49,11 @@ def formulario_afiliado(version, data=None, files=None):
             min_value=Decimal("0.0001"), max_digits=14, decimal_places=4,
         )
 
+        if item.get("pide_profesional"):
+            formulario.fields["profesional_" + item["clave"]] = forms.CharField(
+                label="Profesional o matrícula", required=False, max_length=160,
+            )
+
     for documento in version.documentos:
         if not es_visible(documento, respuestas_visibles):
             continue

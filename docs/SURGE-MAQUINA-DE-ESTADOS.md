@@ -115,6 +115,19 @@ La validación confirma la afiliación para la sesión del portal. El envío
 de solicitudes del #410 deberá volver a comprobar la afiliación vigente
 en el servidor antes de crear el trámite.
 
+## Alertas para Auditoría (#416)
+
+La bandeja y el detalle muestran alertas informativas. Si el formulario
+incluye las fechas de vigencia, se usan para el período de comparación.
+Cuando faltan, la revisión usa el año calendario de la solicitud como
+supuesto de trabajo. El alcance de la regla de vigencia de la
+autorización queda sujeto a la definición de OSTEL.
+
+Las disciplinas se configuran en los ítems de la prestación. El
+formulario puede pedir el profesional o la matrícula por ítem. Los
+documentos pueden identificarse como RNP o CUD y las alertas toman su
+fecha declarada de vencimiento.
+
 [épica #403]: https://github.com/I-CORE-TEC/plexo/issues/403
 [#415]: https://github.com/I-CORE-TEC/plexo/issues/415
 [#404]: https://github.com/I-CORE-TEC/plexo/issues/404

@@ -19,6 +19,7 @@ from apps.financiadores.models import MembresiaFinanciador
 from apps.financiadores.permisos import plataforma
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 
+from .alertas import ETIQUETAS, alertas_por_solicitud, precargar_alertas
 from .avisos import historial_avisos
 from .estados import aplicar, cantidad_pedida, historial, items_para_decidir
 from .models import AdjuntoSurge, CircuitoApelacionSurge, SolicitudSurge
@@ -89,20 +90,45 @@ class BandejaAuditoriaSurgeView(AuditoriaSurgeView):
                 | (Q(pk=int(busqueda[4:])) if busqueda.upper().startswith("SUR-") and busqueda[4:].isascii()
                    and busqueda[4:].isdigit() and len(busqueda) <= 18 else Q())
             )
-        solicitudes = solicitudes.select_related("afiliado", "version__prestacion").order_by("plazo_auditoria", "pk")
+        solicitudes = precargar_alertas(
+            solicitudes.select_related("afiliado", "version__prestacion").order_by("plazo_auditoria", "pk")
+        )
+        alerta = request.query_params.get("alerta")
+        if alerta in {*ETIQUETAS, "todas"}:
+            coincidencias = []
+            lote = []
+            for solicitud in solicitudes.iterator(chunk_size=100):
+                lote.append(solicitud)
+                if len(lote) == 100:
+                    coincidencias.extend(_ids_con_alerta(lote, alerta))
+                    lote.clear()
+            coincidencias.extend(_ids_con_alerta(lote, alerta))
+            solicitudes = solicitudes.filter(pk__in=coincidencias)
         pagina = PageNumberPagination()
         pagina.page_size = 25
         resultados = pagina.paginate_queryset(solicitudes, request, view=self)
-        respuesta = pagina.get_paginated_response([_resumen(solicitud) for solicitud in resultados])
+        alertas = alertas_por_solicitud(resultados)
+        respuesta = pagina.get_paginated_response([
+            _resumen(solicitud) | {"alertas": alertas[solicitud.pk]}
+            for solicitud in resultados
+        ])
         respuesta.data["contadores"] = contadores
+        respuesta.data["tipos_alerta"] = ETIQUETAS
         return respuesta
+
+
+def _ids_con_alerta(solicitudes, codigo):
+    return [
+        pk for pk, alertas in alertas_por_solicitud(solicitudes).items()
+        if any(codigo in (alerta["codigo"], "todas") for alerta in alertas)
+    ]
 
 
 class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
     def get(self, request, financiador_id, solicitud_id):
         solicitud = get_object_or_404(
-            self.solicitudes().select_related("afiliado", "version__prestacion", "requisitos")
-            .prefetch_related("adjuntos", "adjuntos_reutilizados", "historial__adjuntos", "avisos"), pk=solicitud_id,
+            precargar_alertas(self.solicitudes().select_related("afiliado", "version__prestacion"))
+            .prefetch_related("historial__adjuntos", "avisos"), pk=solicitud_id,
         )
         config = solicitud.requisitos or solicitud.version
         campos = {f"campo_{campo['clave']}": campo for campo in config.campos}
@@ -116,6 +142,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
         ).select_related("afiliado", "version__prestacion")[:25]
         return Response({
             **_resumen(solicitud),
+            "alertas": alertas_por_solicitud([solicitud])[solicitud.pk],
             "expedientes_vinculados": [
                 _resumen(relacionada) | {"es_anterior": relacionada.pk == solicitud.expediente_anterior_id}
                 for relacionada in vinculados

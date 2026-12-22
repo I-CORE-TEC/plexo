@@ -165,15 +165,20 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
   const secciones = [];
   const filas = [
     ...esquema.campos.map((fila) => ({ ...fila, documento: false })),
-    ...(esquema.items || []).map(({ clave, nombre }) => ({
-      clave, etiqueta: nombre, tipo: "numero", minimo: 0.0001, grupo: "Ítems solicitados", item: true,
-    })),
+    ...(esquema.items || []).flatMap(({ clave, nombre, disciplina, pide_profesional }) => [
+      { clave, etiqueta: nombre, ayuda: disciplina, tipo: "numero", minimo: 0.0001, grupo: "Ítems solicitados", item: true },
+      ...(pide_profesional ? [{
+        clave, etiqueta: `Profesional o matrícula de ${nombre}`, tipo: "texto", grupo: "Ítems solicitados",
+        profesional: true,
+      }] : []),
+    ]),
     ...esquema.documentos.map((fila) => ({ ...fila, documento: true })),
   ];
   for (const fila of filas) {
     const condicion = fila.visible_si;
+    if (fila.profesional && !respuestas[`item_${fila.clave}`]) continue;
     if (condicion && activas[condicion.campo] !== condicion.valor) continue;
-    if (!fila.documento && !fila.item) activas[fila.clave] = respuestas[`campo_${fila.clave}`] ?? "";
+    if (!fila.documento && !fila.item && !fila.profesional) activas[fila.clave] = respuestas[`campo_${fila.clave}`] ?? "";
     const grupo = fila.grupo || (fila.documento ? "Documentos" : "");
     if (secciones.at(-1)?.grupo !== grupo) secciones.push({ grupo, filas: [] });
     secciones.at(-1).filas.push(fila);
@@ -189,7 +194,7 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
     datos.set("clave_envio", claveEnvio);
     for (const { filas: requisitos } of secciones) {
       for (const fila of requisitos) {
-        const clave = `${fila.documento ? "documento" : fila.item ? "item" : "campo"}_${fila.clave}`;
+        const clave = `${fila.documento ? "documento" : fila.item ? "item" : fila.profesional ? "profesional" : "campo"}_${fila.clave}`;
         const adjunto = archivos[clave];
         if (adjunto) {
           datos.set(clave, adjunto);
@@ -203,11 +208,11 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
   }
 
   function control(fila) {
-    const claveRespuesta = `${fila.item ? "item" : "campo"}_${fila.clave}`;
+    const claveRespuesta = `${fila.item ? "item" : fila.profesional ? "profesional" : "campo"}_${fila.clave}`;
     const valor = respuestas[claveRespuesta] ?? "";
     const cambiar = (evento) => setRespuestas((actuales) => ({ ...actuales, [claveRespuesta]: evento.target.value }));
     if (fila.documento || fila.tipo === "archivo") {
-      const clave = `${fila.documento ? "documento" : fila.item ? "item" : "campo"}_${fila.clave}`;
+      const clave = `${fila.documento ? "documento" : fila.item ? "item" : fila.profesional ? "profesional" : "campo"}_${fila.clave}`;
       return <input type="file" className={CLASE_CAMPO} accept={fila.formatos?.join(",") || "application/pdf,image/jpeg,image/png,image/webp"}
         required={fila.obligatorio && !fila.reutilizable && !archivos[clave]} onChange={(evento) => {
           const archivo = evento.target.files[0];
@@ -233,7 +238,7 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
     {secciones.map(({ grupo, filas: requisitos }, i) => <Tarjeta key={i} className="space-y-3 p-4">
       {grupo && <h2 className="font-semibold">{grupo}</h2>}
       {requisitos.map((fila) => {
-        const clave = `${fila.documento ? "documento" : fila.item ? "item" : "campo"}_${fila.clave}`;
+        const clave = `${fila.documento ? "documento" : fila.item ? "item" : fila.profesional ? "profesional" : "campo"}_${fila.clave}`;
         return <div key={clave} className="space-y-2">
           <Campo etiqueta={`${fila.etiqueta || fila.clave}${fila.obligatorio ? " *" : ""}`} ayuda={fila.ayuda}>{control(fila)}</Campo>
           {fila.reutilizable && !archivos[clave] && <p className="text-sm text-texto-suave">

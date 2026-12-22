@@ -376,3 +376,59 @@ class AuditoriaSurgeTests(Base):
         self.assertEqual(detalle["expedientes_vinculados"][0]["id"], self.propia.pk)
         anterior = self.cliente_institucional.get(f"{base}{self.propia.pk}/").data
         self.assertEqual(anterior["expedientes_vinculados"][0]["id"], adicional.pk)
+
+    def test_alertas_de_cantidad_repedido_duplicados_y_certificados_se_pueden_filtrar(self):
+        from datetime import timedelta
+        from .models import EventoSolicitudSurge
+
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        hoy = timezone.localdate()
+        self.propia.estado = SolicitudSurge.Estado.ACEPTADO
+        self.propia.save(update_fields=["estado"])
+        EventoSolicitudSurge.objects.create(
+            solicitud=self.propia, auditor=self.usuario, accion="autorizar",
+            estado_anterior="pendiente", estado_resultante="aceptado",
+            cantidades={"pedido": "10", "autorizado": "10"},
+        )
+        repedido = SolicitudSurge.objects.create(
+            cuenta=self.cuenta, afiliado=self.propia.afiliado, version=self.version,
+            clave_envio=uuid4(), huella_envio="0" * 64, respuestas={"campo_pedido": "12"},
+            plazo_auditoria=timezone.now(),
+        )
+        prestacion = PrestacionSurge.objects.create(codigo="duplicados", nombre="Terapias")
+        version = VersionPrestacionSurge.objects.create(
+            prestacion=prestacion, grupo="Terapias", categoria="tratamiento", tipo="uso_unico",
+            vigente_desde=date(2025, 1, 1), norma_origen="Sintética",
+            items=[{"clave": "a", "disciplina": "Kinesiología"}, {"clave": "b", "disciplina": " kinesiología "}],
+        )
+        con_certificados = SolicitudSurge.objects.create(
+            cuenta=self.cuenta, afiliado=self.propia.afiliado, version=version,
+            clave_envio=uuid4(), huella_envio="0" * 64,
+            respuestas={
+                "item_a": "4", "item_b": "6", "profesional_a": "MN 123", "profesional_b": "mn  123",
+                "campo_vigente_hasta": (hoy + timedelta(days=10)).isoformat(),
+            },
+            plazo_auditoria=timezone.now(),
+        )
+        for clave, fecha in (("rnp", hoy - timedelta(days=1)), ("cud", hoy + timedelta(days=1))):
+            AdjuntoSurge.objects.create(
+                solicitud=con_certificados, clave=f"documento_{clave}", nombre=f"{clave}.pdf",
+                ruta=f"surge/{clave}-alerta.pdf", content_type="application/pdf", tamano=8,
+                vencimiento=fecha,
+            )
+        url = f"/api/surge/auditoria/{self.a.pk}/solicitudes/"
+        get = self.cliente_institucional.get
+        listado = get(url, {"alerta": "autorizacion_vigente"})
+        self.assertEqual(listado.status_code, 200, listado.data)
+        self.assertEqual([fila["id"] for fila in listado.data["results"]], [repedido.pk])
+        self.assertEqual(
+            {alerta["codigo"] for alerta in listado.data["results"][0]["alertas"]},
+            {"cantidad_mayor", "autorizacion_vigente"},
+        )
+        detalle = get(f"{url}{con_certificados.pk}/")
+        self.assertEqual(
+            {alerta["codigo"] for alerta in detalle.data["alertas"]},
+            {"profesional_duplicado", "disciplina_duplicada", "certificado_vencido", "certificado_vence_antes"},
+        )
+        self.assertEqual(detalle.data["estado"], SolicitudSurge.Estado.PENDIENTE)

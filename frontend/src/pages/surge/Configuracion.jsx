@@ -278,6 +278,8 @@ export default function ConfiguracionSurge() {
             <Texto type="number" min="1" max="20" label="Límite en MB" value={doc.limite_mb} onChange={(v) => actualizar({ limite_mb: Number(v) })} />
             <div className="flex flex-wrap gap-3">{Object.entries(formatos).map(([formato, etiqueta]) =>
               <Casilla key={formato} label={etiqueta} checked={doc.formatos.includes(formato)} onChange={(activo) => actualizar({ formatos: activo ? [...doc.formatos, formato] : doc.formatos.filter((f) => f !== formato) })} />)}</div>
+            <Eleccion label="Tipo de certificado" value={doc.tipo_certificado}
+              valores={{ "": "Otro documento", rnp: "RNP", cud: "CUD" }} onChange={(v) => actualizar({ tipo_certificado: v })} />
             <Casilla label="Documento obligatorio" checked={doc.obligatorio} onChange={(v) => actualizar({ obligatorio: v })} />
             <Visibilidad fila={doc} anteriores={controlesDeVisibilidad(version.campos)} actualizar={actualizar} />
           </div>}
@@ -287,6 +289,8 @@ export default function ConfiguracionSurge() {
             <Texto label="Clave del ítem" value={item.clave} onChange={(v) => actualizar({ clave: v })} />
             <Eleccion label="Tipo de ítem" value={item.tipo} valores={{ medicamento: "Medicamento", dispositivo: "Dispositivo", sesion: "Sesión" }} onChange={(v) => actualizar({ tipo: v })} />
             <Texto label="Nombre" value={item.nombre} onChange={(v) => actualizar({ nombre: v })} />
+            <Texto label="Disciplina" value={item.disciplina} onChange={(v) => actualizar({ disciplina: v })} />
+            <Casilla label="Pedir profesional o matrícula" checked={item.pide_profesional} onChange={(v) => actualizar({ pide_profesional: v })} />
             <Texto type="number" min="0" step="0.01" label="Monto máximo" value={item.monto_maximo} onChange={(v) => actualizar({ monto_maximo: v })} />
             {item.tipo === "medicamento" && <>
               <Texto label="GTIN" value={item.gtin} onChange={(v) => actualizar({ gtin: v })} />

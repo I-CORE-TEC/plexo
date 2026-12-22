@@ -19,13 +19,14 @@ export default function Auditoria({ organizacion, usuarioId }) {
   const [busqueda, setBusqueda] = useState("");
   const [aplicada, setAplicada] = useState("");
   const [estado, setEstado] = useState("");
+  const [alerta, setAlerta] = useState("");
   const [pagina, setPagina] = useState(1);
   const [seleccion, setSeleccion] = useState(null);
   const base = `/surge/auditoria/${organizacion.id}`;
   const alcance = ["surge-auditoria", usuarioId, organizacion.id];
-  const parametros = new URLSearchParams({ buscar: aplicada, estado, page: String(pagina) });
+  const parametros = new URLSearchParams({ buscar: aplicada, estado, alerta, page: String(pagina) });
   const bandeja = useQuery({
-    queryKey: [...alcance, "bandeja", aplicada, estado, pagina],
+    queryKey: [...alcance, "bandeja", aplicada, estado, alerta, pagina],
     queryFn: () => api.get(`${base}/solicitudes/?${parametros}`),
     gcTime: 0,
   });
@@ -36,6 +37,9 @@ export default function Auditoria({ organizacion, usuarioId }) {
     { key: "prestacion", label: "Prestación" },
     { key: "estado", label: "Estado", render: (fila) => <Badge>{fila.estado_etiqueta}</Badge> },
     { key: "plazo_auditoria", label: "Plazo de auditoría", render: (fila) => mostrarFecha(fila.plazo_auditoria) },
+    { key: "alertas", label: "Alertas", render: (fila) => <div className="flex flex-wrap gap-1">
+      {fila.alertas?.map((aviso) => <Badge key={aviso.codigo} tone="amber">{aviso.etiqueta}</Badge>)}
+    </div> },
     { key: "accion", label: "Acción", render: (fila) => <Button size="sm" variant="secondary"
       onClick={() => setSeleccion(fila.id)} aria-label={`Abrir ${fila.numero}`}>Abrir</Button> },
   ];
@@ -67,6 +71,15 @@ export default function Auditoria({ organizacion, usuarioId }) {
         setPagina(1);
       }}>
         {Object.entries(estados).map(([valor, etiqueta]) => <option key={valor} value={valor}>{etiqueta}</option>)}
+      </Select></Field>
+      <Field label="Alerta"><Select aria-label="Alerta" value={alerta} onChange={(evento) => {
+        setAlerta(evento.target.value);
+        setPagina(1);
+      }}>
+        <option value="">Todas las solicitudes</option>
+        <option value="todas">Con alguna alerta</option>
+        {Object.entries(bandeja.data?.tipos_alerta ?? {}).map(([codigo, etiqueta]) =>
+          <option key={codigo} value={codigo}>{etiqueta}</option>)}
       </Select></Field>
       <Button type="submit">Buscar</Button>
     </form>
@@ -120,6 +133,11 @@ function DetalleAuditoria({ id, alcance, base, abrir, volver }) {
           <Button size="sm" variant="secondary" onClick={() => abrir(expediente.id)}>{expediente.numero}</Button>
           <Badge>{expediente.estado_etiqueta}</Badge>
         </div>)}
+      </Card>}
+      {solicitud.alertas?.length > 0 && <Card className="space-y-2 p-4">
+        <h2 className="font-semibold">Alertas de revisión</h2>
+        <ul className="list-disc space-y-1 pl-5 text-sm">{solicitud.alertas.map((aviso) =>
+          <li key={aviso.codigo}>{aviso.detalle}</li>)}</ul>
       </Card>}
       <DecisionAuditoria key={`${solicitud.id}:${solicitud.estado}`} solicitud={solicitud} base={base}
         alGuardar={() => qc.invalidateQueries({ queryKey: alcance })} />

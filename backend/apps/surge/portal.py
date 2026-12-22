@@ -131,7 +131,13 @@ class FormularioSurgeView(IngresoSurgeView):
                 }
                 for campo in config.campos if campo["responsable"] == "afiliado"
             ],
-            "items": [{"clave": item["clave"], "nombre": item.get("nombre") or item["clave"]} for item in items_prestacion(config)],
+            "items": [
+                {
+                    "clave": item["clave"], "nombre": item.get("nombre") or item["clave"],
+                    "disciplina": item.get("disciplina", ""), "pide_profesional": bool(item.get("pide_profesional")),
+                }
+                for item in items_prestacion(config)
+            ],
             "documentos": [
                 {
                     clave: documento[clave]
