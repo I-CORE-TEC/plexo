@@ -73,7 +73,7 @@ function EditorLista({ titulo, filas, onChange, crear, bloqueado, children }) {
         }}
         onDragEnd={terminarArrastre}
       ><span aria-hidden="true">⠿</span> Arrastrar para ordenar</span>}
-      {children(fila, (cambios) => onChange(filas.map((actual, indice) => indice === i ? { ...actual, ...cambios } : actual)))}
+      {children(fila, (cambios) => onChange(filas.map((actual, indice) => indice === i ? { ...actual, ...cambios } : actual)), i)}
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="secondary" disabled={i === 0} onClick={() => mover(i, i - 1)}>Subir</Button>
         <Button type="button" size="sm" variant="secondary" disabled={i === filas.length - 1} onClick={() => mover(i, i + 1)}>Bajar</Button>
@@ -83,21 +83,69 @@ function EditorLista({ titulo, filas, onChange, crear, bloqueado, children }) {
   </section>;
 }
 
+function Visibilidad({ fila, anteriores, actualizar }) {
+  const origen = anteriores.find((campo) => campo.clave === fila.visible_si?.campo);
+  const alternativas = Object.fromEntries(anteriores.map((campo) => [campo.clave, campo.etiqueta || campo.clave]));
+  const elegirOrigen = (campo) => actualizar({ visible_si: campo ? { campo, valor: "" } : null });
+  return <>
+    <Texto label="Grupo" value={fila.grupo} onChange={(grupo) => actualizar({ grupo })} />
+    <Eleccion label="Mostrar cuando" value={fila.visible_si?.campo}
+      valores={{ "": "Siempre visible", ...alternativas }} onChange={elegirOrigen} />
+    {origen?.tipo === "seleccion"
+      ? <Eleccion label="Respuesta esperada" value={fila.visible_si.valor}
+        valores={{ "": "Seleccioná", ...Object.fromEntries((origen.opciones || []).filter(Boolean).map((v) => [v, v])) }}
+        onChange={(valor) => actualizar({ visible_si: { ...fila.visible_si, valor } })} />
+      : origen && <Texto label="Respuesta esperada" value={fila.visible_si.valor}
+        type={{ numero: "number", fecha: "date" }[origen.tipo] || "text"}
+        onChange={(valor) => actualizar({ visible_si: { ...fila.visible_si, valor } })} />}
+  </>;
+}
+
+function controlesDeVisibilidad(campos) {
+  return campos.filter((campo) => campo.responsable === "afiliado" && campo.clave && campo.tipo !== "archivo");
+}
+
 function VistaPrevia({ version }) {
+  const [respuestas, setRespuestas] = useState({});
+  const visibles = {};
+  const secciones = [];
+  const filas = [
+    ...version.campos.filter((campo) => campo.responsable === "afiliado").map((fila, i) => ({ fila, i, documento: false })),
+    ...version.documentos.map((fila, i) => ({ fila, i, documento: true })),
+  ];
+  for (const entrada of filas) {
+    const { fila, i, documento } = entrada;
+    const condicion = fila.visible_si;
+    if (condicion && (visibles[condicion.campo] ?? "") !== condicion.valor) continue;
+    const id = `${documento ? "documento" : "campo"}-${i}`;
+    const valor = respuestas[id] ?? "";
+    if (!documento && fila.clave) visibles[fila.clave] = valor;
+    const grupo = fila.grupo?.trim() || "";
+    if (secciones.at(-1)?.grupo !== grupo) secciones.push({ grupo, entradas: [] });
+    secciones.at(-1).entradas.push({ ...entrada, id, valor });
+  }
   return <section className="space-y-3 rounded-lg border border-borde p-4">
     <h3 className="font-bold">Vista previa del afiliado</h3>
-    {version.campos.filter((campo) => campo.responsable === "afiliado").map((campo, i) =>
-      <Field key={i} label={campo.etiqueta || campo.clave || "Campo nuevo"}>
-        {campo.tipo === "seleccion"
-          ? <Select disabled><option>Seleccioná</option>{(campo.opciones || []).map((valor, indice) => <option key={indice}>{valor}</option>)}</Select>
-          : <Input disabled type={{ numero: "number", fecha: "date", archivo: "file" }[campo.tipo] || "text"} />}
-        {campo.ayuda && <small>{campo.ayuda}</small>}
-        {campo.obligatorio && <small>Obligatorio</small>}
-      </Field>)}
-    {version.documentos.map((doc, i) =>
-      <Field key={i} label={doc.etiqueta || doc.clave || "Documento nuevo"}>
-        <Input type="file" disabled /><small>Hasta {doc.limite_mb ?? 20} MB{doc.obligatorio ? " · Obligatorio" : ""}</small>
-      </Field>)}
+    {secciones.map(({ grupo, entradas }, i) => <fieldset key={i} className="space-y-3">
+      {grupo && <legend className="font-semibold">{grupo}</legend>}
+      {entradas.map(({ fila, documento, id, valor }) => {
+        const label = fila.etiqueta || fila.clave || (documento ? "Documento nuevo" : "Campo nuevo");
+        const responder = (respuesta) => setRespuestas((previas) => ({ ...previas, [id]: respuesta }));
+        return <Field key={id} label={label}>
+          {fila.tipo === "seleccion" && !documento
+            ? <Select aria-label={label} value={valor} onChange={(evento) => responder(evento.target.value)}>
+                <option value="">Seleccioná</option>{(fila.opciones || []).filter(Boolean).map((opcion, indice) => <option key={indice}>{opcion}</option>)}
+              </Select>
+            : documento || fila.tipo === "archivo"
+              ? <Input aria-label={label} type="file" disabled />
+              : <Input aria-label={label} type={{ numero: "number", fecha: "date" }[fila.tipo] || "text"} value={valor}
+                onChange={(evento) => responder(evento.target.value)} />}
+          {fila.ayuda && <small>{fila.ayuda}</small>}
+          {documento && <small>Hasta {fila.limite_mb ?? 20} MB</small>}
+          {fila.obligatorio && <small>Obligatorio</small>}
+        </Field>;
+      })}
+    </fieldset>)}
   </section>;
 }
 
@@ -196,13 +244,14 @@ export default function ConfiguracionSurge() {
           <Casilla label="Continúa al reintegro SURGE" checked={version.requiere_reintegro} onChange={(v) => cambiar("requiere_reintegro", v)} />
         </div>
         <EditorLista bloqueado={guardando || Boolean(version.publicada_en)} titulo="Campos" filas={version.campos} onChange={(v) => cambiar("campos", v)} crear={() => ({ clave: "", etiqueta: "", tipo: "texto", responsable: "afiliado" })}>
-          {(campo, actualizar) => <div className="grid gap-3 sm:grid-cols-2">
+          {(campo, actualizar, indice) => <div className="grid gap-3 sm:grid-cols-2">
             <Texto label="Clave" value={campo.clave} onChange={(v) => actualizar({ clave: v })} />
             <Texto label="Etiqueta" value={campo.etiqueta} onChange={(v) => actualizar({ etiqueta: v })} />
             <Eleccion label="Tipo de campo" value={campo.tipo} valores={tipos} onChange={(v) => actualizar({ tipo: v })} />
             <Eleccion label="Responsable" value={campo.responsable} valores={{ afiliado: "Afiliado", auditor: "Auditor" }} onChange={(v) => actualizar({ responsable: v })} />
             <Texto label="Ayuda" value={campo.ayuda} onChange={(v) => actualizar({ ayuda: v })} />
             <Casilla label="Obligatorio" checked={campo.obligatorio} onChange={(v) => actualizar({ obligatorio: v })} />
+            <Visibilidad fila={campo} anteriores={controlesDeVisibilidad(version.campos.slice(0, indice))} actualizar={actualizar} />
             {campo.tipo === "seleccion" && <Texto label="Opciones separadas por coma" value={(campo.opciones || []).join(",")} onChange={(v) => actualizar({ opciones: v.split(",") })} />}
             {campo.tipo === "numero" && <>
               <Texto type="number" label="Mínimo" value={campo.minimo} onChange={(v) => actualizar({ minimo: v === "" ? null : Number(v) })} />
@@ -218,6 +267,7 @@ export default function ConfiguracionSurge() {
             <div className="flex flex-wrap gap-3">{Object.entries(formatos).map(([formato, etiqueta]) =>
               <Casilla key={formato} label={etiqueta} checked={doc.formatos.includes(formato)} onChange={(activo) => actualizar({ formatos: activo ? [...doc.formatos, formato] : doc.formatos.filter((f) => f !== formato) })} />)}</div>
             <Casilla label="Documento obligatorio" checked={doc.obligatorio} onChange={(v) => actualizar({ obligatorio: v })} />
+            <Visibilidad fila={doc} anteriores={controlesDeVisibilidad(version.campos)} actualizar={actualizar} />
           </div>}
         </EditorLista>
         <EditorLista bloqueado={guardando || Boolean(version.publicada_en)} titulo="Ítems y montos" filas={version.items} onChange={(v) => cambiar("items", v)} crear={() => ({ clave: "", tipo: "sesion" })}>

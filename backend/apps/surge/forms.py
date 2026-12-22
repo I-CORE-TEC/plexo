@@ -3,7 +3,7 @@
 from django import forms
 from django.core.validators import FileExtensionValidator
 
-from .configuracion import FORMATO_DOCX, LIMITE_DOCUMENTO_MB
+from .configuracion import FORMATO_DOCX, LIMITE_DOCUMENTO_MB, es_visible
 
 EXTENSIONES_POR_FORMATO = {
     "application/pdf": ["pdf"],
@@ -14,10 +14,11 @@ EXTENSIONES_POR_FORMATO = {
 }
 
 
-def formulario_afiliado(version):
-    formulario = forms.Form()
+def formulario_afiliado(version, data=None, files=None):
+    formulario = forms.Form(data=data, files=files)
+    respuestas_visibles = {}
     for campo in version.campos:
-        if campo["responsable"] != "afiliado":
+        if campo["responsable"] != "afiliado" or not es_visible(campo, respuestas_visibles):
             continue
         opciones = {
             "label": campo.get("etiqueta", campo["clave"]),
@@ -35,9 +36,14 @@ def formulario_afiliado(version):
             entrada = forms.FileField(**opciones)
         else:
             entrada = forms.CharField(**opciones)
-        formulario.fields["campo_" + campo["clave"]] = entrada
+        nombre = "campo_" + campo["clave"]
+        formulario.fields[nombre] = entrada
+        if data is not None and nombre in data:
+            respuestas_visibles[campo["clave"]] = data[nombre]
 
     for documento in version.documentos:
+        if not es_visible(documento, respuestas_visibles):
+            continue
         formatos = documento["formatos"]
         extensiones = [extension for formato in formatos for extension in EXTENSIONES_POR_FORMATO[formato]]
         limite = documento.get("limite_mb", LIMITE_DOCUMENTO_MB)

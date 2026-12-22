@@ -140,3 +140,45 @@ class ConfiguracionSurgeAPITests(TestCase):
         self.assertEqual(publicada.status_code, 200, publicada.data)
         self.assertEqual(publicada.data["numero"], 1)
         self.assertEqual(cliente.put(destino, borrador, format="json").status_code, 409)
+
+
+class VisibilidadSurgeTests(TestCase):
+    def test_campos_ocultos_no_se_piden_y_no_activan_otras_condiciones(self):
+        condicion_cud = {"campo": "tiene_cud", "valor": "Sí"}
+        version = VersionPrestacionSurge(
+            campos=[
+                {"clave": "tiene_cud", "tipo": "seleccion", "responsable": "afiliado", "opciones": ["Sí", "No"]},
+                {
+                    "clave": "vencimiento", "tipo": "fecha", "responsable": "afiliado",
+                    "grupo": "Certificado", "visible_si": condicion_cud, "obligatorio": True,
+                },
+            ],
+            documentos=[
+                {
+                    "clave": "certificado", "formatos": ["application/pdf"], "grupo": "Certificado",
+                    "visible_si": {"campo": "vencimiento", "valor": "2027-01-01"}, "obligatorio": True,
+                },
+            ],
+        )
+        version.clean()
+        oculto = formulario_afiliado(
+            version, data={"campo_tiene_cud": "No", "campo_vencimiento": "2027-01-01"}
+        )
+        self.assertTrue(oculto.is_valid(), oculto.errors)
+        self.assertEqual(list(oculto.fields), ["campo_tiene_cud"])
+        visible = formulario_afiliado(
+            version, data={"campo_tiene_cud": "Sí", "campo_vencimiento": "2027-01-01"}
+        )
+        self.assertEqual(list(visible.fields), ["campo_tiene_cud", "campo_vencimiento", "documento_certificado"])
+        self.assertIn("documento_certificado", visible.errors)
+
+    def test_no_permite_una_condicion_sobre_campo_posterior(self):
+        version = VersionPrestacionSurge(campos=[
+            {
+                "clave": "vencimiento", "tipo": "fecha", "responsable": "afiliado",
+                "visible_si": {"campo": "tiene_cud", "valor": "Sí"},
+            },
+            {"clave": "tiene_cud", "tipo": "seleccion", "responsable": "afiliado", "opciones": ["Sí", "No"]},
+        ])
+        with self.assertRaises(ValidationError):
+            version.clean()

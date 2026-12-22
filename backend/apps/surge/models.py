@@ -6,7 +6,7 @@ from django.db import models, transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 
-from .configuracion import validar_campos, validar_documentos, validar_documentos_del_financiador
+from .configuracion import validar_campos, validar_documentos, validar_documentos_del_financiador, validar_visibilidad
 from .permisos import puede_configurar_surge
 
 
@@ -90,6 +90,11 @@ class VersionPrestacionSurge(models.Model):
                     validar(getattr(self, campo))
                 except ValidationError as error:
                     errores[campo] = error.messages
+        if not ({"campos", "documentos"} & errores.keys()):
+            try:
+                validar_visibilidad(self.campos, self.documentos)
+            except ValidationError as error:
+                errores["campos"] = error.messages
         if errores:
             raise ValidationError(errores)
 
@@ -240,6 +245,11 @@ class VersionRequisitosSurge(models.Model):
                 errores[campo_quitado] = "Solo se pueden quitar claves presentes en la versión base."
             if set(quitados) & {extra["clave"] for extra in extras}:
                 errores[campo_quitado] = "Una clave no puede agregarse y quitarse en la misma versión."
+        if not errores and self.base_id:
+            try:
+                validar_visibilidad(self.campos, self.documentos)
+            except ValidationError as error:
+                errores["campos_extra"] = error.messages
         if errores:
             raise ValidationError(errores)
 

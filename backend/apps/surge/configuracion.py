@@ -65,3 +65,31 @@ def validar_documentos(documentos, formatos_admitidos=FORMATOS_DOCUMENTO):
 
 def validar_documentos_del_financiador(documentos):
     validar_documentos(documentos, FORMATOS_DOCUMENTO | {FORMATO_DOCX})
+
+
+def validar_visibilidad(campos, documentos):
+    anteriores = {}
+    for fila in [*campos, *documentos]:
+        if "grupo" in fila and not isinstance(fila["grupo"], str):
+            raise ValidationError("El grupo debe ser un título de texto.")
+        condicion = fila.get("visible_si")
+        if condicion is not None:
+            if not isinstance(condicion, dict):
+                raise ValidationError("La condición debe indicar un campo y un valor.")
+            origen, valor = condicion.get("campo"), condicion.get("valor")
+            if not isinstance(origen, str) or not isinstance(valor, str) or not valor.strip():
+                raise ValidationError("Elegí un campo anterior y el valor que muestra el requisito.")
+            campo = anteriores.get(origen)
+            if campo is None or campo["tipo"] not in {"texto", "numero", "seleccion", "fecha"}:
+                raise ValidationError("La condición debe usar un campo anterior que completa el afiliado.")
+            if campo["tipo"] == "seleccion" and valor not in campo["opciones"]:
+                raise ValidationError("El valor de la condición debe coincidir con una opción del campo.")
+        if fila.get("responsable") == "afiliado":
+            anteriores[fila["clave"]] = fila
+
+
+def es_visible(fila, respuestas):
+    condicion = fila.get("visible_si")
+    if not condicion:
+        return True
+    return str(respuestas.get(condicion["campo"], "")) == condicion["valor"]
