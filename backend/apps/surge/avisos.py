@@ -39,7 +39,7 @@ def _en_segundo_plano(datos):
         close_old_connections()
 
 
-def programar_aviso(solicitud, evento):
+def programar_aviso(solicitud, evento, vencimiento=None):
     if evento is None or not solicitud.cuenta.email_verificado:
         return
     configuracion = AvisoSurge.objects.filter(evento=evento, activo=True).first()
@@ -55,7 +55,7 @@ def programar_aviso(solicitud, evento):
         cuerpo = f"{cuerpo}\n\n{{enlace}}"
     cuerpo = cuerpo.replace("{estado}", estado).replace("{enlace}", enlace).strip()
     asunto = configuracion.asunto.replace("{estado}", estado)
-    registro = EnvioAvisoSurge.objects.create(solicitud=solicitud, evento=evento)
+    registro = EnvioAvisoSurge.objects.create(solicitud=solicitud, evento=evento, vencimiento=vencimiento)
     datos = registro.pk, solicitud.cuenta.email, asunto, cuerpo
 
     def despues_de_guardar():
@@ -65,6 +65,7 @@ def programar_aviso(solicitud, evento):
             _enviar(*datos)
 
     transaction.on_commit(despues_de_guardar, robust=True)
+    return registro
 
 
 def historial_avisos(solicitud):

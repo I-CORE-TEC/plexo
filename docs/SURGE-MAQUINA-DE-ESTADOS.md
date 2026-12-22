@@ -94,7 +94,7 @@ nuevas apelaciones.
 | [#412] y #414 | [#411] |
 | #413 | [#411] y #406 |
 | [#415] y #416 | #413 |
-| #417 | Confirmación externa sobre el formato, canal y acceso |
+| #417 | [Confirmación externa sobre el formato, canal y acceso](SURGE-INTEGRACION-SUPERINTENDENCIA.md) |
 | #418 | #417 y #413 |
 
 La [épica #403] agrupa el trabajo. El criterio de aceptación del [#404]
@@ -120,8 +120,11 @@ en el servidor antes de crear el trámite.
 La bandeja y el detalle muestran alertas informativas. Si el formulario
 incluye las fechas de vigencia, se usan para el período de comparación.
 Cuando faltan, la revisión usa el año calendario de la solicitud como
-supuesto de trabajo. El alcance de la regla de vigencia de la
-autorización queda sujeto a la definición de OSTEL.
+supuesto de trabajo. La autorización se registra hasta el cierre del
+año o el vencimiento más próximo de RNP o CUD, según el #413.
+Queda por validar con OSTEL si corresponde limitar esta regla a
+discapacidad. Un certificado vencido permite presentar la solicitud
+y puede renovarse en respuesta a una observación antes de autorizar.
 
 Las disciplinas se configuran en los ítems de la prestación. El
 formulario puede pedir el profesional o la matrícula por ítem. Los

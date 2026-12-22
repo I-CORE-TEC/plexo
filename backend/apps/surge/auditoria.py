@@ -15,14 +15,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.auditoria.models import AccesoClinico
-from apps.financiadores.models import MembresiaFinanciador
+from apps.financiadores.models import EmpadronamientoSurge, MembresiaFinanciador
 from apps.financiadores.permisos import plataforma
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 
 from .alertas import ETIQUETAS, alertas_por_solicitud, precargar_alertas
 from .avisos import historial_avisos
-from .estados import aplicar, cantidad_pedida, historial, items_para_decidir
+from .estados import campos_del_auditor, cantidad_pedida, decidir_en_auditoria, historial, items_para_decidir, items_sesiones_extra, registrar_sesiones_extra
 from .models import AdjuntoSurge, CircuitoApelacionSurge, SolicitudSurge
+from .renovaciones import vencimiento_empadronamiento
 from .permisos import puede_auditar_surge, puede_auditar_surge_segunda_instancia, puede_configurar_apelaciones
 
 
@@ -62,6 +63,7 @@ def _resumen(solicitud):
         "prestacion": solicitud.version.prestacion.nombre,
         "estado": solicitud.estado, "estado_etiqueta": solicitud.get_estado_display(),
         "segunda_instancia": solicitud.apela_en_segunda_instancia,
+        "autorizada_desde": solicitud.autorizada_desde, "autorizada_hasta": solicitud.autorizada_hasta,
         "plazo_auditoria": solicitud.plazo_auditoria, "plazo_afiliado": solicitud.plazo_afiliado,
     }
 
@@ -132,6 +134,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
         )
         config = solicitud.requisitos or solicitud.version
         campos = {f"campo_{campo['clave']}": campo for campo in config.campos}
+        _, _, formulario_auditor = campos_del_auditor(solicitud)
         AccesoClinico.objects.create(
             usuario=request.user, tipo=AccesoClinico.Tipo.FINANCIADOR, recurso="surge-solicitudes",
             objeto_id=str(solicitud.pk), detalle="Consulta de Auditoría Médica",
@@ -148,8 +151,20 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
                 for relacionada in vinculados
             ],
             "version": solicitud.version.numero,
+            "empadronamiento": (
+                {"id": solicitud.empadronamiento_id, "vence": vencimiento_empadronamiento(solicitud)}
+                if solicitud.empadronamiento_id else None
+            ),
+            "puede_vincular_empadronamiento": (
+                self.es_medica and solicitud.estado == SolicitudSurge.Estado.ACEPTADO
+                and solicitud.version.tipo == solicitud.version.Tipo.CRONICA and solicitud.version.requiere_reintegro
+            ),
             "cantidad_pedida": cantidad_pedida(solicitud),
+            "campos_auditoria": [
+                {"nombre": nombre, **campos[nombre]} for nombre in formulario_auditor.fields
+            ],
             "items_pedidos": items_para_decidir(solicitud),
+            "items_sesiones_extra": items_sesiones_extra(solicitud) if self.es_medica else [],
             "historial": historial(solicitud),
             "avisos": historial_avisos(solicitud),
             "version_requisitos": solicitud.requisitos.numero if solicitud.requisitos else None,
@@ -199,16 +214,25 @@ class DecisionAuditoriaSerializer(serializers.Serializer):
     accion = serializers.ChoiceField(choices=["observar", "autorizar", "rechazar", "reabrir"])
     motivo = serializers.CharField(required=False, allow_blank=True, max_length=2000)
     cantidad = serializers.DecimalField(max_digits=14, decimal_places=4, required=False)
-    decisiones = serializers.DictField(child=DecisionItemSerializer(), required=False)
+    decisiones = serializers.JSONField(required=False)
+    respuestas = serializers.JSONField(required=False)
+
+    def validate_decisiones(self, decisiones):
+        return serializers.DictField(child=DecisionItemSerializer()).run_validation(decisiones)
+
+    def validate_respuestas(self, respuestas):
+        return serializers.DictField(child=serializers.CharField(allow_blank=True, max_length=2000)).run_validation(respuestas)
 
 
 class DecisionAuditoriaSurgeView(AuditoriaSurgeView):
     def post(self, request, financiador_id, solicitud_id):
         datos = DecisionAuditoriaSerializer(data=request.data)
         datos.is_valid(raise_exception=True)
-        solicitud = aplicar(
-            alcance=self.solicitudes(), id_solicitud=solicitud_id,
-            auditor=request.user, **datos.validated_data,
+        if any(len(request.FILES.getlist(nombre)) != 1 for nombre in request.FILES):
+            raise serializers.ValidationError({"campos": "Enviá un archivo por campo."})
+        solicitud = decidir_en_auditoria(
+            alcance=self.solicitudes(), solicitud_id=solicitud_id,
+            auditor=request.user, archivos=request.FILES, **datos.validated_data,
         )
         return Response(_resumen(solicitud))
 
@@ -272,3 +296,52 @@ class CircuitoApelacionSurgeView(APIView):
         configuracion.save(update_fields=["segunda_instancia_activa"])
         configuracion.integrantes.set(integrantes)
         return Response(self.datos(configuracion))
+
+
+class SesionesExtraSerializer(serializers.Serializer):
+    item = serializers.CharField(max_length=120)
+    cantidad = serializers.IntegerField(min_value=1, max_value=2147483647)
+    motivo = serializers.CharField(max_length=2000)
+    clave = serializers.UUIDField()
+
+
+class SesionesExtraSurgeView(AuditoriaSurgeView):
+    def post(self, request, financiador_id, solicitud_id):
+        if not self.es_medica:
+            raise PermissionDenied("Solo Auditoría Médica puede registrar sesiones extra.")
+        serializer = SesionesExtraSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        solicitud = registrar_sesiones_extra(
+            alcance=self.solicitudes(), id_solicitud=solicitud_id, auditor=request.user,
+            **serializer.validated_data,
+        )
+        return Response(_resumen(solicitud))
+
+class EmpadronamientoSolicitudView(AuditoriaSurgeView):
+    def _solicitud(self, solicitud_id, bloquear=False):
+        if not self.es_medica:
+            raise PermissionDenied("Solo Auditoría Médica puede vincular el empadronamiento.")
+        alcance = self.solicitudes().filter(
+            estado=SolicitudSurge.Estado.ACEPTADO, version__tipo="cronica", version__requiere_reintegro=True,
+        )
+        return get_object_or_404(alcance.select_for_update() if bloquear else alcance, pk=solicitud_id)
+
+    def get(self, request, financiador_id, solicitud_id):
+        solicitud = self._solicitud(solicitud_id)
+        registros = EmpadronamientoSurge.objects.filter(afiliado=solicitud.afiliado, estado=EmpadronamientoSurge.Estado.ACEPTADO)
+        return Response([
+            {"id": registro.pk, "codigo": f"{registro.diagnostico_sistema} · {registro.diagnostico_codigo}",
+             "aprobado_en": registro.estado_fecha}
+            for registro in registros
+        ])
+
+    @transaction.atomic
+    def put(self, request, financiador_id, solicitud_id):
+        solicitud = self._solicitud(solicitud_id, bloquear=True)
+        empadronamiento_id = serializers.IntegerField(min_value=1).run_validation(request.data.get("empadronamiento_id"))
+        solicitud.empadronamiento = get_object_or_404(
+            EmpadronamientoSurge, pk=empadronamiento_id, afiliado=solicitud.afiliado,
+            estado=EmpadronamientoSurge.Estado.ACEPTADO,
+        )
+        solicitud.save(update_fields=["empadronamiento"])
+        return Response({"id": solicitud.empadronamiento_id, "vence": vencimiento_empadronamiento(solicitud)})

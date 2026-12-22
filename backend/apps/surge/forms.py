@@ -16,11 +16,11 @@ EXTENSIONES_POR_FORMATO = {
 }
 
 
-def formulario_afiliado(version, data=None, files=None):
+def formulario_campos(version, data=None, files=None, *, responsable="afiliado", respuestas_iniciales=None):
     formulario = forms.Form(data=data, files=files)
-    respuestas_visibles = {}
+    respuestas_visibles = dict(respuestas_iniciales or {})
     for campo in version.campos:
-        if campo["responsable"] != "afiliado" or not es_visible(campo, respuestas_visibles):
+        if campo["responsable"] != responsable or not es_visible(campo, respuestas_visibles):
             continue
         opciones = {
             "label": campo.get("etiqueta", campo["clave"]),
@@ -43,6 +43,11 @@ def formulario_afiliado(version, data=None, files=None):
         if data is not None and nombre in data:
             respuestas_visibles[campo["clave"]] = data[nombre]
 
+    return formulario, respuestas_visibles
+
+
+def formulario_afiliado(version, data=None, files=None):
+    formulario, respuestas_visibles = formulario_campos(version, data, files)
     for item in items_prestacion(version):
         formulario.fields["item_" + item["clave"]] = forms.DecimalField(
             label=item.get("nombre") or item["clave"], required=False,

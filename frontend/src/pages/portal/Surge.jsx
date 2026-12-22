@@ -13,6 +13,7 @@ export function Surge() {
   const [numero, setNumero] = useState("");
   const [filtro, setFiltro] = useState("");
   const [nueva, setNueva] = useState(false);
+  const [tipo, setTipo] = useState("");
   const [recibida, setRecibida] = useState(null);
   const datosAfiliacion = { documento, numero_afiliado: numero };
   const ingreso = useMutation({
@@ -37,6 +38,7 @@ export function Surge() {
     alEnviar={(solicitud) => {
       setRecibida(solicitud.numero);
       setNueva(false);
+      setTipo("");
       formulario.reset();
       qc.setQueryData(["portal", "surge-solicitudes"], (listado) =>
         [solicitud, ...(listado ?? []).filter((anterior) => anterior.id !== solicitud.id)].slice(0, 100)
@@ -53,12 +55,26 @@ export function Surge() {
     }}
   />;
 
-  if (ingreso.isSuccess) {
-    const prestaciones = ingreso.data.prestaciones.filter((prestacion) =>
-      prestacion.nombre.toLocaleLowerCase("es-AR").includes(filtro.trim().toLocaleLowerCase("es-AR"))
+  if (ingreso.isSuccess && !tipo) {
+    const opciones = Object.keys(CATEGORIAS).filter((categoria) =>
+      ingreso.data.prestaciones.some((prestacion) => prestacion.categoria === categoria)
     );
     return <div className="space-y-4">
-      <Cabecera titulo="Elegir prestación" atras="/mi/inicio">{ingreso.data.financiador}</Cabecera>
+      <Cabecera titulo="Elegir tipo de trámite">{ingreso.data.financiador}</Cabecera>
+      {opciones.map((categoria) => <Boton key={categoria} variante="secundario" onClick={() => setTipo(categoria)}>
+        {CATEGORIAS[categoria]}
+      </Boton>)}
+      {!opciones.length && <Aviso>No hay prestaciones publicadas disponibles.</Aviso>}
+      <Boton variante="secundario" onClick={() => setNueva(false)}>Volver a mis solicitudes</Boton>
+    </div>;
+  }
+
+  if (ingreso.isSuccess) {
+    const prestaciones = ingreso.data.prestaciones.filter((prestacion) =>
+      prestacion.categoria === tipo && prestacion.nombre.toLocaleLowerCase("es-AR").includes(filtro.trim().toLocaleLowerCase("es-AR"))
+    );
+    return <div className="space-y-4">
+      <Cabecera titulo="Elegir prestación">{CATEGORIAS[tipo]}</Cabecera>
       <Campo etiqueta="Buscar prestación">
         <input className={CLASE_CAMPO} value={filtro} onChange={(e) => setFiltro(e.target.value)} />
       </Campo>
@@ -74,7 +90,7 @@ export function Surge() {
           </button>
         </li>)}
       </ul> : <Aviso>{filtro ? "No hay prestaciones que coincidan con la búsqueda." : "No hay prestaciones publicadas disponibles."}</Aviso>}
-      <Boton variante="secundario" onClick={() => { setNueva(false); setFiltro(""); }}>Volver a mis solicitudes</Boton>
+      <Boton variante="secundario" onClick={() => { setTipo(""); setFiltro(""); formulario.reset(); }}>Cambiar tipo de trámite</Boton>
     </div>;
   }
 
@@ -113,6 +129,7 @@ export function Surge() {
 }
 
 
+const FECHA_SURGE = new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires" });
 const CATEGORIAS = { medicamento: "Medicamentos", tratamiento: "Tratamientos y sesiones", discapacidad: "Discapacidad" };
 
 function MisSolicitudes({ consulta, recibida, alCrear, formulario, alPedirAdicional }) {
@@ -146,7 +163,12 @@ function MisSolicitudes({ consulta, recibida, alCrear, formulario, alPedirAdicio
       <Boton chico variante="secundario" onClick={() => setAbierta(solicitud.id)}>Ver solicitud</Boton>
       {solicitud.admite_pedido_adicional && <Boton chico variante="secundario" disabled={formulario.isPending}
         onClick={() => alPedirAdicional(solicitud)}>Pedir terapia adicional</Boton>}
-      {solicitud.estado === "Pendiente" && <p className="text-sm text-texto-suave">
+      {solicitud.plazo_afiliado && <p className="text-sm text-texto-suave">
+        {new Date(solicitud.plazo_afiliado) < new Date()
+          ? "Plazo de respuesta vencido"
+          : `Respondé antes del ${FECHA_SURGE.format(new Date(solicitud.plazo_afiliado))}.`}
+      </p>}
+      {solicitud.estado_codigo === "pendiente" && <p className="text-sm text-texto-suave">
         Plazo de auditoría hasta el {new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(solicitud.plazo_auditoria))}
       </p>}
       {solicitud.adjuntos.map((adjunto) => <Boton key={adjunto.id} chico variante="secundario"
@@ -268,6 +290,7 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
 function DetalleSolicitud({ id, volver }) {
   const [motivo, setMotivo] = useState("");
   const [adjuntos, setAdjuntos] = useState([]);
+  const [certificados, setCertificados] = useState({});
   const [errorAdjuntos, setErrorAdjuntos] = useState("");
   const [itemApelado, setItemApelado] = useState("");
   const url = `/surge/solicitudes/${id}/`;
@@ -279,12 +302,16 @@ function DetalleSolicitud({ id, volver }) {
       datos.set("accion", accion);
       datos.set("motivo", motivo);
       if (accion === "apelar") datos.set("item_apelado", itemApelado);
+      const renovaciones = Object.entries(certificados).filter(([, valor]) => valor.clave)
+        .map(([indice, valor]) => ({ indice: Number(indice), ...valor }));
+      if (renovaciones.length) datos.set("certificados", JSON.stringify(renovaciones));
       adjuntos.forEach((archivo) => datos.append("adjuntos", archivo));
       return portal.enviar(url, datos);
     },
     onSuccess: async () => {
       setMotivo("");
       setAdjuntos([]);
+      setCertificados({});
       setErrorAdjuntos("");
       setItemApelado("");
       await detalle.refetch();
@@ -306,6 +333,7 @@ function DetalleSolicitud({ id, volver }) {
     if (problema) evento.target.value = "";
     setErrorAdjuntos(problema);
     setAdjuntos(problema ? [] : archivos);
+    setCertificados({});
   }
   const apelaciones = datos?.apelaciones_disponibles ?? [];
   const plazoVencido = datos?.plazo_afiliado && new Date(datos.plazo_afiliado) < new Date();
@@ -316,6 +344,7 @@ function DetalleSolicitud({ id, volver }) {
     {detalle.isError && <Alerta>{mensajePortal(detalle.error, "No pudimos cargar la solicitud.")}</Alerta>}
     {datos && <>
       <Cabecera titulo={datos.prestacion}>{datos.numero} · {datos.estado}</Cabecera>
+      {datos.autorizada_hasta && <p>Autorización vigente hasta el {datos.autorizada_hasta.split("-").reverse().join("/")}.</p>}
       {datos.plazo_afiliado && <Aviso>{plazoVencido ? "El plazo para responder venció." :
         `Respondé antes del ${new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(datos.plazo_afiliado))}.`}</Aviso>}
       {datos.historial.map((evento) => <Tarjeta key={evento.id} className="space-y-1 p-4">
@@ -344,10 +373,24 @@ function DetalleSolicitud({ id, volver }) {
           <input className={CLASE_CAMPO} type="file" multiple accept={datos.formatos_respuesta?.join(",")}
             onChange={elegirAdjuntos} required={Boolean(itemApelado)} disabled={respuesta.isPending} />
         </Campo>
+        {adjuntos.map((archivo, indice) => <fieldset key={indice} className="space-y-2">
+          <legend>{archivo.name}</legend>
+          <Campo etiqueta="Tipo de documento">
+            <select className={CLASE_CAMPO} value={certificados[indice]?.clave ?? ""}
+              onChange={(e) => setCertificados({ ...certificados, [indice]: { ...certificados[indice], clave: e.target.value } })}>
+              <option value="">Otro documento</option>
+              {datos.certificados_renovables?.map((item) => <option key={item.clave} value={item.clave}>{item.etiqueta}</option>)}
+            </select>
+          </Campo>
+          {certificados[indice]?.clave && <Campo etiqueta="Vencimiento del certificado">
+            <input className={CLASE_CAMPO} type="date" required value={certificados[indice]?.vencimiento ?? ""}
+              onChange={(e) => setCertificados({ ...certificados, [indice]: { ...certificados[indice], vencimiento: e.target.value } })} />
+          </Campo>}
+        </fieldset>)}
         {errorAdjuntos && <Alerta>{errorAdjuntos}</Alerta>}
         <Boton type="submit" disabled={respuesta.isPending || Boolean(errorAdjuntos)}>{itemApelado ? "Enviar apelación" : "Reenviar solicitud"}</Boton>
         {itemApelado && <Boton type="button" variante="secundario" onClick={() => {
-          setItemApelado(""); setMotivo(""); setAdjuntos([]); setErrorAdjuntos("");
+          setItemApelado(""); setMotivo(""); setAdjuntos([]); setCertificados({}); setErrorAdjuntos("");
         }}>Cancelar</Boton>}
       </form>}
       {!itemApelado && apelaciones.map((item) => <Tarjeta key={item.clave} className="space-y-2 p-4">

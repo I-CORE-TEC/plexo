@@ -1,9 +1,12 @@
 """Transiciones y decisiones de auditoría de una solicitud SURGE."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+import json
 
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
+from django.forms import FileField
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -12,9 +15,10 @@ from apps.financiadores.auditoria_parametros import sumar_dias_habiles
 
 from .avisos import EVENTOS_ESTADO, programar_aviso
 from .configuracion import items_prestacion
+from .forms import formulario_campos
 from .models import CircuitoApelacionSurge, EventoSolicitudSurge, ParametrosSurge, SolicitudSurge
 from .permisos import integrantes_auditoria_2, puede_auditar_surge_segunda_instancia
-from .solicitudes import ConfiguracionIncompleta, ConflictoEnvio, archivos_privados
+from .solicitudes import ConfiguracionIncompleta, ConflictoEnvio, archivos_privados, certificados_de, formatos_respuesta, validar_adjuntos_respuesta
 
 E = SolicitudSurge.Estado
 TRANSICIONES = {
@@ -142,8 +146,17 @@ def _cantidad(solicitud, accion, cantidad):
     }
 
 
+def vigencia_autorizacion(solicitud, hoy):
+    """Año calendario y vencimiento de certificados disponibles, según #413."""
+    fin = date(hoy.year, 12, 31)
+    fin = min([fin, *(vencimiento for _, vencimiento in certificados_de(solicitud))])
+    if fin < hoy:
+        raise ValidationError({"detail": "Para autorizar, primero pedí la renovación del certificado vencido."})
+    return hoy, fin
+
+
 @transaction.atomic
-def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=None, cantidad=None, decisiones=None, item_apelado=None):
+def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=None, cantidad=None, decisiones=None, item_apelado=None, campos_auditoria=None):
     solicitud = get_object_or_404(alcance.select_for_update(), pk=id_solicitud)
     pedidos = items_para_decidir(solicitud)
     if accion == "apelar":
@@ -201,6 +214,10 @@ def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=No
             habilitado = auditor is not None and auditor.pk == solicitud.auditor_apelacion_id
         if not habilitado:
             raise ConflictoEnvio("La apelación debe resolverla la instancia de auditoría asignada.")
+    if destino in (E.ACEPTADO, E.CONFIRMACION):
+        solicitud.autorizada_desde, solicitud.autorizada_hasta = vigencia_autorizacion(solicitud, ahora.date())
+    elif destino in (E.PENDIENTE, E.RECHAZADO):
+        solicitud.autorizada_desde = solicitud.autorizada_hasta = None
     solicitud.estado = destino
     if destino != E.APELACION:
         solicitud.auditor_apelacion = None
@@ -217,7 +234,9 @@ def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=No
         else:
             solicitud.plazo_afiliado = ahora + timedelta(days=parametros.dias_confirmar_o_apelar)
 
-    solicitud.save(update_fields=["estado", "plazo_auditoria", "plazo_afiliado", "auditor_apelacion", "apela_en_segunda_instancia"])
+    solicitud.save(update_fields=["estado", "plazo_auditoria", "plazo_afiliado", "auditor_apelacion", "apela_en_segunda_instancia", "autorizada_desde", "autorizada_hasta"])
+    if campos_auditoria:
+        cantidades["campos_auditoria"] = campos_auditoria
     EventoSolicitudSurge.objects.create(
         solicitud=solicitud, auditor=auditor, cuenta=cuenta, accion=accion,
         estado_anterior=anterior, estado_resultante=destino, motivo=motivo, cantidades=cantidades,
@@ -242,7 +261,7 @@ def historial(solicitud):
     ]
 
 
-def responder(*, cuenta, solicitud_id, accion, motivo="", adjuntos=(), item_apelado=None):
+def responder(*, cuenta, solicitud_id, accion, motivo="", adjuntos=(), item_apelado=None, certificados=None):
     if accion == "apelar" and not adjuntos:
         raise ValidationError({"adjuntos": "Adjuntá nueva documentación para apelar."})
     if adjuntos and accion not in {"reenviar", "apelar"}:
@@ -254,6 +273,92 @@ def responder(*, cuenta, solicitud_id, accion, motivo="", adjuntos=(), item_apel
         )
         if adjuntos:
             evento = solicitud.historial.latest("pk")
-            for indice, (archivo, tipo, extension, tamano) in enumerate(adjuntos, start=1):
-                guardar(solicitud, f"respuesta_{indice}", archivo, tipo, extension, tamano, evento=evento)
+            for indice, (archivo, tipo, extension, tamano) in enumerate(adjuntos):
+                certificado = (certificados or {}).get(indice)
+                clave = certificado["clave"] if certificado else f"respuesta_{indice + 1}"
+                guardar(
+                    solicitud, clave, archivo, tipo, extension, tamano, evento=evento,
+                    vencimiento=certificado["vencimiento"] if certificado else None,
+                )
         return solicitud
+
+
+@transaction.atomic
+def registrar_sesiones_extra(*, alcance, id_solicitud, auditor, item, cantidad, motivo, clave):
+    solicitud = get_object_or_404(alcance.select_for_update(), pk=id_solicitud)
+    anterior = solicitud.historial.filter(accion="sesiones_extra", cantidades__clave=str(clave)).first()
+    if anterior:
+        if (anterior.auditor_id != auditor.pk or anterior.motivo != motivo
+                or anterior.cantidades["item"] != item or anterior.cantidades["extra"] != cantidad):
+            raise ConflictoEnvio("La clave ya se usó para otra carga de sesiones.")
+        return solicitud
+    disponibles = items_sesiones_extra(solicitud)
+    seleccionado = next((fila for fila in disponibles if fila["clave"] == item), None)
+    if seleccionado is None:
+        raise ConflictoEnvio("El ítem no admite sesiones extra en el estado actual.")
+    EventoSolicitudSurge.objects.create(
+        solicitud=solicitud, auditor=auditor, accion="sesiones_extra", estado_anterior=solicitud.estado,
+        estado_resultante=solicitud.estado, motivo=motivo,
+        cantidades={"item": item, "nombre": seleccionado["nombre"], "extra": cantidad, "clave": str(clave)},
+    )
+    return solicitud
+
+
+def items_sesiones_extra(solicitud):
+    if solicitud.estado != E.ACEPTADO:
+        return []
+    decision = _decision_anterior(solicitud)
+    if decision is None:
+        return []
+    configurados = {fila["clave"] for fila in items_prestacion(solicitud.version) if fila.get("tipo") == "sesion"}
+    if "items" in decision.cantidades:
+        return [
+            fila for fila in decision.cantidades["items"]
+            if fila["clave"] in configurados and Decimal(fila["autorizado"]) > 0
+        ]
+    if solicitud.version.categoria == solicitud.version.Categoria.TRATAMIENTO and decision.cantidades.get("autorizado"):
+        return [{"clave": ITEM_UNICO, "nombre": solicitud.version.prestacion.nombre}]
+    return []
+
+
+def campos_del_auditor(solicitud):
+    config = solicitud.requisitos or solicitud.version
+    previas = {
+        clave.removeprefix("campo_"): "" if valor is None else str(valor)
+        for clave, valor in solicitud.respuestas.items() if clave.startswith("campo_")
+    }
+    formulario, _ = formulario_campos(config, responsable="auditor", respuestas_iniciales=previas)
+    # La cantidad autorizada se registra por ítem en la decisión.
+    formulario.fields.pop("campo_autorizado", None)
+    return config, previas, formulario
+
+
+def decidir_en_auditoria(*, alcance, solicitud_id, auditor, accion, respuestas=None, archivos=None, **datos):
+    with archivos_privados() as guardar, transaction.atomic():
+        solicitud = get_object_or_404(alcance.select_for_update(), pk=solicitud_id)
+        valores, adjuntos = {}, []
+        if accion == "autorizar":
+            config, previas, _ = campos_del_auditor(solicitud)
+            formulario, _ = formulario_campos(config, respuestas or {}, archivos, responsable="auditor", respuestas_iniciales=previas)
+            formulario.fields.pop("campo_autorizado", None)
+            claves_archivo = {clave for clave, campo in formulario.fields.items() if isinstance(campo, FileField)}
+            if set(archivos or {}) - claves_archivo:
+                raise ValidationError({"campos": "Hay adjuntos que no corresponden al formulario de Auditoría."})
+            if not formulario.is_valid():
+                raise ValidationError(formulario.errors.get_json_data())
+            for clave, valor in formulario.cleaned_data.items():
+                if archivos and clave in archivos:
+                    adjuntos.append((clave, *validar_adjuntos_respuesta([archivos[clave]], formatos_respuesta(solicitud))[0]))
+                elif valor not in ("", None):
+                    valores[clave] = valor
+        elif respuestas or archivos:
+            raise ValidationError({"campos": "Los campos de Auditoría se completan al autorizar."})
+        resultado = aplicar(
+            alcance=alcance, id_solicitud=solicitud_id, accion=accion, auditor=auditor,
+            campos_auditoria=json.loads(json.dumps(valores, cls=DjangoJSONEncoder)), **datos,
+        )
+        if adjuntos:
+            evento = resultado.historial.latest("pk")
+            for clave, archivo, tipo, extension, tamano in adjuntos:
+                guardar(resultado, "auditoria_" + clave, archivo, tipo, extension, tamano, evento=evento)
+        return resultado

@@ -17,19 +17,19 @@ const nuevaVersion = () => ({
 });
 const opciones = (valores) => Object.entries(valores).map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>);
 
-function Texto({ label, value, onChange, ...props }) {
+export function Texto({ label, value, onChange, ...props }) {
   return <Field label={label}><Input aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)} {...props} /></Field>;
 }
 
-function Eleccion({ label, value, onChange, valores }) {
+export function Eleccion({ label, value, onChange, valores }) {
   return <Field label={label}><Select aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>{opciones(valores)}</Select></Field>;
 }
 
-function Casilla({ label, checked, onChange }) {
+export function Casilla({ label, checked, onChange }) {
   return <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(checked)} onChange={(e) => onChange(e.target.checked)} />{label}</label>;
 }
 
-function EditorLista({ titulo, filas, onChange, crear, bloqueado, children }) {
+export function EditorLista({ titulo, filas, onChange, crear, bloqueado, children }) {
   const [arrastre, setArrastre] = useState(null);
   const [destinoArrastre, setDestinoArrastre] = useState(null);
   function mover(indice, destino) {
@@ -216,9 +216,10 @@ export default function ConfiguracionSurge() {
     </header>
     <nav aria-label="Configuración de SURGE" className="flex gap-2">
       <Button variant="secondary" aria-pressed={seccion === "prestaciones"} onClick={() => setSeccion("prestaciones")}>Prestaciones</Button>
+      <Button variant="secondary" aria-pressed={seccion === "parametros"} onClick={() => setSeccion("parametros")}>Parámetros y plazos</Button>
       <Button variant="secondary" aria-pressed={seccion === "avisos"} onClick={() => setSeccion("avisos")}>Avisos por correo</Button>
     </nav>
-    {seccion === "avisos" ? <ConfiguracionAvisos /> : <>
+    {seccion === "avisos" ? <ConfiguracionAvisos /> : seccion === "parametros" ? <ConfiguracionParametros /> : <>
     <Card className="space-y-3 p-4">
       <Texto label="Buscar prestación" value={filtro} onChange={setFiltro} />
       {catalogo.data.filter((p) => `${p.nombre} ${p.codigo}`.toLocaleLowerCase().includes(filtro.toLocaleLowerCase())).map((p) =>
@@ -358,6 +359,46 @@ function EditorAviso({ aviso }) {
       {guardado.isError && <EstadoError error={guardado.error} />}
       {guardado.isSuccess && <p role="status" className="text-sm">Aviso guardado.</p>}
       <Button type="submit" disabled={guardado.isPending}>Guardar aviso</Button>
+    </form>
+  </Card>;
+}
+
+const CAMPOS_PARAMETROS = {
+  dias_habiles_auditor: "Días hábiles del auditor",
+  dias_responder_observacion: "Días para responder una observación",
+  dias_confirmar_o_apelar: "Días para confirmar o apelar",
+  apelaciones_por_item: "Apelaciones por ítem",
+  meses_presentar_reintegro: "Meses para presentar un reintegro",
+};
+
+function ConfiguracionParametros() {
+  const consulta = useQuery({ queryKey: ["surge-parametros"], queryFn: () => api.get(`${URL}/parametros/`) });
+  if (consulta.isPending) return <Skeleton className="h-32" />;
+  if (consulta.isError) return <EstadoError error={consulta.error} onReintentar={consulta.refetch} />;
+  return <EditorParametros datos={consulta.data ?? {}} />;
+}
+
+function EditorParametros({ datos }) {
+  const qc = useQueryClient();
+  const [edicion, setEdicion] = useState(datos);
+  const guardado = useMutation({
+    mutationFn: () => api.put(`${URL}/parametros/`, edicion),
+    onSuccess: (resultado) => qc.setQueryData(["surge-parametros"], resultado),
+  });
+  return <Card className="p-5">
+    <form className="space-y-4" onSubmit={(evento) => { evento.preventDefault(); guardado.mutate(); }}>
+      <fieldset className="grid gap-3 sm:grid-cols-2" disabled={guardado.isPending}>
+        <legend className="font-semibold">Parámetros generales</legend>
+        {Object.entries(CAMPOS_PARAMETROS).map(([clave, etiqueta]) => <Texto key={clave}
+          label={etiqueta} type="number" required step="1" min={clave === "apelaciones_por_item" ? 0 : 1}
+          value={edicion[clave]} onChange={(valor) => {
+            guardado.reset();
+            setEdicion((previa) => ({ ...previa, [clave]: valor }));
+          }} />)}
+      </fieldset>
+      {guardado.isError && <EstadoError error={guardado.error} />}
+      {guardado.isSuccess && <p role="status">Parámetros guardados.</p>}
+      <Button type="submit" disabled={guardado.isPending}>Guardar parámetros</Button>
     </form>
   </Card>;
 }

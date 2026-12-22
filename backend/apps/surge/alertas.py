@@ -10,6 +10,7 @@ from django.utils import timezone
 from .configuracion import items_prestacion
 from .estados import ACCIONES_DECISION, ITEM_UNICO
 from .models import EventoSolicitudSurge, SolicitudSurge
+from .solicitudes import certificados_de
 
 CANTIDAD = "cantidad_mayor"
 REPEDIDO = "autorizacion_vigente"
@@ -91,17 +92,6 @@ def _autorizaciones(solicitud):
     return {}
 
 
-def _certificados(solicitud):
-    configuracion = solicitud.requisitos or solicitud.version
-    por_clave = {"documento_" + documento["clave"]: documento for documento in configuracion.documentos}
-    adjuntos = {adjunto.clave: adjunto for adjunto in solicitud.adjuntos_reutilizados.all()}
-    adjuntos.update({adjunto.clave: adjunto for adjunto in solicitud.adjuntos.all()})
-    for clave, adjunto in adjuntos.items():
-        tipo = por_clave.get(clave, {}).get("tipo_certificado") or clave.removeprefix("documento_")
-        if _valor(tipo) in {"rnp", "cud"} and adjunto.vencimiento:
-            yield str(tipo).upper(), adjunto.vencimiento
-
-
 def _alertas(solicitud, aceptadas, hoy):
     alertas = {}
 
@@ -124,7 +114,8 @@ def _alertas(solicitud, aceptadas, hoy):
         if anterior.pk == solicitud.pk:
             continue
         desde, hasta = _periodo(anterior)
-        hasta = min([hasta, *(vencimiento for _, vencimiento in _certificados(anterior))])
+        desde = anterior.autorizada_desde or desde
+        hasta = anterior.autorizada_hasta or min([hasta, *(vencimiento for _, vencimiento in certificados_de(anterior))])
         if hasta < hoy or hasta < inicio or fin < desde:
             continue
         if anterior.version.prestacion_id == solicitud.version.prestacion_id:
@@ -144,7 +135,7 @@ def _alertas(solicitud, aceptadas, hoy):
             agregar(PROFESIONAL)
         if any(disciplina in disciplinas for _, disciplina in otras):
             agregar(DISCIPLINA)
-    for tipo, vencimiento in _certificados(solicitud):
+    for tipo, vencimiento in certificados_de(solicitud):
         if vencimiento < hoy:
             agregar(VENCIDO, f"{tipo} vencido el {vencimiento:%d/%m/%Y}.")
         elif vencimiento < fin:

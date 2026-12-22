@@ -24,7 +24,7 @@ from .configuracion import items_prestacion
 from .estados import historial, opciones_apelacion, responder
 from .models import AdjuntoSurge, PrestacionSurge, SolicitudSurge, VersionPrestacionSurge, VersionRequisitosSurge
 from .solicitudes import (
-    documentos_reutilizables, expediente_para_pedido, formatos_respuesta, presentar, validar_adjuntos_respuesta,
+    documentos_reutilizables, expediente_para_pedido, formatos_respuesta, presentar, requisitos_certificado, validar_adjuntos_respuesta,
 )
 
 
@@ -155,6 +155,10 @@ class PresentacionSerializer(FormularioSurgeSerializer):
     clave_envio = serializers.UUIDField()
 
 
+def _adjuntos_internos(solicitud):
+    return {adjunto.pk for adjunto in solicitud.adjuntos.all() if adjunto.clave.startswith("auditoria_")}
+
+
 def _resumen(solicitud):
     return {
         "id": solicitud.pk,
@@ -169,8 +173,9 @@ def _resumen(solicitud):
         "estado": solicitud.get_estado_display(),
         "estado_codigo": solicitud.estado,
         "plazo_afiliado": solicitud.plazo_afiliado,
+        "autorizada_desde": solicitud.autorizada_desde, "autorizada_hasta": solicitud.autorizada_hasta,
         "plazo_auditoria": solicitud.plazo_auditoria,
-        "adjuntos": [{"id": adjunto.pk, "nombre": adjunto.nombre} for adjunto in solicitud.adjuntos.all()],
+        "adjuntos": [{"id": adjunto.pk, "nombre": adjunto.nombre} for adjunto in solicitud.adjuntos.all() if not adjunto.clave.startswith("auditoria_")],
     }
 
 
@@ -219,7 +224,10 @@ class AdjuntoSurgeView(_ConCuenta):
     permission_classes = [IdentidadValidada]
 
     def get(self, request, adjunto_id):
-        adjunto = get_object_or_404(AdjuntoSurge, pk=adjunto_id, solicitud__cuenta=request.user)
+        adjunto = get_object_or_404(
+            AdjuntoSurge.objects.exclude(clave__startswith="auditoria_"),
+            pk=adjunto_id, solicitud__cuenta=request.user,
+        )
         try:
             archivo = almacenamiento().open(adjunto.ruta, "rb")
         except FileNotFoundError as error:
@@ -237,7 +245,14 @@ class AdjuntoSurgeView(_ConCuenta):
         return respuesta
 
 
+class CertificadoRespuestaSerializer(serializers.Serializer):
+    indice = serializers.IntegerField(min_value=0)
+    clave = serializers.CharField(max_length=160)
+    vencimiento = serializers.DateField()
+
+
 class RespuestaAfiliadoSerializer(serializers.Serializer):
+    certificados = serializers.JSONField(required=False)
     item_apelado = serializers.CharField(required=False, max_length=120)
     accion = serializers.ChoiceField(choices=["reenviar", "confirmar", "apelar"])
     motivo = serializers.CharField(required=False, allow_blank=True, max_length=2000)
@@ -253,10 +268,20 @@ class DetalleSolicitudSurgeView(_ConCuenta):
             SolicitudSurge.objects.filter(cuenta=request.user).select_related("version__prestacion", "requisitos")
             .prefetch_related("adjuntos", "historial__adjuntos"), pk=solicitud_id,
         )
+        internos = _adjuntos_internos(solicitud)
         return Response({
             **_resumen(solicitud),
-            "historial": [evento for evento in historial(solicitud) if evento["accion"] != "reabrir"],
+            "historial": [
+                evento | {
+                    "cantidades": {k: v for k, v in evento["cantidades"].items() if k != "campos_auditoria"},
+                    "adjuntos": [adjunto for adjunto in evento["adjuntos"] if adjunto["id"] not in internos],
+                }
+                for evento in historial(solicitud) if evento["accion"] != "reabrir"
+            ],
             "formatos_respuesta": sorted(formatos_respuesta(solicitud)),
+            "certificados_renovables": [
+                {"clave": clave, "etiqueta": etiqueta} for clave, (_, etiqueta) in requisitos_certificado(solicitud).items()
+            ],
             "apelaciones_disponibles": opciones_apelacion(solicitud),
         })
 
@@ -269,7 +294,16 @@ class DetalleSolicitudSurgeView(_ConCuenta):
         if set(request.FILES) - {"adjuntos"}:
             raise serializers.ValidationError({"adjuntos": "Los archivos deben enviarse como adjuntos de la respuesta."})
         adjuntos = validar_adjuntos_respuesta(request.FILES.getlist("adjuntos"), formatos_respuesta(origen))
+        metadatos = CertificadoRespuestaSerializer(data=datos.validated_data.pop("certificados", []), many=True)
+        metadatos.is_valid(raise_exception=True)
+        certificados = {fila["indice"]: fila for fila in metadatos.validated_data}
+        claves = [certificado["clave"] for certificado in certificados.values()]
+        if len(claves) != len(set(claves)) or set(claves) - requisitos_certificado(origen).keys():
+            raise serializers.ValidationError({"certificados": "Elegí un requisito vigente distinto para cada renovación."})
+        if len(certificados) != len(metadatos.validated_data) or any(indice >= len(adjuntos) for indice in certificados):
+            raise serializers.ValidationError({"certificados": "Identificá un adjunto distinto para cada certificado."})
         solicitud = responder(
-            cuenta=request.user, solicitud_id=solicitud_id, adjuntos=adjuntos, **datos.validated_data,
+            cuenta=request.user, solicitud_id=solicitud_id, adjuntos=adjuntos,
+            certificados=certificados, **datos.validated_data,
         )
         return Response(_resumen(solicitud))

@@ -1,13 +1,19 @@
+from collections import defaultdict
+
 from django.core.exceptions import ValidationError as ErrorModelo
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from rest_framework import serializers, status
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import AvisoSurge, PrestacionSurge, VersionPrestacionSurge
-from .permisos import PuedeConfigurarSurge
+from .models import AvisoSurge, ParametrosSurge, PrestacionSurge, VersionPrestacionSurge, VersionRequisitosSurge
+from .permisos import PuedeConfigurarSurge, puede_configurar_apelaciones
 
 
 class PrestacionSerializer(serializers.ModelSerializer):
@@ -135,3 +141,110 @@ class AvisosSurgeView(APIView):
         serializer.is_valid(raise_exception=True)
         aviso, _ = AvisoSurge.objects.update_or_create(evento=evento, defaults=serializer.validated_data)
         return Response(AvisoSerializer(aviso).data)
+
+class ParametrosSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ParametrosSurge
+        fields = (
+            "dias_habiles_auditor", "dias_responder_observacion", "dias_confirmar_o_apelar",
+            "apelaciones_por_item", "meses_presentar_reintegro",
+        )
+        extra_kwargs = {
+            "dias_habiles_auditor": {"min_value": 1},
+            "dias_responder_observacion": {"min_value": 1},
+            "dias_confirmar_o_apelar": {"min_value": 1},
+            "meses_presentar_reintegro": {"min_value": 1},
+        }
+
+
+class ParametrosSurgeView(APIView):
+    permission_classes = [PuedeConfigurarSurge]
+
+    def get(self, request):
+        parametros = ParametrosSurge.objects.filter(pk=1).first()
+        return Response(ParametrosSerializer(parametros).data if parametros else None)
+
+    def put(self, request):
+        serializer = ParametrosSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        parametros, _ = ParametrosSurge.objects.update_or_create(pk=1, defaults=serializer.validated_data)
+        return Response(ParametrosSerializer(parametros).data)
+
+
+class RequisitosSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = VersionRequisitosSurge
+        fields = (
+            "id", "numero", "publicada_en", "campos_extra", "campos_quitados",
+            "documentos_extra", "documentos_quitados",
+        )
+
+
+@method_decorator(never_cache, name="dispatch")
+class RequisitosFinanciadorView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        self.financiador_id = kwargs["financiador_id"]
+        if getattr(request, "simulacion", None) is not None or not puede_configurar_apelaciones(
+            request.user, self.financiador_id
+        ):
+            raise PermissionDenied("La administración del financiador gestiona sus requisitos.")
+
+    def get(self, request, financiador_id):
+        prestaciones = PrestacionSurge.objects.prefetch_related("versiones")
+        configuraciones = VersionRequisitosSurge.objects.filter(financiador_id=financiador_id)
+        por_base = defaultdict(list)
+        for config in configuraciones.order_by("-pk"):
+            por_base[config.base_id].append(RequisitosSerializer(config).data)
+        hoy = timezone.localdate()
+        resultado = []
+        for prestacion in prestaciones:
+            version = next((fila for fila in sorted(
+                prestacion.versiones.all(), key=lambda fila: fila.numero or 0, reverse=True
+            ) if fila.publicada_en and fila.vigente_desde <= hoy and (
+                fila.vigente_hasta is None or hoy <= fila.vigente_hasta
+            )), None)
+            if version:
+                resultado.append({
+                    "id": version.pk, "nombre": prestacion.nombre, "numero": version.numero,
+                    "campos": version.campos, "documentos": version.documentos,
+                    "versiones": por_base[version.pk],
+                })
+        return Response(resultado)
+
+    @transaction.atomic
+    def post(self, request, financiador_id):
+        entrada = RequisitosEntradaSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        valores = entrada.validated_data
+        base = get_object_or_404(VersionPrestacionSurge, pk=valores["base_id"], publicada_en__isnull=False)
+        if base.prestacion.version_vigente() != base:
+            raise serializers.ValidationError({"base_id": "La versión base ya no está vigente."})
+        version_id = valores.get("version_id")
+        if version_id:
+            version = get_object_or_404(
+                VersionRequisitosSurge.objects.select_for_update(), pk=version_id, base=base,
+                financiador_id=financiador_id, publicada_en__isnull=True,
+            )
+        else:
+            version = VersionRequisitosSurge(base=base, financiador_id=financiador_id)
+        for campo, valor in valores["requisitos"].items():
+            setattr(version, campo, valor)
+        try:
+            version.full_clean()
+            version.save()
+            if valores["publicar"]:
+                version = VersionRequisitosSurge.publicar(version.pk, request.user)
+        except ErrorModelo as error:
+            detalle = error.message_dict if hasattr(error, "error_dict") else {"detail": error.messages}
+            raise serializers.ValidationError(detalle) from error
+        return Response(RequisitosSerializer(version).data)
+
+
+class RequisitosEntradaSerializer(serializers.Serializer):
+    base_id = serializers.IntegerField(min_value=1)
+    version_id = serializers.IntegerField(min_value=1, required=False)
+    requisitos = RequisitosSerializer()
+    publicar = serializers.BooleanField(default=False)

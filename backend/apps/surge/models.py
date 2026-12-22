@@ -7,7 +7,7 @@ from django.db.models import Max, Q
 from django.utils import timezone
 
 from .configuracion import validar_campos, validar_documentos, validar_documentos_del_financiador, validar_visibilidad
-from .permisos import puede_configurar_surge
+from .permisos import puede_configurar_apelaciones, puede_configurar_surge
 
 
 class PrestacionSurge(models.Model):
@@ -271,9 +271,9 @@ class VersionRequisitosSurge(models.Model):
     @classmethod
     @transaction.atomic
     def publicar(cls, version_id, usuario):
-        if not usuario.is_active or not usuario.is_superuser:
-            raise PermissionDenied
         version = cls.objects.select_for_update().get(pk=version_id)
+        if not puede_configurar_surge(usuario) and not puede_configurar_apelaciones(usuario, version.financiador_id):
+            raise PermissionDenied
         if version.publicada_en:
             return version
         base = VersionPrestacionSurge.objects.select_for_update().get(pk=version.base_id)
@@ -302,6 +302,7 @@ class SolicitudSurge(models.Model):
         "self", null=True, on_delete=models.PROTECT, related_name="pedidos_adicionales",
     )
     adjuntos_reutilizados = models.ManyToManyField("AdjuntoSurge", related_name="+", blank=True)
+    empadronamiento = models.ForeignKey("financiadores.EmpadronamientoSurge", null=True, on_delete=models.PROTECT)
     clave_envio = models.UUIDField()
     huella_envio = models.CharField(max_length=64)
     estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDIENTE)
@@ -309,6 +310,8 @@ class SolicitudSurge(models.Model):
     creada_en = models.DateTimeField(auto_now_add=True)
     plazo_auditoria = models.DateTimeField()
     plazo_afiliado = models.DateTimeField(null=True)
+    autorizada_desde = models.DateField(null=True)
+    autorizada_hasta = models.DateField(null=True)
     auditor_apelacion = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
     apela_en_segunda_instancia = models.BooleanField(default=False)
 
@@ -362,6 +365,7 @@ class EnvioAvisoSurge(models.Model):
     estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PENDIENTE)
     creado_en = models.DateTimeField(auto_now_add=True)
     procesado_en = models.DateTimeField(null=True)
+    vencimiento = models.DateField(null=True)
 
     class Meta:
         ordering = ["creado_en", "pk"]

@@ -432,3 +432,134 @@ class AuditoriaSurgeTests(Base):
             {"profesional_duplicado", "disciplina_duplicada", "certificado_vencido", "certificado_vence_antes"},
         )
         self.assertEqual(detalle.data["estado"], SolicitudSurge.Estado.PENDIENTE)
+
+    def test_parametros_requisitos_y_decision_ampliada(self):
+        from datetime import timedelta
+
+        usuarios = get_user_model().objects
+        gestor = usuarios.create_user("gestor-requisitos@example.test", nombre="Gestor")
+        config = usuarios.create_user("plazos@example.test", nombre="Configuración", is_superuser=True)
+        MembresiaFinanciador.objects.create(financiador=self.a, usuario=gestor, rol="admin")
+        gestor_api, config_api = APIClient(), APIClient()
+        gestor_api.force_authenticate(gestor)
+        config_api.force_authenticate(config)
+        url = "/api/surge/configuracion/parametros/"
+        plazos = {
+            "dias_habiles_auditor": 5, "dias_responder_observacion": 10,
+            "dias_confirmar_o_apelar": 7, "apelaciones_por_item": 1, "meses_presentar_reintegro": 18,
+        }
+        self.assertEqual(gestor_api.put(url, plazos, format="json").status_code, 403)
+        self.assertEqual(config_api.put(url, {**plazos, "dias_habiles_auditor": 0}, format="json").status_code, 400)
+        self.assertEqual(config_api.put(url, plazos, format="json").status_code, 200)
+        self.assertEqual(config_api.get(url).data, plazos)
+        requisitos = {
+            "base_id": self.version.pk, "publicar": True,
+            "requisitos": {"campos_extra": [
+                {"clave": "informe", "tipo": "texto", "responsable": "auditor", "obligatorio": True},
+            ]},
+        }
+        destino = f"/api/surge/financiadores/{self.a.pk}/requisitos/"
+        self.assertEqual(gestor_api.post(f"/api/surge/financiadores/{self.b.pk}/requisitos/", requisitos, format="json").status_code, 403)
+        guardado = gestor_api.post(destino, requisitos, format="json")
+        self.assertEqual(guardado.status_code, 200, guardado.data)
+        self.propia.requisitos_id = guardado.data["id"]
+        self.propia.save(update_fields=["requisitos"])
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        hoy = timezone.localdate()
+        certificado = AdjuntoSurge.objects.create(
+            solicitud=self.propia, clave="documento_cud", nombre="cud.pdf", ruta="surge/vigencia.pdf",
+            content_type="application/pdf", tamano=8, vencimiento=hoy + timedelta(days=1),
+        )
+        ruta = f"/api/surge/auditoria/{self.a.pk}/solicitudes/{self.propia.pk}/"
+        auditor = self.cliente_institucional
+        self.assertEqual(auditor.post(ruta + "decision/", {"accion": "autorizar", "cantidad": "10"}).status_code, 400)
+        decision = auditor.post(ruta + "decision/", {
+            "accion": "autorizar", "cantidad": "10", "respuestas": {"campo_informe": "Dato interno"},
+        }, format="json")
+        self.assertEqual(decision.status_code, 200, decision.data)
+        self.propia.refresh_from_db()
+        self.assertEqual(self.propia.autorizada_hasta, min(certificado.vencimiento, date(hoy.year, 12, 31)))
+        datos_extra = {"item": "__prestacion__", "cantidad": 2, "motivo": "Continuidad", "clave": str(uuid4())}
+        self.assertEqual(auditor.post(ruta + "sesiones-extra/", datos_extra, format="json").status_code, 200)
+        self.assertEqual(auditor.post(ruta + "sesiones-extra/", datos_extra, format="json").status_code, 200)
+        self.assertEqual(self.propia.historial.filter(accion="sesiones_extra").count(), 1)
+        historial = self.cliente(self.cuenta).get(f"/api/mi/surge/solicitudes/{self.propia.pk}/").data["historial"]
+        self.assertNotIn("campos_auditoria", historial[0]["cantidades"])
+
+    def test_vincula_empadronamiento_existente_y_avisa_una_vez_al_vencer(self):
+        from datetime import timedelta
+        from django.core import mail
+        from apps.financiadores.models import EmpadronamientoSurge
+        from .models import AvisoSurge
+        from .renovaciones import vencimientos_pendientes
+
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        cronica = VersionPrestacionSurge.objects.create(
+            prestacion=self.version.prestacion, grupo="Crónicas", categoria="medicamento", tipo="cronica",
+            requiere_reintegro=True, vigente_desde=date(2025, 1, 1), norma_origen="sintética",
+            meses_empadronamiento=6,
+        )
+        self.propia.version = cronica
+        self.propia.estado = SolicitudSurge.Estado.ACEPTADO
+        self.propia.save(update_fields=["version", "estado"])
+        def registro(afiliado):
+            return EmpadronamientoSurge.objects.create(
+                afiliado=afiliado, diagnostico_sistema="CIE10", diagnostico_codigo="Z00",
+                estado=EmpadronamientoSurge.Estado.ACEPTADO,
+                estado_fecha=timezone.localdate() - timedelta(days=200), actualizado_por=self.usuario,
+            )
+        ajeno = registro(self.ajena.afiliado)
+        propio = registro(self.propia.afiliado)
+        url = f"/api/surge/auditoria/{self.a.pk}/solicitudes/{self.propia.pk}/empadronamiento/"
+        api = self.cliente_institucional
+        self.assertEqual([fila["id"] for fila in api.get(url).data], [propio.pk])
+        self.assertEqual(api.put(url, {"empadronamiento_id": ajeno.pk}).status_code, 404)
+        self.assertEqual(api.put(url, {"empadronamiento_id": propio.pk}).status_code, 200)
+        AvisoSurge.objects.create(
+            evento=AvisoSurge.Evento.VENCIMIENTO, activo=True, asunto="Renovación",
+            plantilla="Estado: {estado}\n{enlace}",
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(vencimientos_pendientes(), 1)
+            self.assertEqual(vencimientos_pendientes(), 0)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(self.propia.avisos.get().evento, AvisoSurge.Evento.VENCIMIENTO)
+
+    def test_certificado_renovado_en_observacion_habilita_la_autorizacion(self):
+        from datetime import timedelta
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import ParametrosSurge
+
+        ParametrosSurge.objects.create(
+            dias_habiles_auditor=5, dias_responder_observacion=10, dias_confirmar_o_apelar=7,
+            apelaciones_por_item=1, meses_presentar_reintegro=18,
+        )
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        hoy = timezone.localdate()
+        AdjuntoSurge.objects.create(
+            solicitud=self.propia, clave="documento_rnp", nombre="rnp.pdf", ruta="surge/vencido.pdf",
+            content_type="application/pdf", tamano=8, vencimiento=hoy - timedelta(days=1),
+        )
+        auditor = self.cliente_institucional
+        decision = f"/api/surge/auditoria/{self.a.pk}/solicitudes/{self.propia.pk}/decision/"
+        autorizar = {"accion": "autorizar", "cantidad": "10"}
+        self.assertEqual(auditor.post(decision, autorizar).status_code, 400)
+        self.assertEqual(auditor.post(decision, {"accion": "observar", "motivo": "Renová el RNP."}).status_code, 200)
+        import json
+
+        with TemporaryDirectory() as temporal, patch(
+            "apps.surge.solicitudes.almacenamiento", return_value=FileSystemStorage(location=temporal),
+        ):
+            afiliado = self.cliente(self.cuenta)
+            reenviada = afiliado.post(f"/api/mi/surge/solicitudes/{self.propia.pk}/", {
+                "accion": "reenviar", "motivo": "Renovado.",
+                "certificados": json.dumps([{"indice": 0, "clave": "documento_rnp",
+                                              "vencimiento": (hoy + timedelta(days=1)).isoformat()}]),
+                "adjuntos": [SimpleUploadedFile("nuevo.pdf", b"%PDF-1.4", "application/pdf")],
+            }, format="multipart")
+        self.assertEqual(reenviada.status_code, 200, reenviada.data)
+        self.assertEqual(auditor.post(decision, autorizar).status_code, 200)
+        self.assertEqual(self.propia.adjuntos.filter(clave="documento_rnp").count(), 2)
