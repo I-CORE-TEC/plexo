@@ -101,3 +101,42 @@ class VersionRequisitosSurgeTests(TestCase):
         self.assertEqual(list(formulario_afiliado(primera).fields), ["documento_plan"])
         with self.assertRaises(ValidationError):
             primera.save()
+
+
+class ConfiguracionSurgeAPITests(TestCase):
+    def test_un_usuario_con_permiso_crea_y_publica_sin_ser_superusuario(self):
+        from django.contrib.auth.models import Permission
+        from rest_framework.test import APIClient
+
+        usuario_modelo = get_user_model()
+        usuario = usuario_modelo.objects.create(
+            **{usuario_modelo.USERNAME_FIELD: "equipo-icore@example.test"}, is_active=True
+        )
+        cliente = APIClient()
+        cliente.force_authenticate(usuario)
+        url = "/api/surge/configuracion/prestaciones/"
+        self.assertEqual(cliente.get(url).status_code, 403)
+
+        permiso = Permission.objects.get(content_type__app_label="surge", codename="configurar_surge")
+        usuario.user_permissions.add(permiso)
+        cliente.force_authenticate(usuario_modelo.objects.get(pk=usuario.pk))
+        respuesta = cliente.post(
+            url,
+            {
+                "prestacion": {"codigo": "kinesiologia-demo", "nombre": "Kinesiología"},
+                "version": {
+                    "grupo": "Rehabilitación", "categoria": "tratamiento", "tipo": "uso_unico",
+                    "norma_origen": "Sintética", "vigente_desde": "2026-12-22",
+                    "campos": [{"clave": "pedido", "responsable": "afiliado", "tipo": "numero"}],
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        borrador = respuesta.data["versiones"][0]
+        self.assertIsNone(borrador["publicada_en"])
+        destino = f"/api/surge/configuracion/versiones/{borrador['id']}/"
+        publicada = cliente.post(destino, {}, format="json")
+        self.assertEqual(publicada.status_code, 200, publicada.data)
+        self.assertEqual(publicada.data["numero"], 1)
+        self.assertEqual(cliente.put(destino, borrador, format="json").status_code, 409)

@@ -46,6 +46,7 @@ from apps.casos.views import MisTareasView, PantallaLlamadosView, PuestoDetalleV
 from apps.common import DescargarArchivoView, SubirArchivoView
 from config.api import router
 from config.atlas import AtlasView
+from apps.surge.api import PrestacionesView, VersionesView, VersionView
 from apps.geografia.api import LugaresView, EstadoCatalogoView
 
 
@@ -169,6 +170,9 @@ class EstadoView(APIView):
 
 
 urlpatterns = [
+    path("api/surge/configuracion/prestaciones/", PrestacionesView.as_view()),
+    path("api/surge/configuracion/prestaciones/<int:prestacion_id>/versiones/", VersionesView.as_view()),
+    path("api/surge/configuracion/versiones/<int:version_id>/", VersionView.as_view()),
     path("api/atlas/", AtlasView.as_view(), name="atlas"),
     path("api/geografia/lugares/", LugaresView.as_view(), name="geografia-lugares"),
     path("api/geografia/estado/", EstadoCatalogoView.as_view(), name="geografia-estado"),

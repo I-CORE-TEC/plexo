@@ -7,6 +7,7 @@ from django.db.models import Max, Q
 from django.utils import timezone
 
 from .configuracion import validar_campos, validar_documentos, validar_documentos_del_financiador
+from .permisos import puede_configurar_surge
 
 
 class PrestacionSurge(models.Model):
@@ -15,6 +16,7 @@ class PrestacionSurge(models.Model):
 
     class Meta:
         ordering = ["nombre", "pk"]
+        permissions = [("configurar_surge", "Puede configurar el catálogo SURGE")]
 
     def __str__(self):
         return self.nombre
@@ -103,7 +105,7 @@ class VersionPrestacionSurge(models.Model):
     @classmethod
     @transaction.atomic
     def publicar(cls, version_id, usuario):
-        if not usuario.is_active or not usuario.is_superuser:
+        if not puede_configurar_surge(usuario):
             raise PermissionDenied
         version = cls.objects.select_for_update().get(pk=version_id)
         if version.publicada_en:

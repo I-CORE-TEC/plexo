@@ -14,6 +14,7 @@ const Login = lazy(() => import("./pages/Login"));
 const RecuperarAcceso = lazy(() => import("./pages/CredencialesInstitucionales").then((m) => ({ default: m.RecuperarAcceso })));
 const RestablecerAcceso = lazy(() => import("./pages/CredencialesInstitucionales").then((m) => ({ default: m.RestablecerAcceso })));
 const ConfirmarEmail = lazy(() => import("./pages/CredencialesInstitucionales").then((m) => ({ default: m.ConfirmarEmail })));
+const ConfiguracionSurge = lazy(() => import("./pages/surge/Configuracion"));
 const Atlas = lazy(() => import("./pages/Atlas"));
 const MiCuenta = lazy(() => import("./pages/CredencialesInstitucionales").then((m) => ({ default: m.MiCuenta })));
 const Presentacion = lazy(() => import("./pages/Presentacion"));
@@ -260,6 +261,7 @@ export default function App() {
       <Route path="/pantalla/:token" element={<PantallaLlamados />} />
       <Route path="/directorio" element={<AuthOnly><Entrada /></AuthOnly>} />
       <Route path="/mi-cuenta" element={<EnArmazonDeCuenta><MiCuenta /></EnArmazonDeCuenta>} />
+      <Route path="/surge/configuracion" element={<AuthOnly><ConfiguracionSurge /></AuthOnly>} />
       <Route path="/atlas" element={<AuthOnly><Atlas /></AuthOnly>} />
       <Route path="/financiadores/padron/nuevo" element={<AuthOnly><AltaAfiliado /></AuthOnly>} />
       <Route path="/financiadores/padron/:afiliado" element={<AuthOnly><FichaAfiliado /></AuthOnly>} />

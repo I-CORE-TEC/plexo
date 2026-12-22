@@ -1,0 +1,218 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { api } from "@/api/client";
+import { Badge, Button, Card, Field, Input, Select } from "@/components/ui";
+import { EstadoError, Skeleton } from "@/components/ui/estados";
+
+const URL = "/surge/configuracion";
+const categorias = { medicamento: "Medicamentos", tratamiento: "Tratamientos y sesiones", discapacidad: "Discapacidad" };
+const tipos = { texto: "Texto", numero: "Número", seleccion: "Selección", fecha: "Fecha", archivo: "Archivo" };
+const formatos = { "application/pdf": "PDF", "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP" };
+const formatoFecha = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" });
+const nuevaVersion = () => ({
+  grupo: "", categoria: "tratamiento", tipo: "uso_unico", vigente_desde: formatoFecha.format(new Date()),
+  vigente_hasta: null, norma_origen: "", requiere_reintegro: false, meses_empadronamiento: null,
+  meses_seguimiento: null, campos: [], documentos: [], items: [], reglas: {},
+});
+const opciones = (valores) => Object.entries(valores).map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>);
+
+function Texto({ label, value, onChange, ...props }) {
+  return <Field label={label}><Input aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)} {...props} /></Field>;
+}
+
+function Eleccion({ label, value, onChange, valores }) {
+  return <Field label={label}><Select aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>{opciones(valores)}</Select></Field>;
+}
+
+function Casilla({ label, checked, onChange }) {
+  return <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(checked)} onChange={(e) => onChange(e.target.checked)} />{label}</label>;
+}
+
+function EditorLista({ titulo, filas, onChange, crear, children }) {
+  function mover(indice, destino) {
+    const resultado = [...filas];
+    [resultado[indice], resultado[destino]] = [resultado[destino], resultado[indice]];
+    onChange(resultado);
+  }
+  return <section className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">{titulo}</h3>
+      <Button type="button" variant="secondary" onClick={() => onChange([...filas, crear()])}>Agregar</Button>
+    </div>
+    {filas.map((fila, i) => <Card key={i} className="space-y-3 p-4">
+      {children(fila, (cambios) => onChange(filas.map((actual, indice) => indice === i ? { ...actual, ...cambios } : actual)))}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={i === 0} onClick={() => mover(i, i - 1)}>Subir</Button>
+        <Button type="button" size="sm" variant="secondary" disabled={i === filas.length - 1} onClick={() => mover(i, i + 1)}>Bajar</Button>
+        <Button type="button" size="sm" variant="secondary" onClick={() => onChange(filas.filter((_, indice) => indice !== i))}>Quitar</Button>
+      </div>
+    </Card>)}
+  </section>;
+}
+
+function VistaPrevia({ version }) {
+  return <section className="space-y-3 rounded-lg border border-borde p-4">
+    <h3 className="font-bold">Vista previa del afiliado</h3>
+    {version.campos.filter((campo) => campo.responsable === "afiliado").map((campo, i) =>
+      <Field key={i} label={campo.etiqueta || campo.clave || "Campo nuevo"}>
+        {campo.tipo === "seleccion"
+          ? <Select disabled><option>Seleccioná</option>{(campo.opciones || []).map((valor, indice) => <option key={indice}>{valor}</option>)}</Select>
+          : <Input disabled type={{ numero: "number", fecha: "date", archivo: "file" }[campo.tipo] || "text"} />}
+        {campo.ayuda && <small>{campo.ayuda}</small>}
+        {campo.obligatorio && <small>Obligatorio</small>}
+      </Field>)}
+    {version.documentos.map((doc, i) =>
+      <Field key={i} label={doc.etiqueta || doc.clave || "Documento nuevo"}>
+        <Input type="file" disabled /><small>Hasta {doc.limite_mb ?? 20} MB{doc.obligatorio ? " · Obligatorio" : ""}</small>
+      </Field>)}
+  </section>;
+}
+
+export default function ConfiguracionSurge() {
+  const [edicion, setEdicion] = useState(null);
+  const [vista, setVista] = useState(false);
+  const [filtro, setFiltro] = useState("");
+  const [error, setError] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const catalogo = useQuery({ queryKey: ["surge-configuracion"], queryFn: () => api.get(`${URL}/prestaciones/`), retry: false });
+
+  function abrir(prestacion, version = nuevaVersion(), nueva = false) {
+    setEdicion({ prestacion, version: nueva ? { ...version, id: null, numero: null, publicada_en: null } : version });
+    setVista(false);
+    setError(null);
+  }
+
+  async function guardar(publicar = false) {
+    setGuardando(true);
+    setError(null);
+    try {
+      const { prestacion, version } = edicion;
+      let guardada;
+      if (!prestacion.id) {
+        const creada = await api.post(`${URL}/prestaciones/`, { prestacion, version });
+        guardada = { prestacion: creada, version: creada.versiones[0] };
+      } else {
+        const borrador = version.id
+          ? await api.put(`${URL}/versiones/${version.id}/`, version)
+          : await api.post(`${URL}/prestaciones/${prestacion.id}/versiones/`, version);
+        guardada = { prestacion, version: borrador };
+      }
+      setEdicion(guardada);
+      if (publicar) {
+        const publicada = await api.post(`${URL}/versiones/${guardada.version.id}/`, {});
+        setEdicion({ ...guardada, version: publicada });
+      }
+    } catch (e) {
+      setError(e);
+    } finally {
+      await catalogo.refetch();
+      setGuardando(false);
+    }
+  }
+
+  if (catalogo.isPending) return <Skeleton className="m-6 h-28" />;
+  if (catalogo.isError) return <main className="mx-auto max-w-3xl p-6">
+    {catalogo.error.status === 403 || catalogo.error.status === 401
+      ? <Card className="space-y-2 p-6"><h1 className="font-bold">Configuración de SURGE</h1><p>Ingresá con una cuenta de PLEXO que tenga el permiso de configuración de SURGE otorgado por I-CORE.</p></Card>
+      : <EstadoError error={catalogo.error} onReintentar={catalogo.refetch} />}
+    <Link to="/directorio">Volver a PLEXO</Link>
+  </main>;
+
+  const version = edicion?.version;
+  const cambiar = (clave, valor) => setEdicion((actual) => ({ ...actual, version: { ...actual.version, [clave]: valor } }));
+  const editarPrestacion = (clave, valor) => setEdicion((actual) => ({ ...actual, prestacion: { ...actual.prestacion, [clave]: valor } }));
+  return <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 text-texto sm:px-8">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div><Link className="text-sm text-texto-suave" to="/directorio">PLEXO</Link><h1 className="text-2xl font-bold">Configuración de SURGE</h1></div>
+      <Button disabled={guardando} onClick={() => abrir({ codigo: "", nombre: "" })}>Nueva prestación</Button>
+    </header>
+    <Card className="space-y-3 p-4">
+      <Texto label="Buscar prestación" value={filtro} onChange={setFiltro} />
+      {catalogo.data.filter((p) => `${p.nombre} ${p.codigo}`.toLocaleLowerCase().includes(filtro.toLocaleLowerCase())).map((p) =>
+        <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-borde pt-3">
+          <span className="font-semibold">{p.nombre}</span>
+          <div className="flex flex-wrap gap-2">
+            {p.versiones.map((v) => <Button key={v.id} disabled={guardando} variant="secondary" size="sm" onClick={() => abrir(p, v)}>
+              {v.publicada_en ? `Publicada · v${v.numero}` : "Borrador"}
+            </Button>)}
+          </div>
+        </div>)}
+    </Card>
+    {version && <Card className="space-y-5 p-5">
+      <div className="flex flex-wrap items-center gap-3"><h2 className="text-lg font-bold">{edicion.prestacion.nombre || "Nueva prestación"}</h2>
+        <Badge tone={version.publicada_en ? "green" : "amber"}>{version.publicada_en ? `Publicada · v${version.numero}` : "Borrador"}</Badge>
+      </div>
+      <fieldset disabled={guardando || Boolean(version.publicada_en)} className="space-y-5">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {!edicion.prestacion.id && <>
+            <Texto label="Nombre" value={edicion.prestacion.nombre} onChange={(v) => editarPrestacion("nombre", v)} />
+            <Texto label="Código" value={edicion.prestacion.codigo} onChange={(v) => editarPrestacion("codigo", v)} />
+          </>}
+          <Texto label="Grupo" value={version.grupo} onChange={(v) => cambiar("grupo", v)} />
+          <Eleccion label="Categoría" value={version.categoria} valores={categorias} onChange={(v) => cambiar("categoria", v)} />
+          <Eleccion label="Tipo" value={version.tipo} valores={{ uso_unico: "Uso único", cronica: "Crónica" }} onChange={(v) => {
+            setEdicion((actual) => ({ ...actual, version: { ...actual.version, tipo: v, ...(v === "uso_unico" ? { meses_empadronamiento: null, meses_seguimiento: null } : {}) } }));
+          }} />
+          <Texto label="Norma de origen" value={version.norma_origen} onChange={(v) => cambiar("norma_origen", v)} />
+          <Texto type="date" label="Vigente desde" value={version.vigente_desde} onChange={(v) => cambiar("vigente_desde", v)} />
+          <Texto type="date" label="Vigente hasta" value={version.vigente_hasta} onChange={(v) => cambiar("vigente_hasta", v || null)} />
+          {version.tipo === "cronica" && <>
+            <Eleccion label="Empadronamiento" valores={{ 6: "6 meses", 12: "12 meses", "": "Seleccioná" }} value={version.meses_empadronamiento} onChange={(v) => cambiar("meses_empadronamiento", v ? Number(v) : null)} />
+            <Texto type="number" min="1" label="Meses de seguimiento" value={version.meses_seguimiento} onChange={(v) => cambiar("meses_seguimiento", v ? Number(v) : null)} />
+          </>}
+          <Casilla label="Continúa al reintegro SURGE" checked={version.requiere_reintegro} onChange={(v) => cambiar("requiere_reintegro", v)} />
+        </div>
+        <EditorLista titulo="Campos" filas={version.campos} onChange={(v) => cambiar("campos", v)} crear={() => ({ clave: "", etiqueta: "", tipo: "texto", responsable: "afiliado" })}>
+          {(campo, actualizar) => <div className="grid gap-3 sm:grid-cols-2">
+            <Texto label="Clave" value={campo.clave} onChange={(v) => actualizar({ clave: v })} />
+            <Texto label="Etiqueta" value={campo.etiqueta} onChange={(v) => actualizar({ etiqueta: v })} />
+            <Eleccion label="Tipo de campo" value={campo.tipo} valores={tipos} onChange={(v) => actualizar({ tipo: v })} />
+            <Eleccion label="Responsable" value={campo.responsable} valores={{ afiliado: "Afiliado", auditor: "Auditor" }} onChange={(v) => actualizar({ responsable: v })} />
+            <Texto label="Ayuda" value={campo.ayuda} onChange={(v) => actualizar({ ayuda: v })} />
+            <Casilla label="Obligatorio" checked={campo.obligatorio} onChange={(v) => actualizar({ obligatorio: v })} />
+            {campo.tipo === "seleccion" && <Texto label="Opciones separadas por coma" value={(campo.opciones || []).join(",")} onChange={(v) => actualizar({ opciones: v.split(",") })} />}
+            {campo.tipo === "numero" && <>
+              <Texto type="number" label="Mínimo" value={campo.minimo} onChange={(v) => actualizar({ minimo: v === "" ? null : Number(v) })} />
+              <Texto type="number" label="Máximo" value={campo.maximo} onChange={(v) => actualizar({ maximo: v === "" ? null : Number(v) })} />
+            </>}
+          </div>}
+        </EditorLista>
+        <EditorLista titulo="Documentos" filas={version.documentos} onChange={(v) => cambiar("documentos", v)} crear={() => ({ clave: "", etiqueta: "", formatos: ["application/pdf"], limite_mb: 20 })}>
+          {(doc, actualizar) => <div className="grid gap-3 sm:grid-cols-2">
+            <Texto label="Clave" value={doc.clave} onChange={(v) => actualizar({ clave: v })} />
+            <Texto label="Etiqueta" value={doc.etiqueta} onChange={(v) => actualizar({ etiqueta: v })} />
+            <Texto type="number" min="1" max="20" label="Límite en MB" value={doc.limite_mb} onChange={(v) => actualizar({ limite_mb: Number(v) })} />
+            <div className="flex flex-wrap gap-3">{Object.entries(formatos).map(([formato, etiqueta]) =>
+              <Casilla key={formato} label={etiqueta} checked={doc.formatos.includes(formato)} onChange={(activo) => actualizar({ formatos: activo ? [...doc.formatos, formato] : doc.formatos.filter((f) => f !== formato) })} />)}</div>
+            <Casilla label="Documento obligatorio" checked={doc.obligatorio} onChange={(v) => actualizar({ obligatorio: v })} />
+          </div>}
+        </EditorLista>
+        <EditorLista titulo="Ítems y montos" filas={version.items} onChange={(v) => cambiar("items", v)} crear={() => ({ clave: "", tipo: "sesion" })}>
+          {(item, actualizar) => <div className="grid gap-3 sm:grid-cols-2">
+            <Texto label="Clave del ítem" value={item.clave} onChange={(v) => actualizar({ clave: v })} />
+            <Eleccion label="Tipo de ítem" value={item.tipo} valores={{ medicamento: "Medicamento", dispositivo: "Dispositivo", sesion: "Sesión" }} onChange={(v) => actualizar({ tipo: v })} />
+            <Texto label="Nombre" value={item.nombre} onChange={(v) => actualizar({ nombre: v })} />
+            <Texto type="number" min="0" step="0.01" label="Monto máximo" value={item.monto_maximo} onChange={(v) => actualizar({ monto_maximo: v })} />
+            {item.tipo === "medicamento" && <>
+              <Texto label="GTIN" value={item.gtin} onChange={(v) => actualizar({ gtin: v })} />
+              <Texto label="Nombre genérico" value={item.nombre_generico} onChange={(v) => actualizar({ nombre_generico: v })} />
+            </>}
+          </div>}
+        </EditorLista>
+        <Texto type="number" min="1" label="Tope por afiliado" value={version.reglas.tope_por_afiliado} onChange={(v) =>
+          cambiar("reglas", { ...version.reglas, tope_por_afiliado: v ? Number(v) : null })} />
+      </fieldset>
+      {vista && <VistaPrevia version={version} />}
+      {error && <EstadoError error={error} />}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={guardando} onClick={() => setVista(!vista)}>{vista ? "Ocultar vista previa" : "Vista previa"}</Button>
+        {version.publicada_en
+          ? <Button onClick={() => abrir(edicion.prestacion, version, true)}>Crear borrador desde esta versión</Button>
+          : <>
+            <Button variant="secondary" disabled={guardando} onClick={() => guardar()}>Guardar borrador</Button>
+            <Button disabled={guardando} onClick={() => guardar(true)}>Guardar y publicar</Button>
+          </>}
+      </div>
+    </Card>}
+  </main>;
+}
