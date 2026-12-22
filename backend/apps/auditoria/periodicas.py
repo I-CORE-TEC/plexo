@@ -24,6 +24,7 @@ from .latidos import registrar_fallo
 TAREAS = {
     "correr_tiempos": (lambda: ["correr_tiempos"], 600),
     "revisar_boxes": (lambda: ["revisar_boxes"], 300),
+    "avisar_renovaciones_surge": (lambda: ["avisar_renovaciones_surge"], 600),
     "recordar_turnos": (lambda: ["recordar_turnos"], 600),
     "alertar_tickets_sin_tomar": (lambda: ["alertar_tickets_sin_tomar"], 600),
     "alertar_saturacion": (lambda: ["alertar_saturacion"], 600),

@@ -15,6 +15,9 @@ export const SECCIONES = [
   { key: "autorizaciones", label: "Autorizaciones", icon: "clipboard" },
   { key: "autorizaciones-emitidas", label: "Autorizaciones emitidas", icon: "form" },
   { key: "compras", label: "Bandeja de Compras", icon: "handshake" },
+  { key: "requisitos-surge", label: "Requisitos SURGE", icon: "filter" },
+  { key: "apelaciones-surge", label: "Circuito de apelaciones", icon: "settings" },
+  { key: "auditoria-surge", label: "Auditoría SURGE", icon: "stethoscope" },
   { key: "recuperos-surge", label: "Recuperos SURGE", icon: "refresh" },
   { key: "proveedores", label: "Proveedores", icon: "mapPin" },
   { key: "facturas", label: "Facturas", icon: "wallet" },
@@ -41,6 +44,8 @@ export function itemsFinanciador({ organizacion, plataforma, sufijo }) {
   // El servidor devuelve el rol real, o admin para el superusuario efectivo.
   const miembro = Object.hasOwn(ROLES, organizacion?.rol);
   return SECCIONES.filter((item) => item.menu !== false && (item.key === "catalogo" ? plataforma :
+    ["apelaciones-surge", "requisitos-surge"].includes(item.key) ? organizacion?.configura_apelaciones_surge === true :
+    item.key === "auditoria-surge" ? organizacion?.audita_surge === true :
     item.key === "parametros-auditoria" ? organizacion?.rol === "admin" :
     item.key === "usuarios" ? organizacion?.rol === "admin" || plataforma && organizacion?.puede_designar_admin_inicial === true : miembro))
     .map((item) => ({ ...item, to: `/financiadores/${item.key}${item.key === "catalogo" ? "" : sufijo}` }));

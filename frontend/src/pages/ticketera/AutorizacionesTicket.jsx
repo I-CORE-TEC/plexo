@@ -6,7 +6,7 @@ import { fechaCalendario } from "@/lib/format";
 import { EstadoAutorizacion } from "@/pages/financiadores/DetalleAutorizacion";
 import { ErrorTicketera, SelectorArchivos } from "./componentes";
 import { textoComprobante } from "../financiadores/prestadorSugerido.js";
-import { CONFIG_ARCHIVOS_PEDIDO, validarArchivosPedido } from "./autorizacionesTicket";
+import { CONFIG_ARCHIVOS_PEDIDO, validarArchivosPedido } from "./autorizacionesTicket.js";
 import NuevaSolicitudTicket from "./NuevaSolicitudTicket";
 
 const base = (financiadorId) => `financiador=${financiadorId}`;
