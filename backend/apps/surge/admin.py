@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.template.response import TemplateResponse
 
 from .forms import formulario_afiliado
-from .models import AvisoSurge, ParametrosSurge, PrestacionSurge, VersionPrestacionSurge
+from .models import AvisoSurge, ParametrosSurge, PrestacionSurge, VersionPrestacionSurge, VersionRequisitosSurge
 
 
 class AdministracionSurge(admin.ModelAdmin):
@@ -45,12 +45,11 @@ class VersionPrestacionSurgeAdmin(AdministracionSurge):
             self.message_user(request, "Seleccioná una sola versión.", level="error")
             return
         try:
-            version = VersionPrestacionSurge.publicar(queryset.get().pk, request.user)
+            version = self.model.publicar(queryset.get().pk, request.user)
         except ValidationError as error:
             self.message_user(request, " · ".join(error.messages), level="error")
             return
         self.message_user(request, f"Versión {version.numero} publicada.")
-
 
     @admin.action(description="Previsualizar el formulario para el afiliado")
     def previsualizar_version(self, request, queryset):
@@ -83,3 +82,10 @@ class ParametrosSurgeAdmin(AdministracionSurge):
 @admin.register(AvisoSurge)
 class AvisoSurgeAdmin(AdministracionSurge):
     list_display = ("evento", "activo", "asunto")
+
+
+@admin.register(VersionRequisitosSurge)
+class VersionRequisitosSurgeAdmin(VersionPrestacionSurgeAdmin):
+    list_display = ("financiador", "base", "numero", "publicada_en")
+    list_filter = ("financiador",)
+    readonly_fields = ("numero", "publicada_en")

@@ -4,7 +4,11 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from .models import PrestacionSurge, VersionPrestacionSurge
+from apps.financiadores.models import Financiador
+
+from .configuracion import FORMATO_DOCX
+from .forms import formulario_afiliado
+from .models import PrestacionSurge, VersionPrestacionSurge, VersionRequisitosSurge
 
 
 class VersionPrestacionSurgeTests(TestCase):
@@ -36,8 +40,6 @@ class VersionPrestacionSurgeTests(TestCase):
 
 class ConfiguracionPrestacionSurgeTests(TestCase):
     def test_vista_previa_renderiza_solo_los_campos_del_afiliado(self):
-        from .forms import formulario_afiliado
-
         version = VersionPrestacionSurge(
             campos=[
                 {"clave": "pedido", "tipo": "numero", "responsable": "afiliado", "minimo": 1},
@@ -61,3 +63,41 @@ class ConfiguracionPrestacionSurgeTests(TestCase):
                 with self.assertRaises(ValidationError) as error:
                     version.clean()
                 self.assertIn("documentos", error.exception.message_dict)
+
+
+class VersionRequisitosSurgeTests(TestCase):
+    def test_requisitos_publicados_se_aislan_y_preservan_la_version_anterior(self):
+        user_model = get_user_model()
+        usuario = user_model.objects.create(
+            **{user_model.USERNAME_FIELD: "config-surge@example.test"}, is_superuser=True, is_active=True
+        )
+        ostel = Financiador.objects.create(nombre="Financiador A", tipo="obra_social")
+        otro = Financiador.objects.create(nombre="Financiador B", tipo="obra_social")
+        prestacion = PrestacionSurge.objects.create(codigo="prestacion-demo", nombre="Prestación demo")
+        borrador = VersionPrestacionSurge.objects.create(
+            prestacion=prestacion,
+            grupo="Pruebas",
+            categoria=VersionPrestacionSurge.Categoria.TRATAMIENTO,
+            tipo=VersionPrestacionSurge.Tipo.USO_UNICO,
+            vigente_desde=date(2026, 1, 1),
+            norma_origen="Sintética",
+            documentos=[{"clave": "orden", "formatos": ["application/pdf"]}],
+        )
+        base = VersionPrestacionSurge.publicar(borrador.pk, usuario)
+        requisitos = VersionRequisitosSurge.objects.create(
+            financiador=ostel,
+            base=base,
+            documentos_quitados=["orden"],
+            documentos_extra=[{"clave": "plan", "formatos": [FORMATO_DOCX]}],
+        )
+        self.assertIsNone(VersionRequisitosSurge.version_publicada(base, ostel))
+        primera = VersionRequisitosSurge.publicar(requisitos.pk, usuario)
+        self.assertIsNone(VersionRequisitosSurge.version_publicada(base, otro))
+        self.assertEqual(list(formulario_afiliado(base).fields), ["documento_orden"])
+        self.assertEqual(list(formulario_afiliado(primera).fields), ["documento_plan"])
+        segundo_borrador = VersionRequisitosSurge.objects.create(financiador=ostel, base=base)
+        segunda = VersionRequisitosSurge.publicar(segundo_borrador.pk, usuario)
+        self.assertEqual(VersionRequisitosSurge.version_publicada(base, ostel), segunda)
+        self.assertEqual(list(formulario_afiliado(primera).fields), ["documento_plan"])
+        with self.assertRaises(ValidationError):
+            primera.save()

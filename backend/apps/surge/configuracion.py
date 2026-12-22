@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 TIPOS_CAMPO = {"texto", "numero", "seleccion", "fecha", "archivo"}
 RESPONSABLES = {"afiliado", "auditor"}
 FORMATOS_DOCUMENTO = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
+FORMATO_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 LIMITE_DOCUMENTO_MB = 20
 
 
@@ -43,7 +44,7 @@ def validar_campos(campos):
                 raise ValidationError("Un campo de selección requiere opciones de texto.")
 
 
-def validar_documentos(documentos):
+def validar_documentos(documentos, formatos_admitidos=FORMATOS_DOCUMENTO):
     claves = set()
     for documento in documentos:
         clave = documento.get("clave")
@@ -52,11 +53,15 @@ def validar_documentos(documentos):
         claves.add(clave)
         formatos = documento.get("formatos")
         if not isinstance(formatos, list) or not formatos or not all(
-            isinstance(formato, str) and formato in FORMATOS_DOCUMENTO for formato in formatos
+            isinstance(formato, str) and formato in formatos_admitidos for formato in formatos
         ):
-            raise ValidationError("Configurá formatos admitidos de PDF o imagen.")
+            raise ValidationError("Configurá formatos admitidos para este requisito.")
         limite = documento.get("limite_mb", LIMITE_DOCUMENTO_MB)
         if type(limite) is not int or not 1 <= limite <= LIMITE_DOCUMENTO_MB:
             raise ValidationError("El límite de cada documento debe estar entre 1 y 20 MB.")
         if "obligatorio" in documento and not isinstance(documento["obligatorio"], bool):
             raise ValidationError("Indicá si el documento es obligatorio con true o false.")
+
+
+def validar_documentos_del_financiador(documentos):
+    validar_documentos(documentos, FORMATOS_DOCUMENTO | {FORMATO_DOCX})

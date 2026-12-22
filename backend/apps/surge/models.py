@@ -6,7 +6,7 @@ from django.db import models, transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 
-from .configuracion import validar_campos, validar_documentos
+from .configuracion import validar_campos, validar_documentos, validar_documentos_del_financiador
 
 
 class PrestacionSurge(models.Model):
@@ -163,3 +163,105 @@ class AvisoSurge(models.Model):
 
     def __str__(self):
         return self.get_evento_display()
+
+
+class VersionRequisitosSurge(models.Model):
+    """Cambios de un financiador sobre una versión del catálogo."""
+
+    financiador = models.ForeignKey("financiadores.Financiador", on_delete=models.PROTECT)
+    base = models.ForeignKey(VersionPrestacionSurge, on_delete=models.PROTECT, related_name="requisitos")
+    numero = models.PositiveIntegerField(null=True, editable=False)
+    campos_extra = models.JSONField(default=list, blank=True)
+    campos_quitados = models.JSONField(default=list, blank=True)
+    documentos_extra = models.JSONField(default=list, blank=True)
+    documentos_quitados = models.JSONField(default=list, blank=True)
+    publicada_en = models.DateTimeField(null=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["financiador", "base", "numero"],
+                name="surge_requisitos_version_unica",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.financiador} · {self.base} · {self.numero or 'Borrador'}"
+
+    @classmethod
+    def version_publicada(cls, base, financiador):
+        return cls.objects.filter(
+            base=base, financiador=financiador, publicada_en__isnull=False
+        ).order_by("-numero").first()
+
+    @staticmethod
+    def combinar(base, extras, quitados):
+        reemplazos = {extra["clave"]: extra for extra in extras}
+        efectivos = {
+            campo["clave"]: reemplazos.pop(campo["clave"], campo)
+            for campo in base
+            if campo["clave"] not in quitados
+        }
+        efectivos.update(reemplazos)
+        return list(efectivos.values())
+
+    @property
+    def campos(self):
+        return self.combinar(self.base.campos, self.campos_extra, self.campos_quitados)
+
+    @property
+    def documentos(self):
+        return self.combinar(self.base.documentos, self.documentos_extra, self.documentos_quitados)
+
+    def clean(self):
+        super().clean()
+        errores = {}
+        if self.base_id and not self.base.publicada_en:
+            errores["base"] = "Seleccioná una versión base publicada."
+        for tipo, validar in (
+            ("campos", validar_campos), ("documentos", validar_documentos_del_financiador)
+        ):
+            campo_extra, campo_quitado = f"{tipo}_extra", f"{tipo}_quitados"
+            extras, quitados = getattr(self, campo_extra), getattr(self, campo_quitado)
+            if not isinstance(extras, list) or not all(isinstance(extra, dict) for extra in extras):
+                errores[campo_extra] = "Ingresá una lista de objetos."
+                continue
+            try:
+                validar(extras)
+            except ValidationError as error:
+                errores[campo_extra] = error.messages
+                continue
+            if not isinstance(quitados, list) or not all(isinstance(clave, str) for clave in quitados):
+                errores[campo_quitado] = "Ingresá una lista de claves de la versión base."
+                continue
+            if self.base_id and set(quitados) - {campo["clave"] for campo in getattr(self.base, tipo)}:
+                errores[campo_quitado] = "Solo se pueden quitar claves presentes en la versión base."
+            if set(quitados) & {extra["clave"] for extra in extras}:
+                errores[campo_quitado] = "Una clave no puede agregarse y quitarse en la misma versión."
+        if errores:
+            raise ValidationError(errores)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            with transaction.atomic():
+                anterior = type(self).objects.select_for_update().get(pk=self.pk)
+                if anterior.publicada_en:
+                    raise ValidationError("La configuración publicada se conserva. Creá un nuevo borrador.")
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
+
+    @classmethod
+    @transaction.atomic
+    def publicar(cls, version_id, usuario):
+        if not usuario.is_active or not usuario.is_superuser:
+            raise PermissionDenied
+        version = cls.objects.select_for_update().get(pk=version_id)
+        if version.publicada_en:
+            return version
+        base = VersionPrestacionSurge.objects.select_for_update().get(pk=version.base_id)
+        versiones = base.requisitos.filter(financiador=version.financiador)
+        version.numero = (versiones.aggregate(ultimo=Max("numero"))["ultimo"] or 0) + 1
+        version.publicada_en = timezone.now()
+        version.full_clean()
+        version.save(update_fields=["numero", "publicada_en"])
+        return version

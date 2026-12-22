@@ -3,13 +3,14 @@
 from django import forms
 from django.core.validators import FileExtensionValidator
 
-from .configuracion import LIMITE_DOCUMENTO_MB
+from .configuracion import FORMATO_DOCX, LIMITE_DOCUMENTO_MB
 
 EXTENSIONES_POR_FORMATO = {
     "application/pdf": ["pdf"],
     "image/jpeg": ["jpg", "jpeg"],
     "image/png": ["png"],
     "image/webp": ["webp"],
+    FORMATO_DOCX: ["docx"],
 }
 
 
