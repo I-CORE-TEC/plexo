@@ -188,6 +188,7 @@ INSTALLED_APPS = [
     "apps.farmacia",
     "apps.finanzas",
     "apps.financiadores",
+    "apps.surge",
     "apps.red",
     "apps.auditoria",
     "apps.fhir",
