@@ -1,15 +1,17 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 
-import { mensajePortal, portal } from "@/api/portal";
+import { guardarArchivo, mensajePortal, portal } from "@/api/portal";
 
-import { Alerta, Aviso } from "./comun";
+import { Alerta, Aviso, Exito } from "./comun";
 import { Boton, Cabecera, Campo, CLASE_CAMPO, Tarjeta } from "./ui";
 
 export function Surge() {
   const [documento, setDocumento] = useState("");
   const [numero, setNumero] = useState("");
   const [filtro, setFiltro] = useState("");
+  const [nueva, setNueva] = useState(false);
+  const [recibida, setRecibida] = useState(null);
   const datosAfiliacion = { documento, numero_afiliado: numero };
   const ingreso = useMutation({
     mutationFn: () => portal.post("/surge/ingreso/", datosAfiliacion),
@@ -19,7 +21,25 @@ export function Surge() {
     mutationFn: (prestacion) => portal.post(`/surge/prestaciones/${prestacion.id}/`, datosAfiliacion),
   });
 
-  if (formulario.isSuccess) return <FormularioPrestacion esquema={formulario.data} volver={formulario.reset} />;
+  const solicitudes = useQuery({
+    queryKey: ["portal", "surge-solicitudes"],
+    queryFn: () => portal.get("/surge/solicitudes/"),
+    enabled: ingreso.isSuccess,
+  });
+
+  if (formulario.isSuccess) return <FormularioPrestacion
+    esquema={formulario.data} afiliacion={datosAfiliacion} volver={formulario.reset}
+    alEnviar={(solicitud) => {
+      setRecibida(solicitud.numero);
+      setNueva(false);
+      formulario.reset();
+      void solicitudes.refetch();
+    }}
+  />;
+
+  if (ingreso.isSuccess && !nueva) return <MisSolicitudes
+    consulta={solicitudes} recibida={recibida} alCrear={() => { setRecibida(null); setNueva(true); }}
+  />;
 
   if (ingreso.isSuccess) {
     const prestaciones = ingreso.data.prestaciones.filter((prestacion) =>
@@ -42,7 +62,7 @@ export function Surge() {
           </button>
         </li>)}
       </ul> : <Aviso>{filtro ? "No hay prestaciones que coincidan con la búsqueda." : "No hay prestaciones publicadas disponibles."}</Aviso>}
-      <Boton variante="secundario" onClick={() => { ingreso.reset(); formulario.reset(); setFiltro(""); }}>Volver a validar afiliación</Boton>
+      <Boton variante="secundario" onClick={() => { setNueva(false); setFiltro(""); }}>Volver a mis solicitudes</Boton>
     </div>;
   }
 
@@ -83,8 +103,44 @@ export function Surge() {
 
 const CATEGORIAS = { medicamento: "Medicamentos", tratamiento: "Tratamientos y sesiones", discapacidad: "Discapacidad" };
 
-function FormularioPrestacion({ esquema, volver }) {
+function MisSolicitudes({ consulta, recibida, alCrear }) {
+  const descarga = useMutation({
+    mutationFn: async (id) => {
+      const { blob, nombre } = await portal.archivo(`/surge/adjuntos/${id}/`);
+      guardarArchivo(blob, nombre);
+    },
+  });
+
+  return <div className="space-y-4">
+    <Cabecera titulo="Mis solicitudes" atras="/mi/inicio" />
+    {recibida && <Exito>Recibimos tu solicitud {recibida}.</Exito>}
+    {consulta.isPending && <p role="status">Cargando solicitudes…</p>}
+    {consulta.isError && <Alerta>{mensajePortal(consulta.error, "No pudimos cargar tus solicitudes.")}</Alerta>}
+    {descarga.isError && <Alerta>{mensajePortal(descarga.error, "No pudimos descargar el adjunto.")}</Alerta>}
+    {consulta.data?.length === 0 && <Aviso>Todavía no tenés solicitudes.</Aviso>}
+    {consulta.data?.map((solicitud) => <Tarjeta key={solicitud.id} className="space-y-2 p-4">
+      <p className="text-xs text-texto-suave">{solicitud.numero}</p>
+      <h2 className="font-semibold">{solicitud.prestacion}</h2>
+      <p className="text-sm">{solicitud.estado}</p>
+      {solicitud.estado === "Pendiente" && <p className="text-sm text-texto-suave">
+        Plazo de auditoría hasta el {new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(solicitud.plazo_auditoria))}
+      </p>}
+      {solicitud.adjuntos.map((adjunto) => <Boton key={adjunto.id} chico variante="secundario"
+        disabled={descarga.isPending} onClick={() => descarga.mutate(adjunto.id)}>Descargar {adjunto.nombre}</Boton>)}
+    </Tarjeta>)}
+    <Boton onClick={alCrear}>Nueva solicitud</Boton>
+  </div>;
+}
+
+function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
   const [respuestas, setRespuestas] = useState({});
+  const [archivos, setArchivos] = useState({});
+  const [vencimientos, setVencimientos] = useState({});
+  const [claveEnvio] = useState(() => crypto.randomUUID());
+  const envio = useMutation({
+    mutationFn: (datos) => portal.enviar("/surge/solicitudes/", datos),
+    onSuccess: alEnviar,
+  });
   const activas = {};
   const secciones = [];
   const filas = [
@@ -100,13 +156,38 @@ function FormularioPrestacion({ esquema, volver }) {
     secciones.at(-1).filas.push(fila);
   }
 
+  function enviar(evento) {
+    evento.preventDefault();
+    const datos = new FormData();
+    Object.entries(afiliacion).forEach(([clave, valor]) => datos.set(clave, valor));
+    datos.set("version_id", esquema.version_id);
+    if (esquema.requisitos_id != null) datos.set("requisitos_id", esquema.requisitos_id);
+    datos.set("clave_envio", claveEnvio);
+    for (const { filas: requisitos } of secciones) {
+      for (const fila of requisitos) {
+        const clave = `${fila.documento ? "documento" : "campo"}_${fila.clave}`;
+        const adjunto = archivos[clave];
+        if (adjunto) {
+          datos.set(clave, adjunto);
+          if (vencimientos[clave]) datos.set("vence_" + clave, vencimientos[clave]);
+        } else if (!fila.documento && fila.tipo !== "archivo") {
+          datos.set(clave, respuestas[fila.clave] ?? "");
+        }
+      }
+    }
+    envio.mutate(datos);
+  }
+
   function control(fila) {
     const valor = respuestas[fila.clave] ?? "";
     const cambiar = (evento) => setRespuestas((actuales) => ({ ...actuales, [fila.clave]: evento.target.value }));
     if (fila.documento || fila.tipo === "archivo") {
-      return <p className="text-sm text-texto-suave" aria-label="Requisito de archivo">
-        Adjunto{fila.limite_mb ? ` · Hasta ${fila.limite_mb} MB` : ""}
-      </p>;
+      const clave = `${fila.documento ? "documento" : "campo"}_${fila.clave}`;
+      return <input type="file" className={CLASE_CAMPO} accept={fila.formatos?.join(",") || "application/pdf,image/jpeg,image/png,image/webp"}
+        required={fila.obligatorio && !archivos[clave]} onChange={(evento) => {
+          const archivo = evento.target.files[0];
+          setArchivos((actuales) => ({ ...actuales, [clave]: archivo }));
+        }} />;
     }
     if (fila.tipo === "seleccion") {
       return <select className={CLASE_CAMPO} value={valor} onChange={cambiar} required={fila.obligatorio}>
@@ -115,20 +196,31 @@ function FormularioPrestacion({ esquema, volver }) {
       </select>;
     }
     return <input className={CLASE_CAMPO} type={{ numero: "number", fecha: "date" }[fila.tipo] || "text"}
-      value={valor} min={fila.minimo ?? undefined} max={fila.maximo ?? undefined}
+      value={valor} min={fila.minimo ?? undefined} max={fila.maximo ?? undefined} step={fila.tipo === "numero" ? "any" : undefined}
       required={fila.obligatorio} onChange={cambiar} />;
   }
 
   return <div className="space-y-4">
     <Cabecera titulo={esquema.nombre}>Formulario versión {esquema.version}</Cabecera>
-    <Aviso>Vista del formulario. La carga de adjuntos y el envío estarán disponibles cuando se habilite la presentación de solicitudes.</Aviso>
+    <form className="space-y-4" onSubmit={enviar}>
+    <fieldset className="space-y-4" disabled={envio.isPending}>
     {secciones.map(({ grupo, filas: requisitos }, i) => <Tarjeta key={i} className="space-y-3 p-4">
       {grupo && <h2 className="font-semibold">{grupo}</h2>}
-      {requisitos.map((fila) => <Campo key={`${fila.documento}-${fila.clave}`}
-        etiqueta={`${fila.etiqueta || fila.clave}${fila.obligatorio ? " *" : ""}`} ayuda={fila.ayuda}>
-        {control(fila)}
-      </Campo>)}
+      {requisitos.map((fila) => {
+        const clave = `${fila.documento ? "documento" : "campo"}_${fila.clave}`;
+        return <div key={clave} className="space-y-2">
+          <Campo etiqueta={`${fila.etiqueta || fila.clave}${fila.obligatorio ? " *" : ""}`} ayuda={fila.ayuda}>{control(fila)}</Campo>
+          {archivos[clave] && <Campo etiqueta="Fecha de vencimiento del adjunto (opcional)">
+            <input className={CLASE_CAMPO} type="date" value={vencimientos[clave] ?? ""}
+              onChange={(e) => setVencimientos((actuales) => ({ ...actuales, [clave]: e.target.value }))} />
+          </Campo>}
+        </div>;
+      })}
     </Tarjeta>)}
-    <Boton variante="secundario" onClick={volver}>Volver a las prestaciones</Boton>
+    </fieldset>
+    {envio.isError && <Alerta>{mensajePortal(envio.error, "No pudimos enviar la solicitud. Revisá los datos y los adjuntos.")}</Alerta>}
+    <Boton type="submit" disabled={envio.isPending}>{envio.isPending ? "Enviando…" : "Enviar solicitud"}</Boton>
+    </form>
+    <Boton variante="secundario" disabled={envio.isPending} onClick={volver}>Volver a las prestaciones</Boton>
   </div>;
 }

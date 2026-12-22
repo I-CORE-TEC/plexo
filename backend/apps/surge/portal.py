@@ -3,6 +3,7 @@
 import re
 
 from django.db.models import Q
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -11,13 +12,16 @@ from rest_framework import serializers
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 
+from apps.auditoria.models import AccesoClinico
+from apps.financiadores.prescripciones_autorizacion import almacenamiento
 from apps.portal.autenticacion import IdentidadValidada
 from apps.portal.limites import limites
 from apps.portal.red import patron_documento
 from apps.portal.views import _ConCuenta
 from apps.portal.views_datos import afiliaciones_de
 
-from .models import PrestacionSurge, VersionPrestacionSurge, VersionRequisitosSurge
+from .models import AdjuntoSurge, PrestacionSurge, SolicitudSurge, VersionPrestacionSurge, VersionRequisitosSurge
+from .solicitudes import presentar
 
 
 class IngresoSurgeSerializer(serializers.Serializer):
@@ -95,6 +99,8 @@ class FormularioSurgeView(IngresoSurgeView):
         return Response({
             "nombre": prestacion.nombre,
             "version": version.numero,
+            "version_id": version.pk,
+            "requisitos_id": requisitos.pk if requisitos else None,
             "campos": [
                 {
                     clave: campo[clave]
@@ -113,3 +119,82 @@ class FormularioSurgeView(IngresoSurgeView):
                 for documento in config.documentos
             ],
         })
+
+
+class PresentacionSerializer(IngresoSurgeSerializer):
+    version_id = serializers.IntegerField(min_value=1)
+    requisitos_id = serializers.IntegerField(min_value=1, allow_null=True, required=False)
+    clave_envio = serializers.UUIDField()
+
+
+def _resumen(solicitud):
+    return {
+        "id": solicitud.pk,
+        "numero": f"SUR-{solicitud.pk}",
+        "prestacion": solicitud.version.prestacion.nombre,
+        "estado": solicitud.get_estado_display(),
+        "plazo_auditoria": solicitud.plazo_auditoria,
+        "adjuntos": [{"id": adjunto.pk, "nombre": adjunto.nombre} for adjunto in solicitud.adjuntos.all()],
+    }
+
+
+@method_decorator(never_cache, name="dispatch")
+class SolicitudesSurgeView(_ConCuenta):
+    permission_classes = [IdentidadValidada]
+    throttle_classes = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
+
+    def get(self, request):
+        solicitudes = (
+            SolicitudSurge.objects.filter(cuenta=request.user)
+            .select_related("version__prestacion").prefetch_related("adjuntos")[:100]
+        )
+        return Response([_resumen(solicitud) for solicitud in solicitudes])
+
+    def post(self, request):
+        datos = request.POST if request.FILES else request.data
+        entrada = PresentacionSerializer(data=datos)
+        entrada.is_valid(raise_exception=True)
+        valores = entrada.validated_data
+        afiliacion = afiliacion_para_surge(request.user, valores["documento"], valores["numero_afiliado"])
+        version = get_object_or_404(VersionPrestacionSurge, pk=valores["version_id"], publicada_en__isnull=False)
+        requisitos_id = valores.get("requisitos_id")
+        requisitos = None
+        if requisitos_id is not None:
+            requisitos = get_object_or_404(
+                VersionRequisitosSurge, pk=requisitos_id, base=version, financiador=afiliacion.financiador,
+                publicada_en__isnull=False,
+            )
+        vencimientos = {}
+        for clave in request.FILES:
+            if len(request.FILES.getlist(clave)) != 1:
+                raise serializers.ValidationError({clave: "Solo se admite un archivo por requisito."})
+            if datos.get("vence_" + clave):
+                vencimientos[clave] = serializers.DateField().run_validation(datos["vence_" + clave])
+        solicitud, creada = presentar(
+            cuenta=request.user, afiliacion=afiliacion, version=version, requisitos=requisitos,
+            clave_envio=valores["clave_envio"], datos=datos, archivos=request.FILES, vencimientos=vencimientos,
+        )
+        return Response(_resumen(solicitud), status=201 if creada else 200)
+
+
+@method_decorator(never_cache, name="dispatch")
+class AdjuntoSurgeView(_ConCuenta):
+    permission_classes = [IdentidadValidada]
+
+    def get(self, request, adjunto_id):
+        adjunto = get_object_or_404(AdjuntoSurge, pk=adjunto_id, solicitud__cuenta=request.user)
+        try:
+            archivo = almacenamiento().open(adjunto.ruta, "rb")
+        except FileNotFoundError as error:
+            raise NotFound("El adjunto ya no está disponible.") from error
+        try:
+            AccesoClinico.objects.create(
+                cuenta_paciente=request.user, tipo=AccesoClinico.Tipo.PACIENTE,
+                recurso="surge-adjuntos", objeto_id=str(adjunto.pk), detalle="Descarga desde SURGE",
+            )
+        except Exception:
+            archivo.close()
+            raise
+        respuesta = FileResponse(archivo, as_attachment=True, filename=adjunto.nombre, content_type=adjunto.content_type)
+        respuesta["X-Content-Type-Options"] = "nosniff"
+        return respuesta

@@ -277,3 +277,38 @@ class VersionRequisitosSurge(models.Model):
         version.full_clean()
         version.save(update_fields=["numero", "publicada_en"])
         return version
+
+
+class SolicitudSurge(models.Model):
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        OBSERVADO = "observado", "Observado"
+        CONFIRMACION = "confirmacion", "Esperando confirmación"
+        APELACION = "apelacion", "En apelación"
+        ACEPTADO = "aceptado", "Aceptado"
+        RECHAZADO = "rechazado", "Rechazado"
+
+    cuenta = models.ForeignKey("portal.CuentaPaciente", on_delete=models.PROTECT)
+    afiliado = models.ForeignKey("financiadores.Afiliado", on_delete=models.PROTECT)
+    version = models.ForeignKey(VersionPrestacionSurge, on_delete=models.PROTECT)
+    requisitos = models.ForeignKey(VersionRequisitosSurge, null=True, on_delete=models.PROTECT)
+    clave_envio = models.UUIDField()
+    huella_envio = models.CharField(max_length=64)
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDIENTE)
+    respuestas = models.JSONField(default=dict)
+    creada_en = models.DateTimeField(auto_now_add=True)
+    plazo_auditoria = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-creada_en", "-pk"]
+        constraints = [models.UniqueConstraint(fields=["cuenta", "clave_envio"], name="surge_solicitud_envio_unico")]
+
+
+class AdjuntoSurge(models.Model):
+    solicitud = models.ForeignKey(SolicitudSurge, on_delete=models.PROTECT, related_name="adjuntos")
+    clave = models.CharField(max_length=160)
+    nombre = models.CharField(max_length=255)
+    ruta = models.CharField(max_length=255, unique=True)
+    content_type = models.CharField(max_length=100)
+    tamano = models.PositiveIntegerField()
+    vencimiento = models.DateField(null=True)

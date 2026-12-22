@@ -84,3 +84,69 @@ class IngresoSurgeTests(RedBase):
         self.afiliado.cobertura_habilitada = False
         self.afiliado.save(update_fields=["cobertura_habilitada"])
         self.assertEqual(self.api.post(url, entrada, format="json").status_code, 403)
+
+    def test_presenta_una_vez_y_descarga_en_privado_con_auditoria(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from uuid import uuid4
+
+        from django.contrib.auth import get_user_model
+        from django.core.files.storage import FileSystemStorage
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from apps.auditoria.models import AccesoClinico
+        from .models import ParametrosSurge, SolicitudSurge
+
+        actor = get_user_model().objects.create(email="presentacion-surge@example.test", is_superuser=True)
+        ParametrosSurge.objects.create(
+            dias_habiles_auditor=5, dias_responder_observacion=10,
+            dias_confirmar_o_apelar=7, apelaciones_por_item=1, meses_presentar_reintegro=18,
+        )
+        prestacion = PrestacionSurge.objects.create(codigo="demo-adjunto", nombre="Terapia de prueba")
+        borrador = VersionPrestacionSurge.objects.create(
+            prestacion=prestacion, grupo="Pruebas", categoria="tratamiento", tipo="uso_unico",
+            norma_origen="Sintética", vigente_desde=date(2025, 1, 1),
+            campos=[{"clave": "pedido", "tipo": "numero", "responsable": "afiliado", "obligatorio": True}],
+            documentos=[{"clave": "orden", "formatos": ["application/pdf"], "obligatorio": True}],
+        )
+        version = VersionPrestacionSurge.publicar(borrador.pk, actor)
+        url = "/api/mi/surge/solicitudes/"
+        clave = uuid4()
+        datos = {
+            "documento": "34521521", "numero_afiliado": "A-77", "version_id": version.pk,
+            "clave_envio": str(clave), "campo_pedido": "4", "vence_documento_orden": "2025-01-01",
+        }
+        with TemporaryDirectory() as temporal:
+            storage = FileSystemStorage(location=temporal)
+            with patch("apps.surge.solicitudes.almacenamiento", return_value=storage), patch(
+                "apps.surge.portal.almacenamiento", return_value=storage
+            ):
+                def enviar(bytes_archivo, cantidad="4"):
+                    return self.api.post(url, {
+                        **datos, "campo_pedido": cantidad,
+                        "documento_orden": SimpleUploadedFile("orden.pdf", bytes_archivo, "application/pdf"),
+                    }, format="multipart")
+
+                invalido = enviar(b"<html>")
+                self.assertEqual(invalido.status_code, 400, invalido.data)
+                creado = enviar(b"%PDF-1.4\n%%EOF\n")
+                self.assertEqual(creado.status_code, 201, creado.data)
+                self.assertEqual(creado.data["estado"], "Pendiente")
+                self.assertEqual(enviar(b"%PDF-1.4\n%%EOF\n").status_code, 200)
+                self.assertEqual(enviar(b"%PDF-1.4\n%%EOF\n", "5").status_code, 409)
+                self.assertEqual(SolicitudSurge.objects.count(), 1)
+                solicitud = SolicitudSurge.objects.get()
+                adjunto = solicitud.adjuntos.get()
+                self.assertEqual(adjunto.vencimiento, date(2025, 1, 1))
+                self.assertEqual(solicitud.version, version)
+                self.assertEqual(self.api.get(url).data[0]["numero"], creado.data["numero"])
+                destino = f"/api/mi/surge/adjuntos/{adjunto.pk}/"
+                descarga = self.api.get(destino)
+                self.assertEqual(descarga.status_code, 200)
+                self.assertEqual(b"".join(descarga.streaming_content), b"%PDF-1.4\n%%EOF\n")
+                self.assertTrue(AccesoClinico.objects.filter(
+                    cuenta_paciente=self.cuenta_, recurso="surge-adjuntos", objeto_id=str(adjunto.pk),
+                ).exists())
+                ajena = self.cliente(self.validada(email="ajena-surge@ejemplo.test", documento="30111222"))
+                self.assertEqual(ajena.get(url).data, [])
+                self.assertEqual(ajena.get(destino).status_code, 404)
