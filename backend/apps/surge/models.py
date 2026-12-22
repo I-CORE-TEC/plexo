@@ -313,6 +313,9 @@ class SolicitudSurge(models.Model):
 
 class AdjuntoSurge(models.Model):
     solicitud = models.ForeignKey(SolicitudSurge, on_delete=models.PROTECT, related_name="adjuntos")
+    evento = models.ForeignKey(
+        "EventoSolicitudSurge", null=True, on_delete=models.PROTECT, related_name="adjuntos",
+    )
     clave = models.CharField(max_length=160)
     nombre = models.CharField(max_length=255)
     ruta = models.CharField(max_length=255, unique=True)

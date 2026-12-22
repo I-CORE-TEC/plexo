@@ -120,6 +120,8 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
         {solicitud.historial.map((evento) => <div key={evento.id} className="border-t border-borde pt-2">
           <p className="font-medium">{evento.estado} · {evento.actor} · {mostrarFecha(evento.fecha)}</p>
           {evento.motivo && <p className="whitespace-pre-wrap break-words">{evento.motivo}</p>}
+          {evento.adjuntos?.map((adjunto) => <Button key={adjunto.id} size="sm" variant="secondary"
+            disabled={descargar.isPending} onClick={() => descargar.mutate(adjunto)}>Descargar {adjunto.nombre}</Button>)}
           {evento.cantidades?.pedido && <p>Pedido: {evento.cantidades.pedido} · Autorizado: {evento.cantidades.autorizado}</p>}
           {evento.cantidades?.items?.map((item) => <div key={item.clave} className="mt-2">
             <p className="font-medium">{item.nombre} · Pedido {item.pedido} · Autorizado {item.autorizado}</p>

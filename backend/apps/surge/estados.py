@@ -13,7 +13,7 @@ from apps.financiadores.auditoria_parametros import sumar_dias_habiles
 from .avisos import EVENTOS_ESTADO, programar_aviso
 from .configuracion import items_prestacion
 from .models import EventoSolicitudSurge, ParametrosSurge, SolicitudSurge
-from .solicitudes import ConfiguracionIncompleta, ConflictoEnvio
+from .solicitudes import ConfiguracionIncompleta, ConflictoEnvio, archivos_privados
 
 E = SolicitudSurge.Estado
 TRANSICIONES = {
@@ -142,6 +142,22 @@ def historial(solicitud):
             "motivo": evento.motivo,
             "cantidades": evento.cantidades,
             "fecha": evento.creado_en,
+            "adjuntos": [{"id": archivo.pk, "nombre": archivo.nombre} for archivo in evento.adjuntos.all()],
         }
         for evento in solicitud.historial.all()
     ]
+
+
+def responder(*, cuenta, solicitud_id, accion, motivo="", adjuntos=()):
+    if adjuntos and accion != "reenviar":
+        raise ValidationError({"adjuntos": "Esta acción no admite adjuntos."})
+    with archivos_privados() as guardar, transaction.atomic():
+        solicitud = aplicar(
+            alcance=SolicitudSurge.objects.filter(cuenta=cuenta), id_solicitud=solicitud_id,
+            accion=accion, motivo=motivo, cuenta=cuenta,
+        )
+        if adjuntos:
+            evento = solicitud.historial.latest("pk")
+            for indice, (archivo, tipo, extension, tamano) in enumerate(adjuntos, start=1):
+                guardar(solicitud, f"respuesta_{indice}", archivo, tipo, extension, tamano, evento=evento)
+        return solicitud

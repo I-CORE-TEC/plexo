@@ -198,3 +198,49 @@ class AuditoriaSurgeTests(Base):
         self.assertNotIn("Diagnóstico", mail.outbox[0].body)
         detalle = self.cliente_institucional.get(base)
         self.assertEqual(detalle.data["avisos"][0]["estado"], "Enviado")
+
+    def test_documentos_del_reenvio_quedan_vinculados_a_la_respuesta(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import ParametrosSurge
+
+        ParametrosSurge.objects.create(
+            dias_habiles_auditor=5, dias_responder_observacion=10,
+            dias_confirmar_o_apelar=7, apelaciones_por_item=1, meses_presentar_reintegro=18,
+        )
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        auditor = self.cliente_institucional
+        afiliado = self.cliente(self.cuenta)
+        base = f"/api/surge/auditoria/{self.a.pk}/solicitudes/{self.propia.pk}/"
+        portal = f"/api/mi/surge/solicitudes/{self.propia.pk}/"
+        observado = auditor.post(base + "decision/", {"accion": "observar", "motivo": "Adjuntá la orden."})
+        self.assertEqual(observado.status_code, 200, observado.data)
+
+        def reenviar(contenido):
+            return afiliado.post(portal, {
+                "accion": "reenviar", "motivo": "Adjunto la orden solicitada.",
+                "adjuntos": [SimpleUploadedFile("orden.pdf", contenido, "application/pdf")],
+            }, format="multipart")
+
+        with TemporaryDirectory() as temporal:
+            storage = FileSystemStorage(location=temporal)
+            with patch("apps.surge.solicitudes.almacenamiento", return_value=storage), patch(
+                "apps.surge.auditoria.almacenamiento", return_value=storage,
+            ):
+                falso = reenviar(b"<html>")
+                self.assertEqual(falso.status_code, 400, falso.data)
+                self.propia.refresh_from_db()
+                self.assertEqual(self.propia.estado, "observado")
+                correcto = reenviar(b"%PDF-1.4")
+                self.assertEqual(correcto.status_code, 200, correcto.data)
+                self.assertEqual(correcto.data["estado_codigo"], "pendiente")
+                respuesta = self.propia.historial.get(accion="reenviar")
+                adjunto = respuesta.adjuntos.get()
+                self.assertEqual(adjunto.solicitud_id, self.propia.pk)
+                self.assertEqual(afiliado.get(portal).data["historial"][-1]["adjuntos"][0]["id"], adjunto.pk)
+                self.assertEqual(auditor.get(base).data["historial"][-1]["adjuntos"][0]["nombre"], "orden.pdf")
+                descarga = auditor.get(f"/api/surge/auditoria/{self.a.pk}/adjuntos/{adjunto.pk}/")
+                self.assertEqual(descarga.status_code, 200)
+                self.assertEqual(b"".join(descarga.streaming_content), b"%PDF-1.4")
+                self.assertEqual(reenviar(b"%PDF-1.4").status_code, 409)
+                self.assertEqual(self.propia.adjuntos.count(), 1)

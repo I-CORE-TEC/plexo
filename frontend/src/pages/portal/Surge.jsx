@@ -239,16 +239,43 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
 
 function DetalleSolicitud({ id, volver }) {
   const [motivo, setMotivo] = useState("");
+  const [adjuntos, setAdjuntos] = useState([]);
+  const [errorAdjuntos, setErrorAdjuntos] = useState("");
   const url = `/surge/solicitudes/${id}/`;
   const detalle = useQuery({ queryKey: ["portal", "surge-solicitud", id], queryFn: () => portal.get(url), gcTime: 0 });
   const respuesta = useMutation({
-    mutationFn: (accion) => portal.post(url, { accion, motivo }),
+    mutationFn: (accion) => {
+      if (!adjuntos.length || accion !== "reenviar") return portal.post(url, { accion, motivo });
+      const datos = new FormData();
+      datos.set("accion", accion);
+      datos.set("motivo", motivo);
+      adjuntos.forEach((archivo) => datos.append("adjuntos", archivo));
+      return portal.enviar(url, datos);
+    },
     onSuccess: async () => {
       setMotivo("");
+      setAdjuntos([]);
+      setErrorAdjuntos("");
       await detalle.refetch();
     },
   });
+  const descarga = useMutation({
+    mutationFn: async (adjunto) => {
+      const { blob, nombre } = await portal.archivo(`/surge/adjuntos/${adjunto.id}/`);
+      guardarArchivo(blob, nombre);
+    },
+  });
   const datos = detalle.data;
+
+  function elegirAdjuntos(evento) {
+    const archivos = Array.from(evento.target.files || []);
+    let problema = "";
+    if (archivos.length > 5) problema = "Podés adjuntar hasta 5 archivos.";
+    else if (archivos.some((archivo) => archivo.size > 20 * 1024 * 1024)) problema = "Cada archivo puede pesar hasta 20 MB.";
+    if (problema) evento.target.value = "";
+    setErrorAdjuntos(problema);
+    setAdjuntos(problema ? [] : archivos);
+  }
   const plazoVencido = datos?.plazo_afiliado && new Date(datos.plazo_afiliado) < new Date();
 
   return <div className="space-y-4">
@@ -262,6 +289,8 @@ function DetalleSolicitud({ id, volver }) {
       {datos.historial.map((evento) => <Tarjeta key={evento.id} className="space-y-1 p-4">
         <p className="text-sm font-semibold">{evento.actor} · {evento.estado}</p>
         {evento.motivo && <p className="whitespace-pre-wrap break-words">{evento.motivo}</p>}
+        {evento.adjuntos?.map((adjunto) => <Boton key={adjunto.id} chico variante="secundario"
+          disabled={descarga.isPending} onClick={() => descarga.mutate(adjunto)}>Descargar {adjunto.nombre}</Boton>)}
         {evento.cantidades?.pedido && <p>Pediste {evento.cantidades.pedido} · Autorizado {evento.cantidades.autorizado}</p>}
         {evento.cantidades?.items?.map((item) => <div key={item.clave} className="border-t border-borde pt-2">
           <p className="font-medium">{item.nombre}</p>
@@ -277,10 +306,16 @@ function DetalleSolicitud({ id, volver }) {
           <textarea className={CLASE_CAMPO} rows={4} required maxLength={2000} value={motivo}
             onChange={(evento) => setMotivo(evento.target.value)} />
         </Campo>
-        <Boton type="submit" disabled={respuesta.isPending}>Reenviar solicitud</Boton>
+        <Campo etiqueta="Adjuntar documentación" ayuda="Hasta 5 archivos. Máximo 20 MB por archivo.">
+          <input className={CLASE_CAMPO} type="file" multiple accept={datos.formatos_respuesta?.join(",")}
+            onChange={elegirAdjuntos} disabled={respuesta.isPending} />
+        </Campo>
+        {errorAdjuntos && <Alerta>{errorAdjuntos}</Alerta>}
+        <Boton type="submit" disabled={respuesta.isPending || Boolean(errorAdjuntos)}>Reenviar solicitud</Boton>
       </form>}
       {datos.estado_codigo === "confirmacion" && !plazoVencido &&
         <Boton disabled={respuesta.isPending} onClick={() => respuesta.mutate("confirmar")}>Aceptar lo autorizado</Boton>}
+      {descarga.isError && <Alerta>{mensajePortal(descarga.error, "No pudimos descargar el adjunto.")}</Alerta>}
       {respuesta.isError && <Alerta>{mensajePortal(respuesta.error, "No pudimos guardar la respuesta.")}</Alerta>}
     </>}
   </div>;

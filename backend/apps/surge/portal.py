@@ -21,9 +21,9 @@ from apps.portal.views import _ConCuenta
 from apps.portal.views_datos import afiliaciones_de
 
 from .configuracion import items_prestacion
-from .estados import aplicar, historial
+from .estados import historial, responder
 from .models import AdjuntoSurge, PrestacionSurge, SolicitudSurge, VersionPrestacionSurge, VersionRequisitosSurge
-from .solicitudes import presentar
+from .solicitudes import formatos_respuesta, presentar, validar_adjuntos_respuesta
 
 
 class IngresoSurgeSerializer(serializers.Serializer):
@@ -217,19 +217,25 @@ class DetalleSolicitudSurgeView(_ConCuenta):
 
     def get(self, request, solicitud_id):
         solicitud = get_object_or_404(
-            SolicitudSurge.objects.filter(cuenta=request.user).select_related("version__prestacion")
-            .prefetch_related("adjuntos", "historial"), pk=solicitud_id,
+            SolicitudSurge.objects.filter(cuenta=request.user).select_related("version__prestacion", "requisitos")
+            .prefetch_related("adjuntos", "historial__adjuntos"), pk=solicitud_id,
         )
         return Response({
             **_resumen(solicitud),
             "historial": [evento for evento in historial(solicitud) if evento["accion"] != "reabrir"],
+            "formatos_respuesta": sorted(formatos_respuesta(solicitud)),
         })
 
     def post(self, request, solicitud_id):
         datos = RespuestaAfiliadoSerializer(data=request.data)
         datos.is_valid(raise_exception=True)
-        solicitud = aplicar(
-            alcance=SolicitudSurge.objects.filter(cuenta=request.user), id_solicitud=solicitud_id,
-            cuenta=request.user, **datos.validated_data,
+        origen = get_object_or_404(
+            SolicitudSurge.objects.filter(cuenta=request.user).select_related("version", "requisitos"), pk=solicitud_id,
+        )
+        if set(request.FILES) - {"adjuntos"}:
+            raise serializers.ValidationError({"adjuntos": "Los archivos deben enviarse como adjuntos de la respuesta."})
+        adjuntos = validar_adjuntos_respuesta(request.FILES.getlist("adjuntos"), formatos_respuesta(origen))
+        solicitud = responder(
+            cuenta=request.user, solicitud_id=solicitud_id, adjuntos=adjuntos, **datos.validated_data,
         )
         return Response(_resumen(solicitud))

@@ -85,7 +85,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
     def get(self, request, financiador_id, solicitud_id):
         solicitud = get_object_or_404(
             self.solicitudes().select_related("afiliado", "version__prestacion", "requisitos")
-            .prefetch_related("adjuntos", "historial", "avisos"), pk=solicitud_id,
+            .prefetch_related("adjuntos", "historial__adjuntos", "avisos"), pk=solicitud_id,
         )
         config = solicitud.requisitos or solicitud.version
         campos = {f"campo_{campo['clave']}": campo for campo in config.campos}
