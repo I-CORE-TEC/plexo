@@ -23,7 +23,9 @@ from apps.portal.views_datos import afiliaciones_de
 from .configuracion import items_prestacion
 from .estados import historial, opciones_apelacion, responder
 from .models import AdjuntoSurge, PrestacionSurge, SolicitudSurge, VersionPrestacionSurge, VersionRequisitosSurge
-from .solicitudes import formatos_respuesta, presentar, validar_adjuntos_respuesta
+from .solicitudes import (
+    documentos_reutilizables, expediente_para_pedido, formatos_respuesta, presentar, validar_adjuntos_respuesta,
+)
 
 
 class IngresoSurgeSerializer(serializers.Serializer):
@@ -82,12 +84,16 @@ class IngresoSurgeView(_ConCuenta):
         return Response({"financiador": afiliacion.financiador.nombre, "prestaciones": list(catalogo.values())})
 
 
+class FormularioSurgeSerializer(IngresoSurgeSerializer):
+    expediente_anterior_id = serializers.IntegerField(min_value=1, required=False)
+
+
 @method_decorator(never_cache, name="dispatch")
 class FormularioSurgeView(IngresoSurgeView):
     throttle_classes = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
 
     def post(self, request, prestacion_id):
-        serializer = IngresoSurgeSerializer(data=request.data)
+        serializer = FormularioSurgeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         afiliacion = afiliacion_para_surge(
             request.user, serializer.validated_data["documento"], serializer.validated_data["numero_afiliado"]
@@ -98,11 +104,24 @@ class FormularioSurgeView(IngresoSurgeView):
             raise NotFound("La prestación no está disponible.")
         requisitos = VersionRequisitosSurge.version_publicada(version, afiliacion.financiador)
         config = requisitos or version
+        anterior = expediente_para_pedido(
+            id_anterior=serializer.validated_data.get("expediente_anterior_id"),
+            cuenta=request.user, afiliacion=afiliacion, version=version,
+        )
+        reutilizables = documentos_reutilizables(anterior, version, requisitos)
+        previas = {}
+        if anterior and anterior.version_id == version.pk and anterior.requisitos_id == (requisitos.pk if requisitos else None):
+            previas = {
+                clave: valor for clave, valor in anterior.respuestas.items()
+                if clave.startswith("campo_") and clave != "campo_pedido" and valor is not None
+            }
         return Response({
             "nombre": prestacion.nombre,
             "version": version.numero,
             "version_id": version.pk,
             "requisitos_id": requisitos.pk if requisitos else None,
+            "expediente_anterior": {"id": anterior.pk, "numero": f"SUR-{anterior.pk}"} if anterior else None,
+            "respuestas_previas": previas,
             "campos": [
                 {
                     clave: campo[clave]
@@ -118,13 +137,13 @@ class FormularioSurgeView(IngresoSurgeView):
                     clave: documento[clave]
                     for clave in ("clave", "etiqueta", "formatos", "obligatorio", "limite_mb", "grupo", "visible_si")
                     if clave in documento
-                }
+                } | {"reutilizable": "documento_" + documento["clave"] in reutilizables}
                 for documento in config.documentos
             ],
         })
 
 
-class PresentacionSerializer(IngresoSurgeSerializer):
+class PresentacionSerializer(FormularioSurgeSerializer):
     version_id = serializers.IntegerField(min_value=1)
     requisitos_id = serializers.IntegerField(min_value=1, allow_null=True, required=False)
     clave_envio = serializers.UUIDField()
@@ -135,6 +154,12 @@ def _resumen(solicitud):
         "id": solicitud.pk,
         "numero": f"SUR-{solicitud.pk}",
         "prestacion": solicitud.version.prestacion.nombre,
+        "prestacion_id": solicitud.version.prestacion_id,
+        "admite_pedido_adicional": (
+            solicitud.estado == SolicitudSurge.Estado.ACEPTADO
+            and solicitud.version.categoria != VersionPrestacionSurge.Categoria.MEDICAMENTO
+        ),
+        "expediente_anterior": f"SUR-{solicitud.expediente_anterior_id}" if solicitud.expediente_anterior_id else None,
         "estado": solicitud.get_estado_display(),
         "estado_codigo": solicitud.estado,
         "plazo_afiliado": solicitud.plazo_afiliado,
@@ -178,6 +203,7 @@ class SolicitudesSurgeView(_ConCuenta):
         solicitud, creada = presentar(
             cuenta=request.user, afiliacion=afiliacion, version=version, requisitos=requisitos,
             clave_envio=valores["clave_envio"], datos=datos, archivos=request.FILES, vencimientos=vencimientos,
+            id_anterior=valores.get("expediente_anterior_id"),
         )
         return Response(_resumen(solicitud), status=201 if creada else 200)
 

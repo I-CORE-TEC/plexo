@@ -19,7 +19,10 @@ export function Surge() {
   });
 
   const formulario = useMutation({
-    mutationFn: (prestacion) => portal.post(`/surge/prestaciones/${prestacion.id}/`, datosAfiliacion),
+    mutationFn: ({ id, expedienteAnterior }) => portal.post(`/surge/prestaciones/${id}/`, {
+      ...datosAfiliacion,
+      ...(expedienteAnterior ? { expediente_anterior_id: expedienteAnterior } : {}),
+    }),
   });
 
   const solicitudes = useQuery({
@@ -39,7 +42,11 @@ export function Surge() {
   />;
 
   if (ingreso.isSuccess && !nueva) return <MisSolicitudes
-    consulta={solicitudes} recibida={recibida} alCrear={() => { setRecibida(null); setNueva(true); }}
+    consulta={solicitudes} recibida={recibida} alCrear={() => { setRecibida(null); formulario.reset(); setNueva(true); }}
+    formulario={formulario} alPedirAdicional={(solicitud) => {
+      setRecibida(null);
+      formulario.mutate({ id: solicitud.prestacion_id, expedienteAnterior: solicitud.id });
+    }}
   />;
 
   if (ingreso.isSuccess) {
@@ -104,7 +111,7 @@ export function Surge() {
 
 const CATEGORIAS = { medicamento: "Medicamentos", tratamiento: "Tratamientos y sesiones", discapacidad: "Discapacidad" };
 
-function MisSolicitudes({ consulta, recibida, alCrear }) {
+function MisSolicitudes({ consulta, recibida, alCrear, formulario, alPedirAdicional }) {
   const [abierta, setAbierta] = useState(null);
   const descarga = useMutation({
     mutationFn: async (id) => {
@@ -122,6 +129,8 @@ function MisSolicitudes({ consulta, recibida, alCrear }) {
     <Cabecera titulo="Mis solicitudes" atras="/mi/inicio" />
     {recibida && <Exito>Recibimos tu solicitud {recibida}.</Exito>}
     {consulta.isPending && <p role="status">Cargando solicitudes…</p>}
+    {formulario.isError && <Alerta>{mensajePortal(formulario.error, "No pudimos abrir el pedido adicional.")}</Alerta>}
+    {formulario.isPending && <p role="status">Cargando formulario…</p>}
     {consulta.isError && <Alerta>{mensajePortal(consulta.error, "No pudimos cargar tus solicitudes.")}</Alerta>}
     {descarga.isError && <Alerta>{mensajePortal(descarga.error, "No pudimos descargar el adjunto.")}</Alerta>}
     {consulta.data?.length === 0 && <Aviso>Todavía no tenés solicitudes.</Aviso>}
@@ -129,19 +138,22 @@ function MisSolicitudes({ consulta, recibida, alCrear }) {
       <p className="text-xs text-texto-suave">{solicitud.numero}</p>
       <h2 className="font-semibold">{solicitud.prestacion}</h2>
       <p className="text-sm">{solicitud.estado}</p>
+      {solicitud.expediente_anterior && <p className="text-sm">Pedido adicional de {solicitud.expediente_anterior}</p>}
       <Boton chico variante="secundario" onClick={() => setAbierta(solicitud.id)}>Ver solicitud</Boton>
+      {solicitud.admite_pedido_adicional && <Boton chico variante="secundario" disabled={formulario.isPending}
+        onClick={() => alPedirAdicional(solicitud)}>Pedir terapia adicional</Boton>}
       {solicitud.estado === "Pendiente" && <p className="text-sm text-texto-suave">
         Plazo de auditoría hasta el {new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(solicitud.plazo_auditoria))}
       </p>}
       {solicitud.adjuntos.map((adjunto) => <Boton key={adjunto.id} chico variante="secundario"
         disabled={descarga.isPending} onClick={() => descarga.mutate(adjunto.id)}>Descargar {adjunto.nombre}</Boton>)}
     </Tarjeta>)}
-    <Boton onClick={alCrear}>Nueva solicitud</Boton>
+    <Boton disabled={formulario.isPending} onClick={alCrear}>Nueva solicitud</Boton>
   </div>;
 }
 
 function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
-  const [respuestas, setRespuestas] = useState({});
+  const [respuestas, setRespuestas] = useState(() => esquema.respuestas_previas ?? {});
   const [archivos, setArchivos] = useState({});
   const [vencimientos, setVencimientos] = useState({});
   const [claveEnvio] = useState(() => crypto.randomUUID());
@@ -173,6 +185,7 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
     Object.entries(afiliacion).forEach(([clave, valor]) => datos.set(clave, valor));
     datos.set("version_id", esquema.version_id);
     if (esquema.requisitos_id != null) datos.set("requisitos_id", esquema.requisitos_id);
+    if (esquema.expediente_anterior) datos.set("expediente_anterior_id", esquema.expediente_anterior.id);
     datos.set("clave_envio", claveEnvio);
     for (const { filas: requisitos } of secciones) {
       for (const fila of requisitos) {
@@ -196,7 +209,7 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
     if (fila.documento || fila.tipo === "archivo") {
       const clave = `${fila.documento ? "documento" : fila.item ? "item" : "campo"}_${fila.clave}`;
       return <input type="file" className={CLASE_CAMPO} accept={fila.formatos?.join(",") || "application/pdf,image/jpeg,image/png,image/webp"}
-        required={fila.obligatorio && !archivos[clave]} onChange={(evento) => {
+        required={fila.obligatorio && !fila.reutilizable && !archivos[clave]} onChange={(evento) => {
           const archivo = evento.target.files[0];
           setArchivos((actuales) => ({ ...actuales, [clave]: archivo }));
         }} />;
@@ -214,6 +227,7 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
 
   return <div className="space-y-4">
     <Cabecera titulo={esquema.nombre}>Formulario versión {esquema.version}</Cabecera>
+    {esquema.expediente_anterior && <Aviso>Pedido adicional vinculado a {esquema.expediente_anterior.numero}.</Aviso>}
     <form className="space-y-4" onSubmit={enviar}>
     <fieldset className="space-y-4" disabled={envio.isPending}>
     {secciones.map(({ grupo, filas: requisitos }, i) => <Tarjeta key={i} className="space-y-3 p-4">
@@ -222,6 +236,9 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
         const clave = `${fila.documento ? "documento" : fila.item ? "item" : "campo"}_${fila.clave}`;
         return <div key={clave} className="space-y-2">
           <Campo etiqueta={`${fila.etiqueta || fila.clave}${fila.obligatorio ? " *" : ""}`} ayuda={fila.ayuda}>{control(fila)}</Campo>
+          {fila.reutilizable && !archivos[clave] && <p className="text-sm text-texto-suave">
+            Se usará el documento vigente del expediente anterior. Podés adjuntar uno nuevo.
+          </p>}
           {archivos[clave] && <Campo etiqueta="Fecha de vencimiento del adjunto (opcional)">
             <input className={CLASE_CAMPO} type="date" value={vencimientos[clave] ?? ""}
               onChange={(e) => setVencimientos((actuales) => ({ ...actuales, [clave]: e.target.value }))} />
@@ -233,7 +250,9 @@ function FormularioPrestacion({ esquema, afiliacion, alEnviar, volver }) {
     {envio.isError && <Alerta>{mensajePortal(envio.error, "No pudimos enviar la solicitud. Revisá los datos y los adjuntos.")}</Alerta>}
     <Boton type="submit" disabled={envio.isPending}>{envio.isPending ? "Enviando…" : "Enviar solicitud"}</Boton>
     </form>
-    <Boton variante="secundario" disabled={envio.isPending} onClick={volver}>Volver a las prestaciones</Boton>
+    <Boton variante="secundario" disabled={envio.isPending} onClick={volver}>
+      {esquema.expediente_anterior ? "Volver a mis solicitudes" : "Volver a las prestaciones"}
+    </Boton>
   </div>;
 }
 

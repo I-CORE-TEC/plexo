@@ -11,8 +11,9 @@ from zipfile import BadZipFile, ZipFile
 from django.forms import FileField
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from apps.common import ErrorArchivo, _sha256_archivo, _tipo_archivo, validar_archivo
 from apps.financiadores.auditoria_parametros import sumar_dias_habiles
@@ -108,9 +109,44 @@ def validar_adjuntos_respuesta(archivos, formatos):
     return validados
 
 
-def presentar(*, cuenta, afiliacion, version, requisitos, clave_envio, datos, archivos, vencimientos):
+def expediente_para_pedido(*, id_anterior, cuenta, afiliacion, version, bloquear=False):
+    if id_anterior is None:
+        return None
+    alcance = SolicitudSurge.objects.filter(
+        pk=id_anterior, cuenta=cuenta, afiliado=afiliacion,
+        version__prestacion_id=version.prestacion_id,
+        estado=SolicitudSurge.Estado.ACEPTADO,
+    )
+    if bloquear:
+        alcance = alcance.select_for_update()
+    expediente = alcance.first()
+    if not expediente or version.categoria == version.Categoria.MEDICAMENTO:
+        raise NotFound("El expediente autorizado no está disponible para un pedido adicional.")
+    return expediente
+
+
+def documentos_reutilizables(anterior, version, requisitos):
+    if not anterior or anterior.version_id != version.pk or anterior.requisitos_id != getattr(requisitos, "pk", None):
+        return {}
+    vigentes = Q(vencimiento__isnull=True) | Q(vencimiento__gte=timezone.localdate())
+    relacionados = Q(solicitud=anterior) | Q(pk__in=anterior.adjuntos_reutilizados.values("pk"))
+    adjuntos = AdjuntoSurge.objects.filter(relacionados, vigentes, clave__startswith="documento_").order_by("pk")
+    return {adjunto.clave: adjunto for adjunto in adjuntos}
+
+
+def presentar(*, cuenta, afiliacion, version, requisitos, clave_envio, datos, archivos, vencimientos, id_anterior=None):
     config = requisitos or version
+    anterior = expediente_para_pedido(
+        id_anterior=id_anterior, cuenta=cuenta, afiliacion=afiliacion, version=version,
+    )
+    reutilizables = documentos_reutilizables(anterior, version, requisitos)
     formulario = formulario_afiliado(config, data=datos, files=archivos)
+    reutilizados = {
+        clave: adjunto for clave, adjunto in reutilizables.items()
+        if clave in formulario.fields and clave not in archivos
+    }
+    for clave in reutilizados:
+        formulario.fields[clave].required = False
     inesperados = set(archivos) - {
         clave for clave, campo in formulario.fields.items() if isinstance(campo, FileField)
     }
@@ -137,7 +173,8 @@ def presentar(*, cuenta, afiliacion, version, requisitos, clave_envio, datos, ar
         adjuntos.append((clave, valor, tipo, extension, tamano, _sha256_archivo(valor)))
     firma = json.dumps(
         [afiliacion.pk, version.pk, requisitos.pk if requisitos else None, respuestas,
-         sorted((clave, huella, vencimientos.get(clave)) for clave, *_, huella in adjuntos)],
+         sorted((clave, huella, vencimientos.get(clave)) for clave, *_, huella in adjuntos)]
+        + ([id_anterior, sorted(adjunto.pk for adjunto in reutilizados.values())] if id_anterior else []),
         cls=DjangoJSONEncoder, sort_keys=True, separators=(",", ":"),
     )
     huella_envio = hashlib.sha256(firma.encode()).hexdigest()
@@ -148,6 +185,10 @@ def presentar(*, cuenta, afiliacion, version, requisitos, clave_envio, datos, ar
             if previa.huella_envio != huella_envio:
                 raise ConflictoEnvio("Este envío ya se usó para una solicitud diferente.")
             return previa, False
+        if anterior:
+            expediente_para_pedido(
+                id_anterior=anterior.pk, cuenta=cuenta, afiliacion=afiliacion, version=version, bloquear=True,
+            )
         actuales = version.prestacion.version_vigente()
         if actuales != version or VersionRequisitosSurge.version_publicada(version, afiliacion.financiador) != requisitos:
             raise ConflictoEnvio("El formulario cambió. Volvé a abrir la prestación antes de enviar.")
@@ -156,10 +197,11 @@ def presentar(*, cuenta, afiliacion, version, requisitos, clave_envio, datos, ar
             raise ConfiguracionIncompleta()
         solicitud = SolicitudSurge.objects.create(
             cuenta=cuenta, afiliado=afiliacion, version=version, requisitos=requisitos,
-            clave_envio=clave_envio, huella_envio=huella_envio,
+            expediente_anterior=anterior, clave_envio=clave_envio, huella_envio=huella_envio,
             respuestas=json.loads(json.dumps(respuestas, cls=DjangoJSONEncoder)),
             plazo_auditoria=sumar_dias_habiles(timezone.localtime(), parametros.dias_habiles_auditor),
         )
+        solicitud.adjuntos_reutilizados.set(reutilizados.values())
         EventoSolicitudSurge.objects.create(
             solicitud=solicitud, cuenta=cuenta, accion="enviar",
             estado_anterior="", estado_resultante=solicitud.estado,

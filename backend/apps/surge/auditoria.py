@@ -102,7 +102,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
     def get(self, request, financiador_id, solicitud_id):
         solicitud = get_object_or_404(
             self.solicitudes().select_related("afiliado", "version__prestacion", "requisitos")
-            .prefetch_related("adjuntos", "historial__adjuntos", "avisos"), pk=solicitud_id,
+            .prefetch_related("adjuntos", "adjuntos_reutilizados", "historial__adjuntos", "avisos"), pk=solicitud_id,
         )
         config = solicitud.requisitos or solicitud.version
         campos = {f"campo_{campo['clave']}": campo for campo in config.campos}
@@ -110,8 +110,16 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
             usuario=request.user, tipo=AccesoClinico.Tipo.FINANCIADOR, recurso="surge-solicitudes",
             objeto_id=str(solicitud.pk), detalle="Consulta de Auditoría Médica",
         )
+        vinculados = self.solicitudes().filter(
+            Q(pk=solicitud.expediente_anterior_id) | Q(expediente_anterior=solicitud),
+            cuenta_id=solicitud.cuenta_id, afiliado_id=solicitud.afiliado_id,
+        ).select_related("afiliado", "version__prestacion")[:25]
         return Response({
             **_resumen(solicitud),
+            "expedientes_vinculados": [
+                _resumen(relacionada) | {"es_anterior": relacionada.pk == solicitud.expediente_anterior_id}
+                for relacionada in vinculados
+            ],
             "version": solicitud.version.numero,
             "cantidad_pedida": cantidad_pedida(solicitud),
             "items_pedidos": items_para_decidir(solicitud),
@@ -123,8 +131,9 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
                 for clave, valor in solicitud.respuestas.items() if clave in campos
             ],
             "adjuntos": [
-                {"id": adjunto.pk, "nombre": adjunto.nombre, "vencimiento": adjunto.vencimiento}
-                for adjunto in solicitud.adjuntos.all()
+                {"id": adjunto.pk, "nombre": adjunto.nombre, "vencimiento": adjunto.vencimiento, "reutilizado": reutilizado}
+                for grupo, reutilizado in ((solicitud.adjuntos.all(), False), (solicitud.adjuntos_reutilizados.all(), True))
+                for adjunto in grupo
             ],
         })
 
@@ -132,7 +141,10 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
 class AdjuntoAuditoriaSurgeView(AuditoriaSurgeView):
     def get(self, request, financiador_id, adjunto_id):
         adjunto = get_object_or_404(
-            AdjuntoSurge, pk=adjunto_id, solicitud__in=self.solicitudes(),
+            AdjuntoSurge.objects.filter(
+                Q(solicitud__in=self.solicitudes())
+                | Q(pk__in=self.solicitudes().filter(adjuntos_reutilizados__isnull=False).values("adjuntos_reutilizados"))
+            ), pk=adjunto_id, solicitud__afiliado__financiador_id=self.financiador_id,
         )
         try:
             archivo = almacenamiento().open(adjunto.ruta, "rb")

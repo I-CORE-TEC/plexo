@@ -40,7 +40,7 @@ export default function Auditoria({ organizacion, usuarioId }) {
       onClick={() => setSeleccion(fila.id)} aria-label={`Abrir ${fila.numero}`}>Abrir</Button> },
   ];
 
-  if (seleccion) return <DetalleAuditoria id={seleccion} alcance={alcance} base={base} volver={() => setSeleccion(null)} />;
+  if (seleccion) return <DetalleAuditoria id={seleccion} alcance={alcance} base={base} abrir={setSeleccion} volver={() => setSeleccion(null)} />;
 
   return <section className="space-y-4">
     <header>
@@ -83,7 +83,7 @@ export default function Auditoria({ organizacion, usuarioId }) {
   </section>;
 }
 
-function DetalleAuditoria({ id, alcance, base, volver }) {
+function DetalleAuditoria({ id, alcance, base, abrir, volver }) {
   const qc = useQueryClient();
   const detalle = useQuery({
     queryKey: [...alcance, "detalle", id], queryFn: () => api.get(`${base}/solicitudes/${id}/`), gcTime: 0,
@@ -113,6 +113,14 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
           <div key={respuesta.clave}><dt className="text-sm text-texto-suave">{respuesta.etiqueta}</dt>
             <dd className="break-words">{respuesta.valor ?? "—"}</dd></div>)}</dl>
       </Card>
+      {solicitud.expedientes_vinculados?.length > 0 && <Card className="space-y-3 p-4">
+        <h2 className="font-semibold">Expedientes vinculados</h2>
+        {solicitud.expedientes_vinculados.map((expediente) => <div key={expediente.id} className="flex flex-wrap items-center gap-3">
+          <span>{expediente.es_anterior ? "Expediente anterior" : "Pedido adicional"}</span>
+          <Button size="sm" variant="secondary" onClick={() => abrir(expediente.id)}>{expediente.numero}</Button>
+          <Badge>{expediente.estado_etiqueta}</Badge>
+        </div>)}
+      </Card>}
       <DecisionAuditoria key={`${solicitud.id}:${solicitud.estado}`} solicitud={solicitud} base={base}
         alGuardar={() => qc.invalidateQueries({ queryKey: alcance })} />
       <Card className="space-y-3 p-4">
@@ -142,6 +150,7 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
         {solicitud.adjuntos.map((adjunto) => <div key={adjunto.id} className="flex flex-wrap items-center gap-3">
           <Button size="sm" variant="secondary" disabled={descargar.isPending}
             onClick={() => descargar.mutate(adjunto)}>Descargar {adjunto.nombre}</Button>
+          {adjunto.reutilizado && <Badge>Del expediente anterior</Badge>}
           {adjunto.vencimiento && <span className="text-sm">Vencimiento {adjunto.vencimiento.split("-").reverse().join("/")}</span>}
         </div>)}
       </Card>

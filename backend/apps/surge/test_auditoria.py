@@ -321,3 +321,58 @@ class AuditoriaSurgeTests(Base):
         self.assertEqual(sin_integrante.status_code, 400)
         self.assertEqual(cliente_externo.post(decision, {"accion": "autorizar", "cantidad": "10"}).status_code, 200)
         self.assertEqual(cliente_externo.get(f"{base}/solicitudes/").data["results"], [])
+
+    def test_pedido_adicional_conserva_expediente_y_reutiliza_documentos_vigentes(self):
+        from datetime import timedelta
+        from .models import ParametrosSurge
+
+        ParametrosSurge.objects.create(
+            dias_habiles_auditor=5, dias_responder_observacion=10,
+            dias_confirmar_o_apelar=7, apelaciones_por_item=1, meses_presentar_reintegro=18,
+        )
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        self.ajena.afiliado.numero = "A-02"
+        self.ajena.afiliado.save(update_fields=["numero"])
+        actor = get_user_model().objects.create(email="pedidos-surge@example.test", is_superuser=True)
+        borrador = VersionPrestacionSurge.objects.create(
+            prestacion=self.version.prestacion, grupo="Terapias", categoria="tratamiento", tipo="uso_unico",
+            vigente_desde=date(2025, 1, 1), norma_origen="Sintética",
+            items=[{"clave": "terapia", "nombre": "Terapia puntual"}],
+            documentos=[{"clave": "cud", "formatos": ["application/pdf"], "obligatorio": True}],
+        )
+        version = VersionPrestacionSurge.publicar(borrador.pk, actor)
+        self.propia.version = version
+        self.propia.respuestas = {"item_terapia": "10"}
+        self.propia.save(update_fields=["version", "respuestas"])
+        portal = self.cliente(self.cuenta)
+        ingreso = {"documento": self.cuenta.documento, "numero_afiliado": "A-01", "expediente_anterior_id": self.propia.pk}
+        formulario = f"/api/mi/surge/prestaciones/{version.prestacion_id}/"
+        self.assertEqual(portal.post(formulario, ingreso).status_code, 404)
+        self.propia.estado = SolicitudSurge.Estado.ACEPTADO
+        self.propia.save(update_fields=["estado"])
+        archivo = AdjuntoSurge.objects.create(
+            solicitud=self.propia, clave="documento_cud", nombre="cud.pdf", ruta="surge/cud.pdf",
+            content_type="application/pdf", tamano=8, vencimiento=timezone.localdate() - timedelta(days=1),
+        )
+        datos = {**ingreso, "version_id": version.pk, "clave_envio": str(uuid4()), "item_terapia": "3"}
+        altas = "/api/mi/surge/solicitudes/"
+        self.assertEqual(portal.post(altas, datos).status_code, 400)
+        archivo.vencimiento = timezone.localdate() + timedelta(days=1)
+        archivo.save(update_fields=["vencimiento"])
+        esquema = portal.post(formulario, ingreso)
+        self.assertTrue(esquema.data["documentos"][0]["reutilizable"])
+        self.assertNotIn("item_terapia", esquema.data["respuestas_previas"])
+        creado = portal.post(altas, datos)
+        self.assertEqual(creado.status_code, 201, creado.data)
+        adicional = SolicitudSurge.objects.get(pk=creado.data["id"])
+        self.assertEqual(adicional.expediente_anterior, self.propia)
+        self.assertEqual(list(adicional.adjuntos_reutilizados.all()), [archivo])
+        self.assertEqual(self.propia.respuestas["item_terapia"], "10")
+        self.assertEqual(adicional.respuestas["item_terapia"], "3")
+        base = f"/api/surge/auditoria/{self.a.pk}/solicitudes/"
+        detalle = self.cliente_institucional.get(f"{base}{adicional.pk}/").data
+        self.assertTrue(detalle["adjuntos"][0]["reutilizado"])
+        self.assertEqual(detalle["expedientes_vinculados"][0]["id"], self.propia.pk)
+        anterior = self.cliente_institucional.get(f"{base}{self.propia.pk}/").data
+        self.assertEqual(anterior["expedientes_vinculados"][0]["id"], adicional.pk)

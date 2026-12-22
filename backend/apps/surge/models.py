@@ -298,6 +298,10 @@ class SolicitudSurge(models.Model):
     afiliado = models.ForeignKey("financiadores.Afiliado", on_delete=models.PROTECT)
     version = models.ForeignKey(VersionPrestacionSurge, on_delete=models.PROTECT)
     requisitos = models.ForeignKey(VersionRequisitosSurge, null=True, on_delete=models.PROTECT)
+    expediente_anterior = models.ForeignKey(
+        "self", null=True, on_delete=models.PROTECT, related_name="pedidos_adicionales",
+    )
+    adjuntos_reutilizados = models.ManyToManyField("AdjuntoSurge", related_name="+", blank=True)
     clave_envio = models.UUIDField()
     huella_envio = models.CharField(max_length=64)
     estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDIENTE)
