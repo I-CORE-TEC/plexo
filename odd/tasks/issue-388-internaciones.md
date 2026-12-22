@@ -1,5 +1,5 @@
 # #388 · Internaciones y auditoría de terreno
-Rama `juanikitro/issue-388-internaciones` · base `qa` · entrega `ask-on-risk` (>400 líneas previstas).
+Rama `juanikitro/issue-388-internaciones` · base `qa` · entrega `single-pr` (excepción de tamaño aprobada).
 Verificación: Django API con datos sintéticos; frontend y recorrido local en Orca; atlas.
 
 ## Specs
@@ -32,3 +32,5 @@ Verificación: Django API con datos sintéticos; frontend y recorrido local en O
 - PostgreSQL distinguió un defecto que SQLite no validaba: la consulta de solicitudes visibles une relaciones opcionales; `select_for_update()` intentaba bloquear el lado nullable. Se acotó el bloqueo a la fila propia (`of=("self",)`) tanto al registrar el ingreso como al vincular prórrogas. La prueba e2e de API sigue siendo la misma, sin sustituir el motor PostgreSQL por SQLite.
 - PostgreSQL 16 dedicado: RED inicial, 5 errores `FOR UPDATE cannot be applied to the nullable side of an outer join`; GREEN posterior, 23/23 (internaciones y prestador/comprobante). El ensayo enfocado conserva tanto el alta como el vínculo de prórroga y el límite clínico.
 - Slices locales: API `e01cae1`, adjuntos `2e7506f`, interfaz/atlas `80ba27d`. No hay PR ni CI de la rama; el issue no devolvió tarjeta del proyecto en la sesión autorizada.
+- L3 (2026-12-22): `un solo pr` — se publica la rama completa en un único PR a `qa`; excepción de tamaño acordada. Se conservan los commits separados para revisar API, adjuntos, interfaz/atlas y bloqueo.
+- Tras el reinicio no estaban disponibles el log ni el estado de salida de la suite PostgreSQL amplia que se había lanzado sobre el candidato fijo. Se conserva el resultado de las 23 pruebas focalizadas; la suite amplia no se reporta como aprobada.
