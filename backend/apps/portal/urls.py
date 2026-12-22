@@ -1,5 +1,6 @@
 from django.urls import path
 
+from apps.surge.portal import IngresoSurgeView
 from apps.ticketera import views_portal as tickets
 
 from . import views, views_datos
@@ -23,6 +24,7 @@ urlpatterns = [
     path("llamado/", views_datos.LlamadoView.as_view(), name="portal_llamado"),
     path("resultados/", views_datos.ResultadosView.as_view(), name="portal_resultados"),
     path("resultados/<int:pk>/archivo/", views_datos.ArchivoResultadoView.as_view(), name="portal_resultado_archivo"),
+    path("surge/ingreso/", IngresoSurgeView.as_view(), name="portal_surge_ingreso"),
     path("cobertura/", views_datos.CoberturaView.as_view(), name="portal_cobertura"),
     # Tickets del afiliado (#358): la ticketera, con la sesión del portal.
     path("tickets/", tickets.TicketsView.as_view(), name="portal_tickets"),

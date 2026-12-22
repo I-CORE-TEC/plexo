@@ -99,6 +99,19 @@ pide un enlace de T4 a este archivo publicado. Al publicar, agregar en
 el [#411] el enlace al documento en GitHub. Los demás issues declaran
 sus dependencias en sus descripciones.
 
+## Acceso del afiliado a SURGE (#407)
+
+El ingreso vive en `/mi/surge` y usa la cuenta del portal `/mi`, con
+correo e identidad previamente validados. El afiliado ingresa DNI y
+número de afiliación. El DNI debe coincidir con el de la cuenta y el
+número debe identificar una afiliación vigente en el padrón usado por
+«Mi cobertura». El mismo mensaje cubre datos incorrectos y afiliaciones
+sin vigencia. El portal limita los intentos por cuenta y por IP.
+
+La validación confirma la afiliación para la sesión del portal. El envío
+de solicitudes del #410 deberá volver a comprobar la afiliación vigente
+en el servidor antes de crear el trámite.
+
 [épica #403]: https://github.com/I-CORE-TEC/plexo/issues/403
 [#415]: https://github.com/I-CORE-TEC/plexo/issues/415
 [#404]: https://github.com/I-CORE-TEC/plexo/issues/404
