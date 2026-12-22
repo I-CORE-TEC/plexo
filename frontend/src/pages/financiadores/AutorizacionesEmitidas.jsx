@@ -9,7 +9,7 @@ import { Buscador } from "@/components/ui/filtros";
 import { fechaHora } from "@/lib/format";
 import { Paginacion } from "@/components/ui/paginacion";
 import { ErrorAutorizacion } from "./DetalleAutorizacion";
-import { consultaEmitidas, textoPrestaciones, textoVigencia } from "./autorizacionesEmitidas";
+import { consultaEmitidas, textoPrestaciones, textoVigencia } from "./autorizacionesEmitidas.js";
 
 /** Autorizaciones emitidas (#387): consulta para Liquidaciones, visible a todo miembro del financiador. */
 export default function AutorizacionesEmitidas({ organizacion, scope }) {

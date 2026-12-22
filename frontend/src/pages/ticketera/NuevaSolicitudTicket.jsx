@@ -6,7 +6,7 @@ import { Buscador } from "@/components/ui/filtros";
 import { ErrorTicketera, SelectorArchivos } from "./componentes";
 import {
   CONFIG_ARCHIVOS_PEDIDO, construirMultipart, filaPrestacion, fechaIndicacionMax, formularioInicial, hoyISO, mensajeSinAutorizacion, opcionesPrestacion, validarArchivosPedido, validarSolicitud,
-} from "./autorizacionesTicket";
+} from "./autorizacionesTicket.js";
 
 const ALERTAS = [{ id: "ninguna", nombre: "Sin alerta" }, { id: "urgente", nombre: "Urgente" }, { id: "amparo", nombre: "Amparo judicial" }];
 
