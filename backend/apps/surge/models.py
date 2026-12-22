@@ -305,6 +305,7 @@ class SolicitudSurge(models.Model):
     creada_en = models.DateTimeField(auto_now_add=True)
     plazo_auditoria = models.DateTimeField()
     plazo_afiliado = models.DateTimeField(null=True)
+    auditor_apelacion = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
 
     class Meta:
         ordering = ["-creada_en", "-pk"]

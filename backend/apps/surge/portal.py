@@ -21,7 +21,7 @@ from apps.portal.views import _ConCuenta
 from apps.portal.views_datos import afiliaciones_de
 
 from .configuracion import items_prestacion
-from .estados import historial, responder
+from .estados import historial, opciones_apelacion, responder
 from .models import AdjuntoSurge, PrestacionSurge, SolicitudSurge, VersionPrestacionSurge, VersionRequisitosSurge
 from .solicitudes import formatos_respuesta, presentar, validar_adjuntos_respuesta
 
@@ -206,7 +206,8 @@ class AdjuntoSurgeView(_ConCuenta):
 
 
 class RespuestaAfiliadoSerializer(serializers.Serializer):
-    accion = serializers.ChoiceField(choices=["reenviar", "confirmar"])
+    item_apelado = serializers.CharField(required=False, max_length=120)
+    accion = serializers.ChoiceField(choices=["reenviar", "confirmar", "apelar"])
     motivo = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
 
@@ -224,6 +225,7 @@ class DetalleSolicitudSurgeView(_ConCuenta):
             **_resumen(solicitud),
             "historial": [evento for evento in historial(solicitud) if evento["accion"] != "reabrir"],
             "formatos_respuesta": sorted(formatos_respuesta(solicitud)),
+            "apelaciones_disponibles": opciones_apelacion(solicitud),
         })
 
     def post(self, request, solicitud_id):

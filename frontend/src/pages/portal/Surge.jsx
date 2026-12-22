@@ -241,14 +241,16 @@ function DetalleSolicitud({ id, volver }) {
   const [motivo, setMotivo] = useState("");
   const [adjuntos, setAdjuntos] = useState([]);
   const [errorAdjuntos, setErrorAdjuntos] = useState("");
+  const [itemApelado, setItemApelado] = useState("");
   const url = `/surge/solicitudes/${id}/`;
   const detalle = useQuery({ queryKey: ["portal", "surge-solicitud", id], queryFn: () => portal.get(url), gcTime: 0 });
   const respuesta = useMutation({
     mutationFn: (accion) => {
-      if (!adjuntos.length || accion !== "reenviar") return portal.post(url, { accion, motivo });
+      if (!adjuntos.length || !["reenviar", "apelar"].includes(accion)) return portal.post(url, { accion, motivo });
       const datos = new FormData();
       datos.set("accion", accion);
       datos.set("motivo", motivo);
+      if (accion === "apelar") datos.set("item_apelado", itemApelado);
       adjuntos.forEach((archivo) => datos.append("adjuntos", archivo));
       return portal.enviar(url, datos);
     },
@@ -256,6 +258,7 @@ function DetalleSolicitud({ id, volver }) {
       setMotivo("");
       setAdjuntos([]);
       setErrorAdjuntos("");
+      setItemApelado("");
       await detalle.refetch();
     },
   });
@@ -276,6 +279,7 @@ function DetalleSolicitud({ id, volver }) {
     setErrorAdjuntos(problema);
     setAdjuntos(problema ? [] : archivos);
   }
+  const apelaciones = datos?.apelaciones_disponibles ?? [];
   const plazoVencido = datos?.plazo_afiliado && new Date(datos.plazo_afiliado) < new Date();
 
   return <div className="space-y-4">
@@ -288,6 +292,7 @@ function DetalleSolicitud({ id, volver }) {
         `Respondé antes del ${new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(datos.plazo_afiliado))}.`}</Aviso>}
       {datos.historial.map((evento) => <Tarjeta key={evento.id} className="space-y-1 p-4">
         <p className="text-sm font-semibold">{evento.actor} · {evento.estado}</p>
+        {evento.cantidades?.nombre_item_apelado && <p>Ítem apelado: {evento.cantidades.nombre_item_apelado}</p>}
         {evento.motivo && <p className="whitespace-pre-wrap break-words">{evento.motivo}</p>}
         {evento.adjuntos?.map((adjunto) => <Boton key={adjunto.id} chico variante="secundario"
           disabled={descarga.isPending} onClick={() => descarga.mutate(adjunto)}>Descargar {adjunto.nombre}</Boton>)}
@@ -298,22 +303,30 @@ function DetalleSolicitud({ id, volver }) {
           {item.motivo && <p className="whitespace-pre-wrap break-words">{item.motivo}</p>}
         </div>)}
       </Tarjeta>)}
-      {datos.estado_codigo === "observado" && !plazoVencido && <form className="space-y-3" onSubmit={(evento) => {
+      {!plazoVencido && (datos.estado_codigo === "observado" || itemApelado) && <form className="space-y-3" onSubmit={(evento) => {
         evento.preventDefault();
-        respuesta.mutate("reenviar");
+        respuesta.mutate(itemApelado ? "apelar" : "reenviar");
       }}>
-        <Campo etiqueta="Respuesta a Auditoría Médica">
+        {itemApelado && <p className="font-semibold">Apelación · {apelaciones.find((item) => item.clave === itemApelado)?.nombre}</p>}
+        <Campo etiqueta={itemApelado ? "Motivo de la apelación" : "Respuesta a Auditoría Médica"}>
           <textarea className={CLASE_CAMPO} rows={4} required maxLength={2000} value={motivo}
             onChange={(evento) => setMotivo(evento.target.value)} />
         </Campo>
         <Campo etiqueta="Adjuntar documentación" ayuda="Hasta 5 archivos. Máximo 20 MB por archivo.">
           <input className={CLASE_CAMPO} type="file" multiple accept={datos.formatos_respuesta?.join(",")}
-            onChange={elegirAdjuntos} disabled={respuesta.isPending} />
+            onChange={elegirAdjuntos} required={Boolean(itemApelado)} disabled={respuesta.isPending} />
         </Campo>
         {errorAdjuntos && <Alerta>{errorAdjuntos}</Alerta>}
-        <Boton type="submit" disabled={respuesta.isPending || Boolean(errorAdjuntos)}>Reenviar solicitud</Boton>
+        <Boton type="submit" disabled={respuesta.isPending || Boolean(errorAdjuntos)}>{itemApelado ? "Enviar apelación" : "Reenviar solicitud"}</Boton>
+        {itemApelado && <Boton type="button" variante="secundario" onClick={() => {
+          setItemApelado(""); setMotivo(""); setAdjuntos([]); setErrorAdjuntos("");
+        }}>Cancelar</Boton>}
       </form>}
-      {datos.estado_codigo === "confirmacion" && !plazoVencido &&
+      {!itemApelado && apelaciones.map((item) => <Tarjeta key={item.clave} className="space-y-2 p-4">
+        <p>{item.intentos_restantes === 1 ? "Te queda 1 apelación" : `Te quedan ${item.intentos_restantes} apelaciones`}</p>
+        <Boton variante="secundario" disabled={respuesta.isPending} onClick={() => setItemApelado(item.clave)}>Apelar {item.nombre}</Boton>
+      </Tarjeta>)}
+      {datos.estado_codigo === "confirmacion" && !itemApelado && !plazoVencido &&
         <Boton disabled={respuesta.isPending} onClick={() => respuesta.mutate("confirmar")}>Aceptar lo autorizado</Boton>}
       {descarga.isError && <Alerta>{mensajePortal(descarga.error, "No pudimos descargar el adjunto.")}</Alerta>}
       {respuesta.isError && <Alerta>{mensajePortal(respuesta.error, "No pudimos guardar la respuesta.")}</Alerta>}

@@ -167,6 +167,38 @@ class AuditoriaSurgeTests(Base):
         evento = portal.get(f"{url}{solicitud.pk}/").data["historial"][-1]
         self.assertEqual([item["autorizado"] for item in evento["cantidades"]["items"]], ["6.0000", "8.0000", "0.0000"])
         self.assertEqual(evento["cantidades"]["items"][2]["motivo"], "Fuera de cobertura")
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        portal_detalle = f"{url}{solicitud.pk}/"
+        apelables = portal.get(portal_detalle).data["apelaciones_disponibles"]
+        self.assertEqual([item["clave"] for item in apelables], ["kine", "otra"])
+        sin_adjuntos = portal.post(portal_detalle, {"accion": "apelar", "item_apelado": "kine", "motivo": "Revisión"})
+        self.assertEqual(sin_adjuntos.status_code, 400)
+        with TemporaryDirectory() as temporal, patch(
+            "apps.surge.solicitudes.almacenamiento", return_value=FileSystemStorage(location=temporal),
+        ):
+            apelada = portal.post(portal_detalle, {
+                "accion": "apelar", "item_apelado": "kine", "motivo": "Revisión con informe nuevo",
+                "adjuntos": [SimpleUploadedFile("informe.pdf", b"%PDF-1.4", "application/pdf")],
+            }, format="multipart")
+            self.assertEqual(apelada.status_code, 200, apelada.data)
+        self.assertEqual(apelada.data["estado_codigo"], "apelacion")
+        otro = get_user_model().objects.create_user("otro-auditor@example.test", nombre="Otro auditor")
+        MembresiaFinanciador.objects.create(financiador=self.a, usuario=otro, rol="operador", auditoria_medica=True)
+        cliente_otro = APIClient()
+        cliente_otro.force_authenticate(otro)
+        self.assertEqual(cliente_otro.get(base).status_code, 404)
+        self.assertEqual([item["clave"] for item in auditor.get(base).data["items_pedidos"]], ["kine"])
+        resuelta = auditor.post(base + "decision/", {
+            "accion": "autorizar", "decisiones": {"kine": {"cantidad": "7", "motivo": "Informe de seguimiento"}},
+        }, format="json")
+        self.assertEqual(resuelta.status_code, 200, resuelta.data)
+        detalle = portal.get(portal_detalle).data
+        self.assertEqual([item["clave"] for item in detalle["apelaciones_disponibles"]], ["otra"])
+        self.assertEqual(
+            [item["autorizado"] for item in detalle["historial"][-1]["cantidades"]["items"]],
+            ["7.0000", "8.0000", "0.0000"],
+        )
 
     def test_aviso_configurable_sale_despues_de_guardar_y_no_incluye_motivo(self):
         from django.core import mail

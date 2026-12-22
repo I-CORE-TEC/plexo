@@ -119,7 +119,8 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
         {!solicitud.historial.length && <p className="text-sm text-texto-suave">Todavía no hay movimientos.</p>}
         {solicitud.historial.map((evento) => <div key={evento.id} className="border-t border-borde pt-2">
           <p className="font-medium">{evento.estado} · {evento.actor} · {mostrarFecha(evento.fecha)}</p>
-          {evento.motivo && <p className="whitespace-pre-wrap break-words">{evento.motivo}</p>}
+          {evento.cantidades?.nombre_item_apelado && <p>Ítem apelado: {evento.cantidades.nombre_item_apelado}</p>}
+        {evento.motivo && <p className="whitespace-pre-wrap break-words">{evento.motivo}</p>}
           {evento.adjuntos?.map((adjunto) => <Button key={adjunto.id} size="sm" variant="secondary"
             disabled={descargar.isPending} onClick={() => descargar.mutate(adjunto)}>Descargar {adjunto.nombre}</Button>)}
           {evento.cantidades?.pedido && <p>Pedido: {evento.cantidades.pedido} · Autorizado: {evento.cantidades.autorizado}</p>}
@@ -149,7 +150,7 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
 
 
 function DecisionAuditoria({ solicitud, base, alGuardar }) {
-  const [accion, setAccion] = useState(solicitud.estado === "aceptado" ? "reabrir" : "observar");
+  const [accion, setAccion] = useState(({ aceptado: "reabrir", apelacion: "autorizar" })[solicitud.estado] ?? "observar");
   const [motivo, setMotivo] = useState("");
   const [cantidad, setCantidad] = useState(solicitud.cantidad_pedida ?? "");
   const items = solicitud.items_pedidos ?? [];
@@ -160,7 +161,7 @@ function DecisionAuditoria({ solicitud, base, alGuardar }) {
     mutationFn: (cuerpo) => api.post(`${base}/solicitudes/${solicitud.id}/decision/`, cuerpo),
     onSuccess: alGuardar,
   });
-  if (!["pendiente", "aceptado"].includes(solicitud.estado)) return null;
+  if (!["pendiente", "aceptado", "apelacion"].includes(solicitud.estado)) return null;
 
   const porItem = accion === "autorizar" && items.length > 0;
   const conCantidad = accion === "autorizar" && !porItem && solicitud.cantidad_pedida != null;
@@ -177,7 +178,8 @@ function DecisionAuditoria({ solicitud, base, alGuardar }) {
       <Field label="Acción">
         <Select aria-label="Acción" value={accion} onChange={(evento) => setAccion(evento.target.value)} disabled={decision.isPending}>
           {solicitud.estado === "aceptado" ? <option value="reabrir">Reabrir expediente</option> : <>
-            <option value="observar">Observar</option><option value="autorizar">Autorizar</option><option value="rechazar">Rechazar</option>
+            {solicitud.estado === "pendiente" && <option value="observar">Observar</option>}
+            <option value="autorizar">Autorizar</option><option value="rechazar">Rechazar</option>
           </>}
         </Select>
       </Field>

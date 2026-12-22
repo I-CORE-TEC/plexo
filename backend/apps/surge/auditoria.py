@@ -17,7 +17,7 @@ from apps.auditoria.models import AccesoClinico
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 
 from .avisos import historial_avisos
-from .estados import aplicar, cantidad_pedida, historial, items_pedidos
+from .estados import aplicar, cantidad_pedida, historial, items_para_decidir
 from .models import AdjuntoSurge, SolicitudSurge
 from .permisos import puede_auditar_surge
 
@@ -35,7 +35,9 @@ class AuditoriaSurgeView(APIView):
             raise PermissionDenied("Se requiere la designación de Auditoría Médica de este financiador.")
 
     def solicitudes(self):
-        return SolicitudSurge.objects.filter(afiliado__financiador_id=self.financiador_id)
+        return SolicitudSurge.objects.filter(afiliado__financiador_id=self.financiador_id).filter(
+            ~Q(estado=SolicitudSurge.Estado.APELACION) | Q(auditor_apelacion=self.request.user)
+        )
 
 
 def _resumen(solicitud):
@@ -97,7 +99,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
             **_resumen(solicitud),
             "version": solicitud.version.numero,
             "cantidad_pedida": cantidad_pedida(solicitud),
-            "items_pedidos": items_pedidos(solicitud),
+            "items_pedidos": items_para_decidir(solicitud),
             "historial": historial(solicitud),
             "avisos": historial_avisos(solicitud),
             "version_requisitos": solicitud.requisitos.numero if solicitud.requisitos else None,
@@ -115,7 +117,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
 class AdjuntoAuditoriaSurgeView(AuditoriaSurgeView):
     def get(self, request, financiador_id, adjunto_id):
         adjunto = get_object_or_404(
-            AdjuntoSurge, pk=adjunto_id, solicitud__afiliado__financiador_id=self.financiador_id,
+            AdjuntoSurge, pk=adjunto_id, solicitud__in=self.solicitudes(),
         )
         try:
             archivo = almacenamiento().open(adjunto.ruta, "rb")
