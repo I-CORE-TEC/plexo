@@ -29,17 +29,50 @@ function Casilla({ label, checked, onChange }) {
   return <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(checked)} onChange={(e) => onChange(e.target.checked)} />{label}</label>;
 }
 
-function EditorLista({ titulo, filas, onChange, crear, children }) {
+function EditorLista({ titulo, filas, onChange, crear, bloqueado, children }) {
+  const [arrastre, setArrastre] = useState(null);
+  const [destinoArrastre, setDestinoArrastre] = useState(null);
   function mover(indice, destino) {
+    if (bloqueado || indice === destino) return;
     const resultado = [...filas];
-    [resultado[indice], resultado[destino]] = [resultado[destino], resultado[indice]];
+    const [fila] = resultado.splice(indice, 1);
+    resultado.splice(destino, 0, fila);
     onChange(resultado);
+  }
+  function terminarArrastre() {
+    setArrastre(null);
+    setDestinoArrastre(null);
   }
   return <section className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">{titulo}</h3>
       <Button type="button" variant="secondary" onClick={() => onChange([...filas, crear()])}>Agregar</Button>
     </div>
-    {filas.map((fila, i) => <Card key={i} className="space-y-3 p-4">
+    {filas.map((fila, i) => <Card
+      key={i}
+      className={`space-y-3 p-4 ${destinoArrastre === i && arrastre !== i ? "ring-2 ring-accent" : ""}`}
+      onDragOver={(evento) => {
+        if (arrastre === null || bloqueado) return;
+        evento.preventDefault();
+        evento.dataTransfer.dropEffect = "move";
+        setDestinoArrastre(i);
+      }}
+      onDrop={(evento) => {
+        if (arrastre === null || bloqueado) return;
+        evento.preventDefault();
+        mover(arrastre, i);
+        terminarArrastre();
+      }}
+    >
+      {!bloqueado && filas.length > 1 && <span
+        draggable
+        className="inline-flex cursor-grab select-none items-center gap-2 text-xs font-semibold text-texto-suave active:cursor-grabbing"
+        onDragStart={(evento) => {
+          evento.dataTransfer.effectAllowed = "move";
+          evento.dataTransfer.setData("text/plain", String(i));
+          setArrastre(i);
+        }}
+        onDragEnd={terminarArrastre}
+      ><span aria-hidden="true">⠿</span> Arrastrar para ordenar</span>}
       {children(fila, (cambios) => onChange(filas.map((actual, indice) => indice === i ? { ...actual, ...cambios } : actual)))}
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="secondary" disabled={i === 0} onClick={() => mover(i, i - 1)}>Subir</Button>
@@ -162,7 +195,7 @@ export default function ConfiguracionSurge() {
           </>}
           <Casilla label="Continúa al reintegro SURGE" checked={version.requiere_reintegro} onChange={(v) => cambiar("requiere_reintegro", v)} />
         </div>
-        <EditorLista titulo="Campos" filas={version.campos} onChange={(v) => cambiar("campos", v)} crear={() => ({ clave: "", etiqueta: "", tipo: "texto", responsable: "afiliado" })}>
+        <EditorLista bloqueado={guardando || Boolean(version.publicada_en)} titulo="Campos" filas={version.campos} onChange={(v) => cambiar("campos", v)} crear={() => ({ clave: "", etiqueta: "", tipo: "texto", responsable: "afiliado" })}>
           {(campo, actualizar) => <div className="grid gap-3 sm:grid-cols-2">
             <Texto label="Clave" value={campo.clave} onChange={(v) => actualizar({ clave: v })} />
             <Texto label="Etiqueta" value={campo.etiqueta} onChange={(v) => actualizar({ etiqueta: v })} />
@@ -177,7 +210,7 @@ export default function ConfiguracionSurge() {
             </>}
           </div>}
         </EditorLista>
-        <EditorLista titulo="Documentos" filas={version.documentos} onChange={(v) => cambiar("documentos", v)} crear={() => ({ clave: "", etiqueta: "", formatos: ["application/pdf"], limite_mb: 20 })}>
+        <EditorLista bloqueado={guardando || Boolean(version.publicada_en)} titulo="Documentos" filas={version.documentos} onChange={(v) => cambiar("documentos", v)} crear={() => ({ clave: "", etiqueta: "", formatos: ["application/pdf"], limite_mb: 20 })}>
           {(doc, actualizar) => <div className="grid gap-3 sm:grid-cols-2">
             <Texto label="Clave" value={doc.clave} onChange={(v) => actualizar({ clave: v })} />
             <Texto label="Etiqueta" value={doc.etiqueta} onChange={(v) => actualizar({ etiqueta: v })} />
@@ -187,7 +220,7 @@ export default function ConfiguracionSurge() {
             <Casilla label="Documento obligatorio" checked={doc.obligatorio} onChange={(v) => actualizar({ obligatorio: v })} />
           </div>}
         </EditorLista>
-        <EditorLista titulo="Ítems y montos" filas={version.items} onChange={(v) => cambiar("items", v)} crear={() => ({ clave: "", tipo: "sesion" })}>
+        <EditorLista bloqueado={guardando || Boolean(version.publicada_en)} titulo="Ítems y montos" filas={version.items} onChange={(v) => cambiar("items", v)} crear={() => ({ clave: "", tipo: "sesion" })}>
           {(item, actualizar) => <div className="grid gap-3 sm:grid-cols-2">
             <Texto label="Clave del ítem" value={item.clave} onChange={(v) => actualizar({ clave: v })} />
             <Eleccion label="Tipo de ítem" value={item.tipo} valores={{ medicamento: "Medicamento", dispositivo: "Dispositivo", sesion: "Sesión" }} onChange={(v) => actualizar({ tipo: v })} />
