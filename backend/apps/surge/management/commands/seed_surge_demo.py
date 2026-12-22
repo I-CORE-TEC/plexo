@@ -3,6 +3,7 @@ from datetime import date
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from apps.demo.entorno import exigir_entorno_de_prueba
 from apps.surge.models import PrestacionSurge, VersionPrestacionSurge
 
 
@@ -11,6 +12,7 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        exigir_entorno_de_prueba("seed_surge_demo")
         version = VersionPrestacionSurge
         ejemplos = (
             ("medicamento", "Medicamento crónico", version.Categoria.MEDICAMENTO, 6),

@@ -313,7 +313,7 @@ class SolicitudSurge(models.Model):
     autorizada_desde = models.DateField(null=True)
     autorizada_hasta = models.DateField(null=True)
     auditor_apelacion = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
-    apela_en_segunda_instancia = models.BooleanField(default=False)
+    apela_en_segunda_instancia = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["-creada_en", "-pk"]
