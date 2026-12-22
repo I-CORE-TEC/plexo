@@ -308,6 +308,8 @@ REST_FRAMEWORK = {
             "portal_cuenta": "20/hour",
             "portal_surge_ingreso_ip": "30/hour",
             "portal_surge_ingreso_cuenta": "10/hour",
+            "portal_surge_formulario_ip": "90/hour",
+            "portal_surge_formulario_cuenta": "40/hour",
         }.items()
     },
     # Cuántos proxies propios hay delante de Django: el nginx del frontend en
