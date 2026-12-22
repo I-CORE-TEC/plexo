@@ -8,6 +8,8 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
@@ -59,6 +61,12 @@ class IngresoSurgeView(_ConCuenta):
     permission_classes = [IdentidadValidada]
     throttle_classes = limites(ip="portal_surge_ingreso_ip", cuenta="portal_surge_ingreso_cuenta")
 
+    @extend_schema(
+        operation_id="surge_validar_afiliacion",
+        tags=["SURGE"],
+        request=IngresoSurgeSerializer,
+        responses=OpenApiTypes.OBJECT,
+    )
     def post(self, request):
         serializer = IngresoSurgeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -92,6 +100,12 @@ class FormularioSurgeSerializer(IngresoSurgeSerializer):
 class FormularioSurgeView(IngresoSurgeView):
     throttle_classes = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
 
+    @extend_schema(
+        operation_id="surge_obtener_formulario_afiliado",
+        tags=["SURGE"],
+        request=FormularioSurgeSerializer,
+        responses=OpenApiTypes.OBJECT,
+    )
     def post(self, request, prestacion_id):
         serializer = FormularioSurgeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -184,6 +198,11 @@ class SolicitudesSurgeView(_ConCuenta):
     permission_classes = [IdentidadValidada]
     throttle_classes = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
 
+    @extend_schema(
+        operation_id="surge_listar_solicitudes_afiliado",
+        tags=["SURGE"],
+        responses=OpenApiTypes.OBJECT,
+    )
     def get(self, request):
         solicitudes = (
             SolicitudSurge.objects.filter(cuenta=request.user)
@@ -191,6 +210,12 @@ class SolicitudesSurgeView(_ConCuenta):
         )
         return Response([_resumen(solicitud) for solicitud in solicitudes])
 
+    @extend_schema(
+        operation_id="surge_presentar_solicitud",
+        tags=["SURGE"],
+        request=OpenApiTypes.OBJECT,
+        responses={200: OpenApiTypes.OBJECT, 201: OpenApiTypes.OBJECT},
+    )
     def post(self, request):
         datos = request.POST if request.FILES else request.data
         entrada = PresentacionSerializer(data=datos)
@@ -223,6 +248,11 @@ class SolicitudesSurgeView(_ConCuenta):
 class AdjuntoSurgeView(_ConCuenta):
     permission_classes = [IdentidadValidada]
 
+    @extend_schema(
+        operation_id="surge_descargar_adjunto_afiliado",
+        tags=["SURGE"],
+        responses=OpenApiTypes.BINARY,
+    )
     def get(self, request, adjunto_id):
         adjunto = get_object_or_404(
             AdjuntoSurge.objects.exclude(clave__startswith="auditoria_"),
@@ -263,6 +293,11 @@ class DetalleSolicitudSurgeView(_ConCuenta):
     permission_classes = [IdentidadValidada]
     throttle_classes = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
 
+    @extend_schema(
+        operation_id="surge_detalle_solicitud_afiliado",
+        tags=["SURGE"],
+        responses=OpenApiTypes.OBJECT,
+    )
     def get(self, request, solicitud_id):
         solicitud = get_object_or_404(
             SolicitudSurge.objects.filter(cuenta=request.user).select_related("version__prestacion", "requisitos")
@@ -285,6 +320,12 @@ class DetalleSolicitudSurgeView(_ConCuenta):
             "apelaciones_disponibles": opciones_apelacion(solicitud),
         })
 
+    @extend_schema(
+        operation_id="surge_responder_solicitud_afiliado",
+        tags=["SURGE"],
+        request=RespuestaAfiliadoSerializer,
+        responses=OpenApiTypes.OBJECT,
+    )
     def post(self, request, solicitud_id):
         datos = RespuestaAfiliadoSerializer(data=request.data)
         datos.is_valid(raise_exception=True)

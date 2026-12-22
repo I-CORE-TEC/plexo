@@ -6,6 +6,8 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
@@ -47,6 +49,11 @@ class VersionSerializer(serializers.ModelSerializer):
 class PrestacionesView(APIView):
     permission_classes = [PuedeConfigurarSurge]
 
+    @extend_schema(
+        operation_id="surge_listar_prestaciones_configuradas",
+        tags=["SURGE"],
+        responses=OpenApiTypes.OBJECT,
+    )
     def get(self, request):
         prestaciones = PrestacionSurge.objects.prefetch_related("versiones")
         return Response([
@@ -61,6 +68,12 @@ class PrestacionesView(APIView):
         ])
 
     @transaction.atomic
+    @extend_schema(
+        operation_id="surge_crear_prestacion",
+        tags=["SURGE"],
+        request=OpenApiTypes.OBJECT,
+        responses={201: OpenApiTypes.OBJECT},
+    )
     def post(self, request):
         prestacion = PrestacionSerializer(data=request.data.get("prestacion", {}))
         version = VersionSerializer(data=request.data.get("version", {}))
@@ -77,6 +90,12 @@ class PrestacionesView(APIView):
 class VersionesView(APIView):
     permission_classes = [PuedeConfigurarSurge]
 
+    @extend_schema(
+        operation_id="surge_crear_version",
+        tags=["SURGE"],
+        request=VersionSerializer,
+        responses={201: VersionSerializer},
+    )
     def post(self, request, prestacion_id):
         prestacion = get_object_or_404(PrestacionSurge, pk=prestacion_id)
         serializer = VersionSerializer(data=request.data)
@@ -89,6 +108,12 @@ class VersionView(APIView):
     permission_classes = [PuedeConfigurarSurge]
 
     @transaction.atomic
+    @extend_schema(
+        operation_id="surge_editar_version",
+        tags=["SURGE"],
+        request=VersionSerializer,
+        responses=VersionSerializer,
+    )
     def put(self, request, version_id):
         version = get_object_or_404(VersionPrestacionSurge.objects.select_for_update(), pk=version_id)
         if version.publicada_en:
@@ -97,6 +122,12 @@ class VersionView(APIView):
         serializer.is_valid(raise_exception=True)
         return Response(VersionSerializer(serializer.guardar(version.prestacion)).data)
 
+    @extend_schema(
+        operation_id="surge_publicar_version",
+        tags=["SURGE"],
+        request=None,
+        responses=VersionSerializer,
+    )
     def post(self, request, version_id):
         get_object_or_404(VersionPrestacionSurge, pk=version_id)
         try:
@@ -121,7 +152,12 @@ class AvisoSerializer(serializers.ModelSerializer):
 class AvisosSurgeView(APIView):
     permission_classes = [PuedeConfigurarSurge]
 
-    def get(self, request, evento=None):
+    @extend_schema(
+        operation_id="surge_listar_avisos",
+        tags=["SURGE"],
+        responses=OpenApiTypes.OBJECT,
+    )
+    def get(self, request):
         configurados = {aviso.evento: aviso for aviso in AvisoSurge.objects.all()}
         return Response([
             {
@@ -134,7 +170,16 @@ class AvisosSurgeView(APIView):
             for codigo, nombre in AvisoSurge.Evento.choices
         ])
 
-    def put(self, request, evento=None):
+class AvisoSurgeView(APIView):
+    permission_classes = [PuedeConfigurarSurge]
+
+    @extend_schema(
+        operation_id="surge_configurar_aviso",
+        tags=["SURGE"],
+        request=AvisoSerializer,
+        responses=AvisoSerializer,
+    )
+    def put(self, request, evento):
         if evento not in AvisoSurge.Evento.values:
             raise NotFound("El evento de aviso no existe.")
         serializer = AvisoSerializer(data=request.data)
@@ -160,10 +205,21 @@ class ParametrosSerializer(serializers.ModelSerializer):
 class ParametrosSurgeView(APIView):
     permission_classes = [PuedeConfigurarSurge]
 
+    @extend_schema(
+        operation_id="surge_obtener_parametros",
+        tags=["SURGE"],
+        responses=ParametrosSerializer,
+    )
     def get(self, request):
         parametros = ParametrosSurge.objects.filter(pk=1).first()
         return Response(ParametrosSerializer(parametros).data if parametros else None)
 
+    @extend_schema(
+        operation_id="surge_guardar_parametros",
+        tags=["SURGE"],
+        request=ParametrosSerializer,
+        responses=ParametrosSerializer,
+    )
     def put(self, request):
         serializer = ParametrosSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -192,6 +248,11 @@ class RequisitosFinanciadorView(APIView):
         ):
             raise PermissionDenied("La administración del financiador gestiona sus requisitos.")
 
+    @extend_schema(
+        operation_id="surge_listar_requisitos_financiador",
+        tags=["SURGE"],
+        responses=OpenApiTypes.OBJECT,
+    )
     def get(self, request, financiador_id):
         prestaciones = PrestacionSurge.objects.prefetch_related("versiones")
         configuraciones = VersionRequisitosSurge.objects.filter(financiador_id=financiador_id)
@@ -215,6 +276,12 @@ class RequisitosFinanciadorView(APIView):
         return Response(resultado)
 
     @transaction.atomic
+    @extend_schema(
+        operation_id="surge_guardar_requisitos_financiador",
+        tags=["SURGE"],
+        request=OpenApiTypes.OBJECT,
+        responses=RequisitosSerializer,
+    )
     def post(self, request, financiador_id):
         entrada = RequisitosEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)

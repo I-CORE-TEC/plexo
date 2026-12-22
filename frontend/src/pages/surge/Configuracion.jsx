@@ -211,7 +211,7 @@ export default function ConfiguracionSurge() {
   const editarPrestacion = (clave, valor) => setEdicion((actual) => ({ ...actual, prestacion: { ...actual.prestacion, [clave]: valor } }));
   return <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 text-texto sm:px-8">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <div><Link className="text-sm text-texto-suave" to="/directorio">PLEXO</Link><h1 className="text-2xl font-bold">Configuración de SURGE</h1></div>
+      <div><Link className="text-sm text-texto-suave" to="/directorio">PLEXO</Link><h1 className="text-cifra font-bold">Configuración de SURGE</h1></div>
       {seccion === "prestaciones" && <Button disabled={guardando} onClick={() => abrir({ codigo: "", nombre: "" })}>Nueva prestación</Button>}
     </header>
     <nav aria-label="Configuración de SURGE" className="flex gap-2">

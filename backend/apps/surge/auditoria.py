@@ -7,6 +7,8 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.pagination import PageNumberPagination
@@ -69,6 +71,11 @@ def _resumen(solicitud):
 
 
 class BandejaAuditoriaSurgeView(AuditoriaSurgeView):
+    @extend_schema(
+        operation_id="surge_bandeja_auditoria",
+        tags=["SURGE"],
+        responses=OpenApiTypes.OBJECT,
+    )
     def get(self, request, financiador_id):
         solicitudes = self.solicitudes()
         estado = SolicitudSurge.Estado
@@ -127,6 +134,11 @@ def _ids_con_alerta(solicitudes, codigo):
 
 
 class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
+    @extend_schema(
+        operation_id="surge_detalle_auditoria",
+        tags=["SURGE"],
+        responses=OpenApiTypes.OBJECT,
+    )
     def get(self, request, financiador_id, solicitud_id):
         solicitud = get_object_or_404(
             precargar_alertas(self.solicitudes().select_related("afiliado", "version__prestacion"))
@@ -181,6 +193,11 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
 
 
 class AdjuntoAuditoriaSurgeView(AuditoriaSurgeView):
+    @extend_schema(
+        operation_id="surge_descargar_adjunto_auditoria",
+        tags=["SURGE"],
+        responses=OpenApiTypes.BINARY,
+    )
     def get(self, request, financiador_id, adjunto_id):
         adjunto = get_object_or_404(
             AdjuntoSurge.objects.filter(
@@ -225,6 +242,12 @@ class DecisionAuditoriaSerializer(serializers.Serializer):
 
 
 class DecisionAuditoriaSurgeView(AuditoriaSurgeView):
+    @extend_schema(
+        operation_id="surge_registrar_decision",
+        tags=["SURGE"],
+        request=DecisionAuditoriaSerializer,
+        responses=OpenApiTypes.OBJECT,
+    )
     def post(self, request, financiador_id, solicitud_id):
         datos = DecisionAuditoriaSerializer(data=request.data)
         datos.is_valid(raise_exception=True)
@@ -269,10 +292,21 @@ class CircuitoApelacionSurgeView(APIView):
             ],
         }
 
+    @extend_schema(
+        operation_id="surge_obtener_circuito_apelacion",
+        tags=["SURGE"],
+        responses=OpenApiTypes.OBJECT,
+    )
     def get(self, request, financiador_id):
         return Response(self.datos(CircuitoApelacionSurge.objects.filter(financiador_id=financiador_id).first()))
 
     @transaction.atomic
+    @extend_schema(
+        operation_id="surge_configurar_circuito_apelacion",
+        tags=["SURGE"],
+        request=CircuitoApelacionSerializer,
+        responses=OpenApiTypes.OBJECT,
+    )
     def put(self, request, financiador_id):
         serializer = CircuitoApelacionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -306,6 +340,12 @@ class SesionesExtraSerializer(serializers.Serializer):
 
 
 class SesionesExtraSurgeView(AuditoriaSurgeView):
+    @extend_schema(
+        operation_id="surge_registrar_sesiones_extra",
+        tags=["SURGE"],
+        request=SesionesExtraSerializer,
+        responses=OpenApiTypes.OBJECT,
+    )
     def post(self, request, financiador_id, solicitud_id):
         if not self.es_medica:
             raise PermissionDenied("Solo Auditoría Médica puede registrar sesiones extra.")
@@ -326,6 +366,11 @@ class EmpadronamientoSolicitudView(AuditoriaSurgeView):
         )
         return get_object_or_404(alcance.select_for_update() if bloquear else alcance, pk=solicitud_id)
 
+    @extend_schema(
+        operation_id="surge_listar_empadronamientos",
+        tags=["SURGE"],
+        responses=OpenApiTypes.OBJECT,
+    )
     def get(self, request, financiador_id, solicitud_id):
         solicitud = self._solicitud(solicitud_id)
         registros = EmpadronamientoSurge.objects.filter(afiliado=solicitud.afiliado, estado=EmpadronamientoSurge.Estado.ACEPTADO)
@@ -336,6 +381,12 @@ class EmpadronamientoSolicitudView(AuditoriaSurgeView):
         ])
 
     @transaction.atomic
+    @extend_schema(
+        operation_id="surge_vincular_empadronamiento",
+        tags=["SURGE"],
+        request=OpenApiTypes.OBJECT,
+        responses=OpenApiTypes.OBJECT,
+    )
     def put(self, request, financiador_id, solicitud_id):
         solicitud = self._solicitud(solicitud_id, bloquear=True)
         empadronamiento_id = serializers.IntegerField(min_value=1).run_validation(request.data.get("empadronamiento_id"))
