@@ -23,6 +23,7 @@ stateDiagram-v2
     P --> R: Auditor rechaza con motivo
     C --> A: Afiliado confirma lo autorizado
     C --> E: Afiliado apela un ítem habilitado
+    R --> E: Afiliado apela un rechazo con intentos disponibles
     E --> A: Auditor autoriza el pedido completo
     E --> C: Auditor mantiene o modifica la autorización parcial
     E --> R: Auditor rechaza con motivo
@@ -50,7 +51,8 @@ del correo del [#412]. Validar esta decisión con OSTEL. WhatsApp queda
 suspendido según el [#412].
 
 Una autorización parcial requiere confirmación según el supuesto de
-trabajo. La apelación vuelve al mismo auditor. El límite se controla por
+trabajo. La apelación vuelve al mismo auditor por defecto. El [#415] permite que
+el financiador configure una segunda instancia externa. El límite se controla por
 ítem y el historial conserva lo pedido, lo autorizado y su motivo en
 cada decisión. El rechazo requiere motivo.
 
@@ -78,6 +80,27 @@ una autorización parcial y el afiliado ya agotó sus intentos. El
 borrador permite confirmar lo autorizado y aplica el límite por ítem a
 nuevas apelaciones.
 
+## Dependencias para implementación y publicación
+
+| Issue | Requiere |
+| --- | --- |
+| [#404], #405, #406, #407 y #408 | Sin predecesor declarado |
+| #409 | #405 |
+| #410 | #405, #407, #408 y #409 |
+| [#411] | #410 para implementar y [#404] para cerrar |
+| [#412] y #414 | [#411] |
+| #413 | [#411] y #406 |
+| [#415] y #416 | #413 |
+| #417 | Confirmación externa sobre el formato, canal y acceso |
+| #418 | #417 y #413 |
+
+La [épica #403] agrupa el trabajo. El criterio de aceptación del [#404]
+pide un enlace de T4 a este archivo publicado. Al publicar, agregar en
+el [#411] el enlace al documento en GitHub. Los demás issues declaran
+sus dependencias en sus descripciones.
+
+[épica #403]: https://github.com/I-CORE-TEC/plexo/issues/403
+[#415]: https://github.com/I-CORE-TEC/plexo/issues/415
 [#404]: https://github.com/I-CORE-TEC/plexo/issues/404
 [#411]: https://github.com/I-CORE-TEC/plexo/issues/411
 [#412]: https://github.com/I-CORE-TEC/plexo/issues/412
