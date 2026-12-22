@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { guardarArchivo, mensajePortal, portal } from "@/api/portal";
@@ -8,6 +8,7 @@ import { Alerta, Aviso, Exito } from "./comun";
 import { Boton, Cabecera, Campo, CLASE_CAMPO, Tarjeta } from "./ui";
 
 export function Surge() {
+  const qc = useQueryClient();
   const [documento, setDocumento] = useState("");
   const [numero, setNumero] = useState("");
   const [filtro, setFiltro] = useState("");
@@ -37,6 +38,9 @@ export function Surge() {
       setRecibida(solicitud.numero);
       setNueva(false);
       formulario.reset();
+      qc.setQueryData(["portal", "surge-solicitudes"], (listado) =>
+        [solicitud, ...(listado ?? []).filter((anterior) => anterior.id !== solicitud.id)].slice(0, 100)
+      );
       void solicitudes.refetch();
     }}
   />;
