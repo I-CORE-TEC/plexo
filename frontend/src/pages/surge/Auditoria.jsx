@@ -127,6 +127,10 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
           </div>)}
         </div>)}
       </Card>
+      {solicitud.avisos.length > 0 && <Card className="space-y-2 p-4">
+        <h2 className="font-semibold">Avisos por correo</h2>
+        {solicitud.avisos.map((aviso) => <p key={aviso.id}>{aviso.evento} · {aviso.estado} · {mostrarFecha(aviso.fecha)}</p>)}
+      </Card>}
       <Card className="space-y-3 p-4">
         <h2 className="font-semibold">Adjuntos</h2>
         {descargar.isError && <EstadoError error={descargar.error} />}

@@ -10,6 +10,7 @@ from rest_framework.exceptions import ValidationError
 
 from apps.financiadores.auditoria_parametros import sumar_dias_habiles
 
+from .avisos import EVENTOS_ESTADO, programar_aviso
 from .configuracion import items_prestacion
 from .models import EventoSolicitudSurge, ParametrosSurge, SolicitudSurge
 from .solicitudes import ConfiguracionIncompleta, ConflictoEnvio
@@ -127,6 +128,7 @@ def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=No
         solicitud=solicitud, auditor=auditor, cuenta=cuenta, accion=accion,
         estado_anterior=anterior, estado_resultante=destino, motivo=motivo, cantidades=cantidades,
     )
+    programar_aviso(solicitud, EVENTOS_ESTADO.get(destino))
     return solicitud
 
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate, useParams } from "react-router-dom";
 
 import { guardarArchivo, mensajePortal, portal } from "@/api/portal";
 
@@ -283,4 +284,11 @@ function DetalleSolicitud({ id, volver }) {
       {respuesta.isError && <Alerta>{mensajePortal(respuesta.error, "No pudimos guardar la respuesta.")}</Alerta>}
     </>}
   </div>;
+}
+
+
+export function EnlaceSolicitudSurge() {
+  const { solicitudId } = useParams();
+  const navegar = useNavigate();
+  return <DetalleSolicitud key={solicitudId} id={solicitudId} volver={() => navegar("/mi/surge")} />;
 }

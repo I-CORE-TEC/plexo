@@ -11,7 +11,7 @@ import { Estudios } from "./Estudios";
 import { Continuar, MiCuenta, ValidarIdentidad } from "./Identidad";
 import { Inicio } from "./Inicio";
 import { Llamado } from "./Llamado";
-import { Surge } from "./Surge";
+import { EnlaceSolicitudSurge, Surge } from "./Surge";
 import { DetalleTicket, MisTickets, NuevoTicket } from "./Tickets";
 import { DetalleTurno, MisTurnos } from "./Turnos";
 
@@ -48,6 +48,7 @@ export default function Portal() {
         <Route path="turnos/:id" element={<DetalleTurno />} />
         <Route path="estudios" element={<Estudios />} />
         <Route path="surge" element={<Surge />} />
+        <Route path="surge/solicitudes/:solicitudId" element={<EnlaceSolicitudSurge />} />
         <Route path="cobertura" element={<Cobertura />} />
         <Route path="tickets" element={<MisTickets />} />
         <Route path="tickets/nuevo" element={<NuevoTicket />} />

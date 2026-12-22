@@ -18,9 +18,10 @@ from apps.financiadores.auditoria_parametros import sumar_dias_habiles
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 from apps.portal.models import CuentaPaciente
 
+from .avisos import programar_aviso
 from .configuracion import FORMATO_DOCX, FORMATOS_DOCUMENTO, LIMITE_DOCUMENTO_MB, items_prestacion
 from .forms import EXTENSIONES_POR_FORMATO, formulario_afiliado
-from .models import AdjuntoSurge, EventoSolicitudSurge, ParametrosSurge, SolicitudSurge, VersionRequisitosSurge
+from .models import AdjuntoSurge, AvisoSurge, EventoSolicitudSurge, ParametrosSurge, SolicitudSurge, VersionRequisitosSurge
 
 log = logging.getLogger(__name__)
 
@@ -118,6 +119,7 @@ def presentar(*, cuenta, afiliacion, version, requisitos, clave_envio, datos, ar
                     solicitud=solicitud, clave=clave, nombre=PurePosixPath(archivo.name).name[:255],
                     ruta=ruta, content_type=tipo, tamano=tamano, vencimiento=vencimientos.get(clave),
                 )
+            programar_aviso(solicitud, AvisoSurge.Evento.RECIBIDA)
             return solicitud, True
     except Exception:
         for ruta in rutas_guardadas:

@@ -167,3 +167,34 @@ class AuditoriaSurgeTests(Base):
         evento = portal.get(f"{url}{solicitud.pk}/").data["historial"][-1]
         self.assertEqual([item["autorizado"] for item in evento["cantidades"]["items"]], ["6.0000", "8.0000", "0.0000"])
         self.assertEqual(evento["cantidades"]["items"][2]["motivo"], "Fuera de cobertura")
+
+    def test_aviso_configurable_sale_despues_de_guardar_y_no_incluye_motivo(self):
+        from django.core import mail
+        from .models import AvisoSurge, EnvioAvisoSurge, ParametrosSurge
+
+        ParametrosSurge.objects.create(
+            dias_habiles_auditor=5, dias_responder_observacion=10,
+            dias_confirmar_o_apelar=7, apelaciones_por_item=1, meses_presentar_reintegro=18,
+        )
+        AvisoSurge.objects.create(
+            evento=AvisoSurge.Evento.OBSERVADA, activo=True,
+            asunto="Actualización de cobertura", plantilla="Estado: {estado}\n{enlace}",
+        )
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        base = f"/api/surge/auditoria/{self.a.pk}/solicitudes/{self.propia.pk}/"
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            respuesta = self.cliente_institucional.post(base + "decision/", {
+                "accion": "observar", "motivo": "Diagnóstico sintético reservado",
+            })
+            self.assertEqual(respuesta.status_code, 200, respuesta.data)
+            self.assertEqual(len(mail.outbox), 0)
+            self.assertEqual(self.propia.avisos.get().estado, EnvioAvisoSurge.Estado.PENDIENTE)
+        self.assertEqual(len(callbacks), 1)
+        self.assertEqual(self.propia.avisos.get().estado, EnvioAvisoSurge.Estado.ENVIADO)
+        self.assertEqual(mail.outbox[0].to, [self.cuenta.email])
+        self.assertIn("Estado: Observado", mail.outbox[0].body)
+        self.assertIn(f"/mi/surge/solicitudes/{self.propia.pk}", mail.outbox[0].body)
+        self.assertNotIn("Diagnóstico", mail.outbox[0].body)
+        detalle = self.cliente_institucional.get(base)
+        self.assertEqual(detalle.data["avisos"][0]["estado"], "Enviado")

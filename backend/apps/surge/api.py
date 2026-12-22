@@ -2,10 +2,11 @@ from django.core.exceptions import ValidationError as ErrorModelo
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import PrestacionSurge, VersionPrestacionSurge
+from .models import AvisoSurge, PrestacionSurge, VersionPrestacionSurge
 from .permisos import PuedeConfigurarSurge
 
 
@@ -98,3 +99,39 @@ class VersionView(APIView):
             detalle = error.message_dict if hasattr(error, "error_dict") else {"detail": error.messages}
             raise serializers.ValidationError(detalle) from error
         return Response(VersionSerializer(version).data)
+
+
+class AvisoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AvisoSurge
+        fields = ("activo", "asunto", "plantilla")
+
+    def validate_asunto(self, asunto):
+        if "\n" in asunto or "\r" in asunto:
+            raise serializers.ValidationError("El asunto debe estar en una sola línea.")
+        return asunto
+
+
+class AvisosSurgeView(APIView):
+    permission_classes = [PuedeConfigurarSurge]
+
+    def get(self, request, evento=None):
+        configurados = {aviso.evento: aviso for aviso in AvisoSurge.objects.all()}
+        return Response([
+            {
+                "evento": codigo, "nombre": nombre,
+                **AvisoSerializer(configurados.get(codigo) or AvisoSurge(
+                    evento=codigo, asunto="Actualización de tu solicitud",
+                    plantilla="Estado: {estado}\n\nConsultá tu solicitud: {enlace}",
+                )).data,
+            }
+            for codigo, nombre in AvisoSurge.Evento.choices
+        ])
+
+    def put(self, request, evento=None):
+        if evento not in AvisoSurge.Evento.values:
+            raise NotFound("El evento de aviso no existe.")
+        serializer = AvisoSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        aviso, _ = AvisoSurge.objects.update_or_create(evento=evento, defaults=serializer.validated_data)
+        return Response(AvisoSerializer(aviso).data)

@@ -340,3 +340,19 @@ class EventoSolicitudSurge(models.Model):
                 name="surge_evento_un_autor",
             ),
         ]
+
+
+class EnvioAvisoSurge(models.Model):
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        ENVIADO = "enviado", "Enviado"
+        ERROR = "error", "Error de envío"
+
+    solicitud = models.ForeignKey(SolicitudSurge, on_delete=models.PROTECT, related_name="avisos")
+    evento = models.CharField(max_length=20, choices=AvisoSurge.Evento)
+    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PENDIENTE)
+    creado_en = models.DateTimeField(auto_now_add=True)
+    procesado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["creado_en", "pk"]

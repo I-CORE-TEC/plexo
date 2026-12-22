@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from apps.auditoria.models import AccesoClinico
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 
+from .avisos import historial_avisos
 from .estados import aplicar, cantidad_pedida, historial, items_pedidos
 from .models import AdjuntoSurge, SolicitudSurge
 from .permisos import puede_auditar_surge
@@ -84,7 +85,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
     def get(self, request, financiador_id, solicitud_id):
         solicitud = get_object_or_404(
             self.solicitudes().select_related("afiliado", "version__prestacion", "requisitos")
-            .prefetch_related("adjuntos", "historial"), pk=solicitud_id,
+            .prefetch_related("adjuntos", "historial", "avisos"), pk=solicitud_id,
         )
         config = solicitud.requisitos or solicitud.version
         campos = {f"campo_{campo['clave']}": campo for campo in config.campos}
@@ -98,6 +99,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
             "cantidad_pedida": cantidad_pedida(solicitud),
             "items_pedidos": items_pedidos(solicitud),
             "historial": historial(solicitud),
+            "avisos": historial_avisos(solicitud),
             "version_requisitos": solicitud.requisitos.numero if solicitud.requisitos else None,
             "respuestas": [
                 {"clave": clave, "etiqueta": campos[clave].get("etiqueta") or campos[clave]["clave"], "valor": valor}

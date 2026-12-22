@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
-import { Badge, Button, Card, Field, Input, Select } from "@/components/ui";
+import { Badge, Button, Card, Field, Input, Select, Textarea } from "@/components/ui";
 import { EstadoError, Skeleton } from "@/components/ui/estados";
 
 const URL = "/surge/configuracion";
@@ -161,6 +161,7 @@ export default function ConfiguracionSurge() {
   const [filtro, setFiltro] = useState("");
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
+  const [seccion, setSeccion] = useState("prestaciones");
   const catalogo = useQuery({ queryKey: ["surge-configuracion"], queryFn: () => api.get(`${URL}/prestaciones/`), retry: false });
 
   function abrir(prestacion, version = nuevaVersion(), nueva = false) {
@@ -211,8 +212,13 @@ export default function ConfiguracionSurge() {
   return <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 text-texto sm:px-8">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><Link className="text-sm text-texto-suave" to="/directorio">PLEXO</Link><h1 className="text-2xl font-bold">Configuración de SURGE</h1></div>
-      <Button disabled={guardando} onClick={() => abrir({ codigo: "", nombre: "" })}>Nueva prestación</Button>
+      {seccion === "prestaciones" && <Button disabled={guardando} onClick={() => abrir({ codigo: "", nombre: "" })}>Nueva prestación</Button>}
     </header>
+    <nav aria-label="Configuración de SURGE" className="flex gap-2">
+      <Button variant="secondary" aria-pressed={seccion === "prestaciones"} onClick={() => setSeccion("prestaciones")}>Prestaciones</Button>
+      <Button variant="secondary" aria-pressed={seccion === "avisos"} onClick={() => setSeccion("avisos")}>Avisos por correo</Button>
+    </nav>
+    {seccion === "avisos" ? <ConfiguracionAvisos /> : <>
     <Card className="space-y-3 p-4">
       <Texto label="Buscar prestación" value={filtro} onChange={setFiltro} />
       {catalogo.data.filter((p) => `${p.nombre} ${p.codigo}`.toLocaleLowerCase().includes(filtro.toLocaleLowerCase())).map((p) =>
@@ -303,5 +309,51 @@ export default function ConfiguracionSurge() {
           </>}
       </div>
     </Card>}
+    </>}
   </main>;
+}
+
+
+function ConfiguracionAvisos() {
+  const avisos = useQuery({ queryKey: ["surge-avisos"], queryFn: () => api.get(`${URL}/avisos/`), retry: false });
+  if (avisos.isPending) return <Skeleton className="h-32" />;
+  if (avisos.isError) return <EstadoError error={avisos.error} onReintentar={avisos.refetch} />;
+  return <section className="grid gap-4 sm:grid-cols-2">
+    {avisos.data.map((aviso) => <EditorAviso key={aviso.evento} aviso={aviso} />)}
+  </section>;
+}
+
+function EditorAviso({ aviso }) {
+  const qc = useQueryClient();
+  const [edicion, setEdicion] = useState(aviso);
+  const guardado = useMutation({
+    mutationFn: (datos) => api.put(`${URL}/avisos/${aviso.evento}/`, datos),
+    onSuccess: (datos) => {
+      const actual = { ...aviso, ...datos };
+      setEdicion(actual);
+      qc.setQueryData(["surge-avisos"], (previos) => previos?.map((fila) => fila.evento === aviso.evento ? actual : fila));
+    },
+  });
+  const cambiar = (clave, valor) => {
+    guardado.reset();
+    setEdicion((previo) => ({ ...previo, [clave]: valor }));
+  };
+  return <Card className="space-y-3 p-4">
+    <h2 className="font-semibold">{aviso.nombre}</h2>
+    <form className="space-y-3" onSubmit={(evento) => {
+      evento.preventDefault();
+      guardado.mutate(edicion);
+    }}>
+      <fieldset className="space-y-3" disabled={guardado.isPending}>
+        <Casilla label="Aviso activo" checked={edicion.activo} onChange={(valor) => cambiar("activo", valor)} />
+        <Texto label="Asunto" value={edicion.asunto} maxLength={160} required onChange={(valor) => cambiar("asunto", valor)} />
+        <Field label="Mensaje" hint="Variables disponibles: {estado} y {enlace}.">
+          <Textarea aria-label="Mensaje" value={edicion.plantilla} required onChange={(evento) => cambiar("plantilla", evento.target.value)} />
+        </Field>
+      </fieldset>
+      {guardado.isError && <EstadoError error={guardado.error} />}
+      {guardado.isSuccess && <p role="status" className="text-sm">Aviso guardado.</p>}
+      <Button type="submit" disabled={guardado.isPending}>Guardar aviso</Button>
+    </form>
+  </Card>;
 }
