@@ -52,7 +52,10 @@ suspendido según el [#412].
 
 Una autorización parcial requiere confirmación según el supuesto de
 trabajo. La apelación vuelve al mismo auditor por defecto. El [#415] permite que
-el financiador configure una segunda instancia externa. El límite se controla por
+el financiador configure una segunda instancia externa en **Circuito de
+apelaciones**. Esa instancia usa cuentas activas de PLEXO vinculadas al
+financiador. Si no hay otro integrante habilitado, la apelación vuelve
+al auditor de la decisión. El límite se controla por
 ítem y el historial conserva lo pedido, lo autorizado y su motivo en
 cada decisión. El rechazo requiere motivo.
 

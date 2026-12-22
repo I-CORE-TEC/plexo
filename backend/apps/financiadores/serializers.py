@@ -65,6 +65,7 @@ class FinanciadorSerializer(serializers.ModelSerializer):
     consulta_historia_clinica = serializers.SerializerMethodField()
     consulta_prescripciones = serializers.SerializerMethodField()
     audita_surge = serializers.SerializerMethodField()
+    configura_apelaciones_surge = serializers.SerializerMethodField()
     acceso_padron_salud = serializers.SerializerMethodField()
     acceso_padron_cobranza = serializers.SerializerMethodField()
     gestiona_permisos_padron = serializers.SerializerMethodField()
@@ -73,7 +74,7 @@ class FinanciadorSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = models.Financiador
-        fields = ["id", "nombre", "tipo", "activo", "rol", "puede_designar_admin_inicial", "resuelve_autorizaciones", "carga_solicitudes_manuales", "consulta_historia_clinica", "consulta_prescripciones", "audita_surge", "planes_activos", "convenios_vigentes", "acceso_padron_salud", "acceso_padron_cobranza", "gestiona_permisos_padron"]
+        fields = ["id", "nombre", "tipo", "activo", "rol", "puede_designar_admin_inicial", "resuelve_autorizaciones", "carga_solicitudes_manuales", "consulta_historia_clinica", "consulta_prescripciones", "audita_surge", "configura_apelaciones_surge", "planes_activos", "convenios_vigentes", "acceso_padron_salud", "acceso_padron_cobranza", "gestiona_permisos_padron"]
 
     def get_puede_designar_admin_inicial(self, obj) -> bool:
         from .permisos import puede_designar_admin_inicial
@@ -92,10 +93,18 @@ class FinanciadorSerializer(serializers.ModelSerializer):
         return puede_padron_protegido(self.context["request"].user, obj.pk, "cobranza")
 
     def get_audita_surge(self, obj) -> bool:
-        from apps.surge.permisos import puede_auditar_surge
+        from apps.surge.permisos import puede_auditar_surge, puede_auditar_surge_segunda_instancia
 
         request = self.context.get("request")
-        return bool(request and not getattr(request, "simulacion", None) and puede_auditar_surge(request.user, obj.pk))
+        return bool(request and not getattr(request, "simulacion", None) and (
+            puede_auditar_surge(request.user, obj.pk) or puede_auditar_surge_segunda_instancia(request.user, obj.pk)
+        ))
+
+    def get_configura_apelaciones_surge(self, obj) -> bool:
+        from apps.surge.permisos import puede_configurar_apelaciones
+
+        request = self.context.get("request")
+        return bool(request and not getattr(request, "simulacion", None) and puede_configurar_apelaciones(request.user, obj.pk))
 
     def get_consulta_prescripciones(self, obj) -> bool:
         from .permisos import puede_consultar_prescripciones

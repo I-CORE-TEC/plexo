@@ -1,5 +1,6 @@
 """Bandeja clínica y acceso a adjuntos de solicitudes de un financiador."""
 
+from django.db import transaction
 from django.db.models import Count, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
@@ -14,12 +15,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.auditoria.models import AccesoClinico
+from apps.financiadores.models import MembresiaFinanciador
+from apps.financiadores.permisos import plataforma
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 
 from .avisos import historial_avisos
 from .estados import aplicar, cantidad_pedida, historial, items_para_decidir
-from .models import AdjuntoSurge, SolicitudSurge
-from .permisos import puede_auditar_surge
+from .models import AdjuntoSurge, CircuitoApelacionSurge, SolicitudSurge
+from .permisos import puede_auditar_surge, puede_auditar_surge_segunda_instancia, puede_configurar_apelaciones
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -29,15 +32,26 @@ class AuditoriaSurgeView(APIView):
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
         self.financiador_id = kwargs["financiador_id"]
-        if getattr(request, "simulacion", None) is not None or not puede_auditar_surge(
-            request.user, self.financiador_id
-        ):
-            raise PermissionDenied("Se requiere la designación de Auditoría Médica de este financiador.")
+        if getattr(request, "simulacion", None) is not None:
+            raise PermissionDenied("Auditoría SURGE requiere una sesión propia.")
+        self.es_medica = puede_auditar_surge(request.user, self.financiador_id)
+        self.es_segunda = puede_auditar_surge_segunda_instancia(request.user, self.financiador_id)
+        if not (self.es_medica or self.es_segunda):
+            raise PermissionDenied("Se requiere una designación de auditoría de este financiador.")
 
     def solicitudes(self):
-        return SolicitudSurge.objects.filter(afiliado__financiador_id=self.financiador_id).filter(
-            ~Q(estado=SolicitudSurge.Estado.APELACION) | Q(auditor_apelacion=self.request.user)
-        )
+        apelacion = Q(estado=SolicitudSurge.Estado.APELACION)
+        alcance = Q(pk__in=[])
+        if self.es_medica:
+            alcance |= ~apelacion | (apelacion & Q(
+                apela_en_segunda_instancia=False, auditor_apelacion=self.request.user,
+            ))
+        if self.es_segunda:
+            alcance |= apelacion & (
+                (Q(apela_en_segunda_instancia=True) & ~Q(auditor_apelacion=self.request.user))
+                | Q(apela_en_segunda_instancia=False, auditor_apelacion=self.request.user)
+            )
+        return SolicitudSurge.objects.filter(afiliado__financiador_id=self.financiador_id).filter(alcance)
 
 
 def _resumen(solicitud):
@@ -46,6 +60,7 @@ def _resumen(solicitud):
         "afiliado": solicitud.afiliado.nombre, "numero_afiliado": solicitud.afiliado.numero,
         "prestacion": solicitud.version.prestacion.nombre,
         "estado": solicitud.estado, "estado_etiqueta": solicitud.get_estado_display(),
+        "segunda_instancia": solicitud.apela_en_segunda_instancia,
         "plazo_auditoria": solicitud.plazo_auditoria, "plazo_afiliado": solicitud.plazo_afiliado,
     }
 
@@ -157,3 +172,64 @@ class DecisionAuditoriaSurgeView(AuditoriaSurgeView):
             auditor=request.user, **datos.validated_data,
         )
         return Response(_resumen(solicitud))
+
+
+class CircuitoApelacionSerializer(serializers.Serializer):
+    segunda_instancia_activa = serializers.BooleanField()
+    integrantes = serializers.ListField(child=serializers.IntegerField(min_value=1), max_length=100)
+
+
+@method_decorator(never_cache, name="dispatch")
+class CircuitoApelacionSurgeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        self.financiador_id = kwargs["financiador_id"]
+        if getattr(request, "simulacion", None) is not None or not puede_configurar_apelaciones(
+            request.user, self.financiador_id
+        ):
+            raise PermissionDenied("Solo la administración de este financiador puede configurar Auditoría 2.")
+
+    def integrantes_elegibles(self):
+        return MembresiaFinanciador.objects.filter(
+            financiador_id=self.financiador_id, activo=True, usuario__is_active=True, usuario__is_superuser=False,
+        ).select_related("usuario").order_by("usuario__apellido", "usuario__nombre", "usuario_id")
+
+    def datos(self, configuracion):
+        return {
+            "segunda_instancia_activa": bool(configuracion and configuracion.segunda_instancia_activa),
+            "integrantes": list(configuracion.integrantes.values_list("pk", flat=True)) if configuracion else [],
+            "elegibles": [
+                {"id": miembro.usuario_id, "nombre": miembro.usuario.nombre_completo}
+                for miembro in self.integrantes_elegibles() if not plataforma(miembro.usuario)
+            ],
+        }
+
+    def get(self, request, financiador_id):
+        return Response(self.datos(CircuitoApelacionSurge.objects.filter(financiador_id=financiador_id).first()))
+
+    @transaction.atomic
+    def put(self, request, financiador_id):
+        serializer = CircuitoApelacionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        activa = serializer.validated_data["segunda_instancia_activa"]
+        integrantes = set(serializer.validated_data["integrantes"])
+        configuracion, _ = CircuitoApelacionSurge.objects.select_for_update().get_or_create(financiador_id=financiador_id)
+        elegibles = {
+            miembro.usuario_id for miembro in self.integrantes_elegibles() if not plataforma(miembro.usuario)
+        }
+        if integrantes - elegibles:
+            raise serializers.ValidationError({"integrantes": "Seleccioná cuentas activas del financiador."})
+        if activa and not integrantes:
+            raise serializers.ValidationError({"integrantes": "Elegí al menos un integrante para Auditoría 2."})
+        pendientes = SolicitudSurge.objects.filter(
+            afiliado__financiador_id=financiador_id, estado=SolicitudSurge.Estado.APELACION,
+            apela_en_segunda_instancia=True,
+        ).values_list("auditor_apelacion_id", flat=True).distinct()
+        if any(not integrantes - {auditor_id} for auditor_id in pendientes):
+            raise serializers.ValidationError({"integrantes": "Dejá un integrante habilitado para cada apelación en curso."})
+        configuracion.segunda_instancia_activa = activa
+        configuracion.save(update_fields=["segunda_instancia_activa"])
+        configuracion.integrantes.set(integrantes)
+        return Response(self.datos(configuracion))

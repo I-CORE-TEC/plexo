@@ -100,6 +100,7 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
     {solicitud && <>
       <header className="space-y-1">
         <Badge>{solicitud.estado_etiqueta}</Badge>
+        {solicitud.segunda_instancia && <Badge>Auditoría 2</Badge>}
         <h1 className="text-cifra font-bold">{solicitud.numero} · {solicitud.prestacion}</h1>
         <p>{solicitud.afiliado} · {solicitud.numero_afiliado}</p>
         <p className="text-sm text-texto-suave">Formulario v{solicitud.version}

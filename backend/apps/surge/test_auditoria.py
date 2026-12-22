@@ -276,3 +276,48 @@ class AuditoriaSurgeTests(Base):
                 self.assertEqual(b"".join(descarga.streaming_content), b"%PDF-1.4")
                 self.assertEqual(reenviar(b"%PDF-1.4").status_code, 409)
                 self.assertEqual(self.propia.adjuntos.count(), 1)
+
+    def test_auditoria_2_recibe_solo_apelaciones_de_su_financiador(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import ParametrosSurge
+
+        ParametrosSurge.objects.create(
+            dias_habiles_auditor=5, dias_responder_observacion=10,
+            dias_confirmar_o_apelar=7, apelaciones_por_item=1, meses_presentar_reintegro=18,
+        )
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        usuarios = get_user_model().objects
+        administracion = usuarios.create_user("admin-surge@example.test", nombre="Administración")
+        externo = usuarios.create_user("externo-surge@example.test", nombre="Auditor externo")
+        MembresiaFinanciador.objects.create(financiador=self.a, usuario=administracion, rol="admin")
+        MembresiaFinanciador.objects.create(financiador=self.a, usuario=externo, rol="auditor")
+        cliente_admin, cliente_externo = APIClient(), APIClient()
+        cliente_admin.force_authenticate(administracion)
+        cliente_externo.force_authenticate(externo)
+        base = f"/api/surge/auditoria/{self.a.pk}"
+        config = f"{base}/circuito-apelaciones/"
+        self.assertEqual(cliente_admin.put(config, {"segunda_instancia_activa": True, "integrantes": [externo.pk]}).status_code, 200)
+        self.assertEqual(cliente_externo.get(config).status_code, 403)
+        self.assertEqual(cliente_externo.get(f"{base}/solicitudes/").data["results"], [])
+        original = self.cliente_institucional
+        decision = f"{base}/solicitudes/{self.propia.pk}/decision/"
+        self.assertEqual(original.post(decision, {"accion": "autorizar", "cantidad": "6", "motivo": "Primera evaluación"}).status_code, 200)
+        afiliado = self.cliente(self.cuenta)
+        with TemporaryDirectory() as temporal, patch(
+            "apps.surge.solicitudes.almacenamiento", return_value=FileSystemStorage(location=temporal),
+        ):
+            apelacion = afiliado.post(f"/api/mi/surge/solicitudes/{self.propia.pk}/", {
+                "accion": "apelar", "item_apelado": "__prestacion__", "motivo": "Informe ampliado",
+                "adjuntos": [SimpleUploadedFile("informe.pdf", b"%PDF-1.4", "application/pdf")],
+            }, format="multipart")
+        self.assertEqual(apelacion.status_code, 200, apelacion.data)
+        self.assertEqual(original.post(decision, {"accion": "autorizar", "cantidad": "10"}).status_code, 404)
+        resultados = cliente_externo.get(f"{base}/solicitudes/").data["results"]
+        self.assertEqual([fila["id"] for fila in resultados], [self.propia.pk])
+        self.assertTrue(resultados[0]["segunda_instancia"])
+        self.assertEqual(cliente_externo.get(f"/api/surge/auditoria/{self.b.pk}/solicitudes/").status_code, 403)
+        sin_integrante = cliente_admin.put(config, {"segunda_instancia_activa": False, "integrantes": []})
+        self.assertEqual(sin_integrante.status_code, 400)
+        self.assertEqual(cliente_externo.post(decision, {"accion": "autorizar", "cantidad": "10"}).status_code, 200)
+        self.assertEqual(cliente_externo.get(f"{base}/solicitudes/").data["results"], [])

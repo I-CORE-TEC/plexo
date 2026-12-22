@@ -12,7 +12,8 @@ from apps.financiadores.auditoria_parametros import sumar_dias_habiles
 
 from .avisos import EVENTOS_ESTADO, programar_aviso
 from .configuracion import items_prestacion
-from .models import EventoSolicitudSurge, ParametrosSurge, SolicitudSurge
+from .models import CircuitoApelacionSurge, EventoSolicitudSurge, ParametrosSurge, SolicitudSurge
+from .permisos import integrantes_auditoria_2, puede_auditar_surge_segunda_instancia
 from .solicitudes import ConfiguracionIncompleta, ConflictoEnvio, archivos_privados
 
 E = SolicitudSurge.Estado
@@ -153,6 +154,13 @@ def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=No
         if opcion is None:
             raise ConflictoEnvio("Este ítem no tiene una apelación disponible.")
         cantidades = {"item_apelado": item_apelado, "nombre_item_apelado": opcion["nombre"]}
+        financiador_id = solicitud.afiliado.financiador_id
+        circuito = CircuitoApelacionSurge.objects.select_for_update().filter(financiador_id=financiador_id).first()
+        # La segunda instancia revisa decisiones del auditor original desde una cuenta distinta.
+        solicitud.apela_en_segunda_instancia = bool(
+            circuito and circuito.segunda_instancia_activa
+            and integrantes_auditoria_2(financiador_id).exclude(usuario_id=anterior_decision.auditor_id).exists()
+        )
         solicitud.auditor_apelacion_id = anterior_decision.auditor_id
     elif accion in {"autorizar", "rechazar"} and pedidos:
         if accion == "rechazar":
@@ -183,11 +191,20 @@ def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=No
     vencimiento = solicitud.plazo_afiliado
     if accion in {"reenviar", "confirmar"} and vencimiento and ahora > vencimiento:
         raise ConflictoEnvio("El plazo para responder venció. Contactá con tu obra social.")
-    if anterior == E.APELACION and (auditor is None or auditor.pk != solicitud.auditor_apelacion_id):
-        raise ConflictoEnvio("La apelación debe resolverla el auditor asignado.")
+    if anterior == E.APELACION:
+        if solicitud.apela_en_segunda_instancia:
+            habilitado = (
+                auditor is not None and auditor.pk != solicitud.auditor_apelacion_id
+                and puede_auditar_surge_segunda_instancia(auditor, solicitud.afiliado.financiador_id)
+            )
+        else:
+            habilitado = auditor is not None and auditor.pk == solicitud.auditor_apelacion_id
+        if not habilitado:
+            raise ConflictoEnvio("La apelación debe resolverla la instancia de auditoría asignada.")
     solicitud.estado = destino
     if destino != E.APELACION:
         solicitud.auditor_apelacion = None
+        solicitud.apela_en_segunda_instancia = False
     solicitud.plazo_afiliado = None
     if destino in (E.OBSERVADO, E.CONFIRMACION, E.RECHAZADO, E.PENDIENTE, E.APELACION):
         parametros = ParametrosSurge.objects.first()
@@ -200,7 +217,7 @@ def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=No
         else:
             solicitud.plazo_afiliado = ahora + timedelta(days=parametros.dias_confirmar_o_apelar)
 
-    solicitud.save(update_fields=["estado", "plazo_auditoria", "plazo_afiliado", "auditor_apelacion"])
+    solicitud.save(update_fields=["estado", "plazo_auditoria", "plazo_afiliado", "auditor_apelacion", "apela_en_segunda_instancia"])
     EventoSolicitudSurge.objects.create(
         solicitud=solicitud, auditor=auditor, cuenta=cuenta, accion=accion,
         estado_anterior=anterior, estado_resultante=destino, motivo=motivo, cantidades=cantidades,

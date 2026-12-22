@@ -306,6 +306,7 @@ class SolicitudSurge(models.Model):
     plazo_auditoria = models.DateTimeField()
     plazo_afiliado = models.DateTimeField(null=True)
     auditor_apelacion = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    apela_en_segunda_instancia = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-creada_en", "-pk"]
@@ -360,3 +361,9 @@ class EnvioAvisoSurge(models.Model):
 
     class Meta:
         ordering = ["creado_en", "pk"]
+
+
+class CircuitoApelacionSurge(models.Model):
+    financiador = models.OneToOneField("financiadores.Financiador", on_delete=models.PROTECT, related_name="circuito_apelacion_surge")
+    segunda_instancia_activa = models.BooleanField(default=False)
+    integrantes = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="+", blank=True)
