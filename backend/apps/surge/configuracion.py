@@ -93,3 +93,12 @@ def es_visible(fila, respuestas):
     if not condicion:
         return True
     return str(respuestas.get(condicion["campo"], "")) == condicion["valor"]
+
+
+def items_prestacion(version):
+    """Lee también versiones anteriores con ítems incompletos."""
+    base = getattr(version, "base", version)
+    return [
+        item for item in base.items
+        if isinstance(item, dict) and isinstance(item.get("clave"), str) and item["clave"].strip()
+    ]

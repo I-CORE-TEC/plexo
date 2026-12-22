@@ -121,6 +121,10 @@ function DetalleAuditoria({ id, alcance, base, volver }) {
           <p className="font-medium">{evento.estado} · {evento.actor} · {mostrarFecha(evento.fecha)}</p>
           {evento.motivo && <p className="whitespace-pre-wrap break-words">{evento.motivo}</p>}
           {evento.cantidades?.pedido && <p>Pedido: {evento.cantidades.pedido} · Autorizado: {evento.cantidades.autorizado}</p>}
+          {evento.cantidades?.items?.map((item) => <div key={item.clave} className="mt-2">
+            <p className="font-medium">{item.nombre} · Pedido {item.pedido} · Autorizado {item.autorizado}</p>
+            {item.motivo && <p className="whitespace-pre-wrap break-words">{item.motivo}</p>}
+          </div>)}
         </div>)}
       </Card>
       <Card className="space-y-3 p-4">
@@ -142,19 +146,27 @@ function DecisionAuditoria({ solicitud, base, alGuardar }) {
   const [accion, setAccion] = useState(solicitud.estado === "aceptado" ? "reabrir" : "observar");
   const [motivo, setMotivo] = useState("");
   const [cantidad, setCantidad] = useState(solicitud.cantidad_pedida ?? "");
+  const items = solicitud.items_pedidos ?? [];
+  const [decisiones, setDecisiones] = useState(() => Object.fromEntries(
+    items.map((item) => [item.clave, { cantidad: item.pedido, motivo: "" }]),
+  ));
   const decision = useMutation({
     mutationFn: (cuerpo) => api.post(`${base}/solicitudes/${solicitud.id}/decision/`, cuerpo),
     onSuccess: alGuardar,
   });
   if (!["pendiente", "aceptado"].includes(solicitud.estado)) return null;
 
-  const conCantidad = accion === "autorizar" && solicitud.cantidad_pedida != null;
+  const porItem = accion === "autorizar" && items.length > 0;
+  const conCantidad = accion === "autorizar" && !porItem && solicitud.cantidad_pedida != null;
+  function editarItem(clave, cambio) {
+    setDecisiones((previas) => ({ ...previas, [clave]: { ...previas[clave], ...cambio } }));
+  }
   const parcial = conCantidad && Number(cantidad) < Number(solicitud.cantidad_pedida);
   return <Card className="space-y-3 p-4">
     <h2 className="font-semibold">Decisión de Auditoría Médica</h2>
     <form onSubmit={(evento) => {
       evento.preventDefault();
-      decision.mutate({ accion, motivo, ...(conCantidad ? { cantidad } : {}) });
+      decision.mutate({ accion, motivo, ...(conCantidad ? { cantidad } : {}), ...(porItem ? { decisiones } : {}) });
     }} className="space-y-3">
       <Field label="Acción">
         <Select aria-label="Acción" value={accion} onChange={(evento) => setAccion(evento.target.value)} disabled={decision.isPending}>
@@ -167,6 +179,17 @@ function DecisionAuditoria({ solicitud, base, alGuardar }) {
         <Input aria-label="Cantidad autorizada" type="number" step="0.0001" min="0.0001" max={solicitud.cantidad_pedida}
           value={cantidad} required onChange={(evento) => setCantidad(evento.target.value)} disabled={decision.isPending} />
       </Field>}
+      {porItem && items.map((item) => <fieldset key={item.clave} className="space-y-2 rounded-md border border-borde p-3">
+        <legend className="font-semibold">{item.nombre} · Pedido {item.pedido}</legend>
+        <Field label="Cantidad autorizada"><Input aria-label={`Cantidad autorizada de ${item.nombre}`}
+          type="number" min="0" max={item.pedido} step="0.0001" required disabled={decision.isPending}
+          value={decisiones[item.clave].cantidad}
+          onChange={(evento) => editarItem(item.clave, { cantidad: evento.target.value })} /></Field>
+        <Field label="Motivo de la reducción o el rechazo"><Textarea aria-label={`Motivo para ${item.nombre}`}
+          required={Number(decisiones[item.clave].cantidad) < Number(item.pedido)}
+          maxLength={2000} disabled={decision.isPending} value={decisiones[item.clave].motivo}
+          onChange={(evento) => editarItem(item.clave, { motivo: evento.target.value })} /></Field>
+      </fieldset>)}
       <Field label={accion === "observar" ? "Mensaje para el afiliado" : "Motivo"}>
         <Textarea aria-label="Motivo de la decisión" value={motivo} required={accion !== "autorizar" || parcial}
           maxLength={2000} onChange={(evento) => setMotivo(evento.target.value)} disabled={decision.isPending} />

@@ -18,7 +18,7 @@ from apps.financiadores.auditoria_parametros import sumar_dias_habiles
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 from apps.portal.models import CuentaPaciente
 
-from .configuracion import FORMATO_DOCX, FORMATOS_DOCUMENTO, LIMITE_DOCUMENTO_MB
+from .configuracion import FORMATO_DOCX, FORMATOS_DOCUMENTO, LIMITE_DOCUMENTO_MB, items_prestacion
 from .forms import EXTENSIONES_POR_FORMATO, formulario_afiliado
 from .models import AdjuntoSurge, EventoSolicitudSurge, ParametrosSurge, SolicitudSurge, VersionRequisitosSurge
 
@@ -62,6 +62,9 @@ def presentar(*, cuenta, afiliacion, version, requisitos, clave_envio, datos, ar
         raise ValidationError("Hay adjuntos que no corresponden al formulario vigente.")
     if not formulario.is_valid():
         raise ValidationError(formulario.errors.get_json_data())
+    items = items_prestacion(config)
+    if items and not any(formulario.cleaned_data.get("item_" + item["clave"]) for item in items):
+        raise ValidationError({"detail": "Ingresá la cantidad de al menos un ítem."})
     reglas = {"documento_" + doc["clave"]: doc for doc in config.documentos}
     respuestas, adjuntos = {}, []
     for clave, valor in formulario.cleaned_data.items():

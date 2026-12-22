@@ -20,6 +20,7 @@ from apps.portal.red import patron_documento
 from apps.portal.views import _ConCuenta
 from apps.portal.views_datos import afiliaciones_de
 
+from .configuracion import items_prestacion
 from .estados import aplicar, historial
 from .models import AdjuntoSurge, PrestacionSurge, SolicitudSurge, VersionPrestacionSurge, VersionRequisitosSurge
 from .solicitudes import presentar
@@ -111,6 +112,7 @@ class FormularioSurgeView(IngresoSurgeView):
                 }
                 for campo in config.campos if campo["responsable"] == "afiliado"
             ],
+            "items": [{"clave": item["clave"], "nombre": item.get("nombre") or item["clave"]} for item in items_prestacion(config)],
             "documentos": [
                 {
                     clave: documento[clave]

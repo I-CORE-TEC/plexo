@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from apps.auditoria.models import AccesoClinico
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 
-from .estados import aplicar, cantidad_pedida, historial
+from .estados import aplicar, cantidad_pedida, historial, items_pedidos
 from .models import AdjuntoSurge, SolicitudSurge
 from .permisos import puede_auditar_surge
 
@@ -96,6 +96,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
             **_resumen(solicitud),
             "version": solicitud.version.numero,
             "cantidad_pedida": cantidad_pedida(solicitud),
+            "items_pedidos": items_pedidos(solicitud),
             "historial": historial(solicitud),
             "version_requisitos": solicitud.requisitos.numero if solicitud.requisitos else None,
             "respuestas": [
@@ -131,10 +132,16 @@ class AdjuntoAuditoriaSurgeView(AuditoriaSurgeView):
         return respuesta
 
 
+class DecisionItemSerializer(serializers.Serializer):
+    cantidad = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=0)
+    motivo = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+
 class DecisionAuditoriaSerializer(serializers.Serializer):
     accion = serializers.ChoiceField(choices=["observar", "autorizar", "rechazar", "reabrir"])
     motivo = serializers.CharField(required=False, allow_blank=True, max_length=2000)
     cantidad = serializers.DecimalField(max_digits=14, decimal_places=4, required=False)
+    decisiones = serializers.DictField(child=DecisionItemSerializer(), required=False)
 
 
 class DecisionAuditoriaSurgeView(AuditoriaSurgeView):

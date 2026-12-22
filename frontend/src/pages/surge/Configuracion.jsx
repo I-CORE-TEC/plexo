@@ -146,6 +146,12 @@ function VistaPrevia({ version }) {
         </Field>;
       })}
     </fieldset>)}
+    {version.items.length > 0 && <fieldset className="space-y-3">
+      <legend className="font-semibold">Ítems solicitados</legend>
+      {version.items.map((item, i) => <Field key={i} label={item.nombre || item.clave || "Ítem nuevo"}>
+        <Input aria-label={item.nombre || item.clave || "Ítem nuevo"} type="number" min="0.0001" step="0.0001" />
+      </Field>)}
+    </fieldset>}
   </section>;
 }
 

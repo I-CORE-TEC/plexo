@@ -82,6 +82,12 @@ class VersionPrestacionSurge(models.Model):
             valor = getattr(self, campo)
             if not isinstance(valor, list) or not all(isinstance(fila, dict) for fila in valor):
                 errores[campo] = "Ingresá una lista de objetos."
+        if "items" not in errores:
+            claves = [item.get("clave") for item in self.items]
+            if any(not isinstance(clave, str) or not clave.strip() or len(clave) > 120 for clave in claves):
+                errores["items"] = "Ingresá una clave de hasta 120 caracteres para cada ítem."
+            elif len(claves) != len(set(claves)):
+                errores["items"] = "Cada ítem requiere una clave distinta."
         if not isinstance(self.reglas, dict):
             errores["reglas"] = "Ingresá un objeto con las reglas de la prestación."
         for campo, validar in (("campos", validar_campos), ("documentos", validar_documentos)):

@@ -1,9 +1,11 @@
 """Formulario renderizado a partir de una versión del catálogo."""
 
+from decimal import Decimal
+
 from django import forms
 from django.core.validators import FileExtensionValidator
 
-from .configuracion import FORMATO_DOCX, LIMITE_DOCUMENTO_MB, es_visible
+from .configuracion import FORMATO_DOCX, LIMITE_DOCUMENTO_MB, es_visible, items_prestacion
 
 EXTENSIONES_POR_FORMATO = {
     "application/pdf": ["pdf"],
@@ -40,6 +42,12 @@ def formulario_afiliado(version, data=None, files=None):
         formulario.fields[nombre] = entrada
         if data is not None and nombre in data:
             respuestas_visibles[campo["clave"]] = data[nombre]
+
+    for item in items_prestacion(version):
+        formulario.fields["item_" + item["clave"]] = forms.DecimalField(
+            label=item.get("nombre") or item["clave"], required=False,
+            min_value=Decimal("0.0001"), max_digits=14, decimal_places=4,
+        )
 
     for documento in version.documentos:
         if not es_visible(documento, respuestas_visibles):

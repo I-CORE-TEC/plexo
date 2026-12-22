@@ -115,3 +115,55 @@ class AuditoriaSurgeTests(Base):
         self.assertEqual(reabierta.status_code, 200, reabierta.data)
         self.assertEqual(reabierta.data["estado"], "pendiente")
         self.assertEqual(self.propia.historial.count(), 5)
+
+    def test_autoriza_reduce_y_rechaza_items_de_una_misma_solicitud(self):
+        from .models import ParametrosSurge
+
+        ParametrosSurge.objects.create(
+            dias_habiles_auditor=5, dias_responder_observacion=10,
+            dias_confirmar_o_apelar=7, apelaciones_por_item=1, meses_presentar_reintegro=18,
+        )
+        self.membresia.auditoria_medica = True
+        self.membresia.save()
+        nueva = VersionPrestacionSurge.objects.create(
+            prestacion=self.version.prestacion, grupo="Terapias", categoria="tratamiento", tipo="uso_unico",
+            vigente_desde=date(2025, 1, 1), norma_origen="Sintética",
+            items=[{"clave": clave, "nombre": nombre} for clave, nombre in (
+                ("kine", "Kinesiología"), ("fono", "Fonoaudiología"), ("otra", "Otra terapia"),
+            )],
+        )
+        actor = get_user_model().objects.create(email="configurar-items@example.test", is_superuser=True)
+        version = VersionPrestacionSurge.publicar(nueva.pk, actor)
+        portal = self.cliente(self.cuenta)
+        url = "/api/mi/surge/solicitudes/"
+        datos = {
+            "documento": self.cuenta.documento, "numero_afiliado": "A-01", "version_id": version.pk,
+            "clave_envio": str(uuid4()), "item_kine": "10", "item_fono": "8", "item_otra": "5",
+        }
+        creado = portal.post(url, datos, format="json")
+        self.assertEqual(creado.status_code, 403)  # El número coincide en dos financiadores.
+        self.ajena.afiliado.numero = "A-02"
+        self.ajena.afiliado.save(update_fields=["numero"])
+        creado = portal.post(url, datos, format="json")
+        self.assertEqual(creado.status_code, 201, creado.data)
+        solicitud = SolicitudSurge.objects.get(pk=creado.data["id"])
+        self.assertEqual(solicitud.respuestas["item_kine"], "10")
+        base = f"/api/surge/auditoria/{self.a.pk}/solicitudes/{solicitud.pk}/"
+        auditor = self.cliente_institucional
+        detalle = auditor.get(base)
+        self.assertEqual([item["pedido"] for item in detalle.data["items_pedidos"]], ["10", "8", "5"])
+        decisiones = {
+            "kine": {"cantidad": "6", "motivo": "Evaluación inicial"},
+            "fono": {"cantidad": "8"},
+            "otra": {"cantidad": "0", "motivo": "Fuera de cobertura"},
+        }
+        faltante = auditor.post(base + "decision/", {
+            "accion": "autorizar", "decisiones": {**decisiones, "kine": {"cantidad": "6"}},
+        }, format="json")
+        self.assertEqual(faltante.status_code, 400, faltante.data)
+        respuesta = auditor.post(base + "decision/", {"accion": "autorizar", "decisiones": decisiones}, format="json")
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.assertEqual(respuesta.data["estado"], "confirmacion")
+        evento = portal.get(f"{url}{solicitud.pk}/").data["historial"][-1]
+        self.assertEqual([item["autorizado"] for item in evento["cantidades"]["items"]], ["6.0000", "8.0000", "0.0000"])
+        self.assertEqual(evento["cantidades"]["items"][2]["motivo"], "Fuera de cobertura")

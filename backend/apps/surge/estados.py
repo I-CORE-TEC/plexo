@@ -10,6 +10,7 @@ from rest_framework.exceptions import ValidationError
 
 from apps.financiadores.auditoria_parametros import sumar_dias_habiles
 
+from .configuracion import items_prestacion
 from .models import EventoSolicitudSurge, ParametrosSurge, SolicitudSurge
 from .solicitudes import ConfiguracionIncompleta, ConflictoEnvio
 
@@ -30,6 +31,36 @@ def cantidad_pedida(solicitud):
     if valor in ("", None):
         return None
     return Decimal(str(valor))
+
+
+def items_pedidos(solicitud):
+    resultado = []
+    for item in items_prestacion(solicitud.version):
+        clave = item["clave"]
+        pedido = solicitud.respuestas.get("item_" + clave)
+        if pedido not in ("", None):
+            resultado.append({"clave": clave, "nombre": item.get("nombre") or clave, "pedido": str(pedido)})
+    return resultado
+
+
+def _decidir_items(pedidos, decisiones, cantidad):
+    if cantidad is not None or set(decisiones or {}) != {item["clave"] for item in pedidos}:
+        raise ValidationError({"decisiones": "Registrá una decisión para cada ítem pedido."})
+    resultados = []
+    for item in pedidos:
+        decision = decisiones[item["clave"]]
+        pedido = Decimal(item["pedido"])
+        autorizado = decision["cantidad"]
+        motivo = decision.get("motivo", "")
+        if autorizado > pedido:
+            raise ValidationError({"decisiones": f"{item['nombre']}: la cantidad supera lo pedido."})
+        if autorizado < pedido and not motivo:
+            raise ValidationError({"decisiones": f"{item['nombre']}: ingresá el motivo de la reducción o el rechazo."})
+        resultados.append({**item, "autorizado": str(autorizado), "motivo": motivo})
+    if all(Decimal(item["autorizado"]) == 0 for item in resultados):
+        return "rechazar", {"items": resultados}
+    parcial = any(Decimal(item["autorizado"]) < Decimal(item["pedido"]) for item in resultados)
+    return ("autorizar_parcial" if parcial else "autorizar"), {"items": resultados}
 
 
 def _cantidad(solicitud, accion, cantidad):
@@ -54,14 +85,24 @@ def _cantidad(solicitud, accion, cantidad):
 
 
 @transaction.atomic
-def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=None, cantidad=None):
+def aplicar(*, alcance, id_solicitud, accion, motivo="", auditor=None, cuenta=None, cantidad=None, decisiones=None):
     solicitud = get_object_or_404(alcance.select_for_update(), pk=id_solicitud)
-    accion, cantidades = _cantidad(solicitud, accion, cantidad)
+    pedidos = items_pedidos(solicitud)
+    if accion in {"autorizar", "rechazar"} and pedidos:
+        if accion == "rechazar":
+            if not motivo:
+                raise ValidationError({"motivo": "Ingresá el motivo del rechazo."})
+            decisiones = {item["clave"]: {"cantidad": Decimal(0), "motivo": motivo} for item in pedidos}
+        accion, cantidades = _decidir_items(pedidos, decisiones, cantidad)
+    elif decisiones:
+        raise ValidationError({"decisiones": "Esta acción no admite decisiones por ítem."})
+    else:
+        accion, cantidades = _cantidad(solicitud, accion, cantidad)
     anterior = solicitud.estado
     destino = TRANSICIONES.get((anterior, accion))
     if destino is None:
         raise ConflictoEnvio("La acción no corresponde al estado actual de la solicitud.")
-    if accion in {"observar", "rechazar", "autorizar_parcial", "reenviar", "reabrir"} and not motivo:
+    if accion in {"observar", "rechazar", "autorizar_parcial", "reenviar", "reabrir"} and not (motivo or cantidades.get("items")):
         raise ValidationError({"motivo": "Ingresá el motivo o mensaje de la acción."})
 
     ahora = timezone.localtime()
