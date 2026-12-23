@@ -118,7 +118,8 @@ export function ConIdentidadValidada({ children }) {
 
 function CuentaCargada({ children }) {
   const cuenta = useCuentaPortal();
-  if (!sesionPortal.access) return <Navigate to="/mi/ingresar" replace />;
+  const { pathname } = useLocation();
+  if (!sesionPortal.access) return <Navigate to="/mi/ingresar" replace state={{ desde: pathname }} />;
   if (cuenta.isPending) return <Cargando texto="Cargando tu cuenta…" />;
   if (cuenta.isError) return <Pantalla>
     <Alerta>{mensajePortal(cuenta.error, "No pudimos cargar tu cuenta.")}</Alerta>

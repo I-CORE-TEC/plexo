@@ -8,7 +8,7 @@ import { fechaHora } from "@/lib/format";
 import {
   MAX_FILAS_PREVISTA, MAX_LARGO_MOTIVO, NOMBRE_NOMENCLADOR, RESULTADOS_PREVISTA, MIN_BUSQUEDA, agregarMotivo, alternarPrestacion, cuerpoParametros,
   estadoContrato, formularioDesde, puedeImportar, resumenImportacion, validarMotivos, validarParametros,
-} from "./parametrosAuditoria";
+} from "./parametrosAuditoria.js";
 
 const PESTANIAS = [
   { key: "plazos", label: "Plazos y vigencias" },

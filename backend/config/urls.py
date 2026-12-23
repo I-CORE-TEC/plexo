@@ -46,6 +46,8 @@ from apps.casos.views import MisTareasView, PantallaLlamadosView, PuestoDetalleV
 from apps.common import DescargarArchivoView, SubirArchivoView
 from config.api import router
 from config.atlas import AtlasView
+from apps.surge.api import AvisoSurgeView, AvisosSurgeView, ParametrosSurgeView, PrestacionesView, RequisitosFinanciadorView, VersionesView, VersionView
+from apps.surge.auditoria import AdjuntoAuditoriaSurgeView, BandejaAuditoriaSurgeView, CircuitoApelacionSurgeView, DecisionAuditoriaSurgeView, DetalleAuditoriaSurgeView, EmpadronamientoSolicitudView, SesionesExtraSurgeView
 from apps.geografia.api import LugaresView, EstadoCatalogoView
 
 
@@ -169,6 +171,20 @@ class EstadoView(APIView):
 
 
 urlpatterns = [
+    path("api/surge/auditoria/<int:financiador_id>/circuito-apelaciones/", CircuitoApelacionSurgeView.as_view()),
+    path("api/surge/auditoria/<int:financiador_id>/solicitudes/", BandejaAuditoriaSurgeView.as_view()),
+    path("api/surge/auditoria/<int:financiador_id>/solicitudes/<int:solicitud_id>/", DetalleAuditoriaSurgeView.as_view()),
+    path("api/surge/auditoria/<int:financiador_id>/solicitudes/<int:solicitud_id>/decision/", DecisionAuditoriaSurgeView.as_view()),
+    path("api/surge/auditoria/<int:financiador_id>/solicitudes/<int:solicitud_id>/sesiones-extra/", SesionesExtraSurgeView.as_view()),
+    path("api/surge/auditoria/<int:financiador_id>/solicitudes/<int:solicitud_id>/empadronamiento/", EmpadronamientoSolicitudView.as_view()),
+    path("api/surge/auditoria/<int:financiador_id>/adjuntos/<int:adjunto_id>/", AdjuntoAuditoriaSurgeView.as_view()),
+    path("api/surge/financiadores/<int:financiador_id>/requisitos/", RequisitosFinanciadorView.as_view()),
+    path("api/surge/configuracion/parametros/", ParametrosSurgeView.as_view()),
+    path("api/surge/configuracion/avisos/", AvisosSurgeView.as_view()),
+    path("api/surge/configuracion/avisos/<str:evento>/", AvisoSurgeView.as_view()),
+    path("api/surge/configuracion/prestaciones/", PrestacionesView.as_view()),
+    path("api/surge/configuracion/prestaciones/<int:prestacion_id>/versiones/", VersionesView.as_view()),
+    path("api/surge/configuracion/versiones/<int:version_id>/", VersionView.as_view()),
     path("api/atlas/", AtlasView.as_view(), name="atlas"),
     path("api/geografia/lugares/", LugaresView.as_view(), name="geografia-lugares"),
     path("api/geografia/estado/", EstadoCatalogoView.as_view(), name="geografia-estado"),

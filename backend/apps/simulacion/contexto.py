@@ -100,6 +100,8 @@ CAMPOS_AUTORIA = {
     "registros.EntradaHistoria": ("autor",),
     "registros.HistoriaClinica": ("antecedentes_por",),
     "registros.Receta": ("autor",),
+    "surge.EventoSolicitudSurge": ("auditor",),
+    "surge.VersionPrestacionSurge": ("publicada_por",),
     "ticketera.AdjuntoTicket": ("subido_por",),
     "ticketera.ComentarioTicket": ("autor",),
     "ticketera.EventoTicket": ("actor",),
@@ -115,6 +117,8 @@ CAMPOS_OPERATIVOS = {
     "accounts.SesionInstitucional": ("usuario",),
     # Titular de la pertenencia dada de baja: no es autoría.
     "accounts.BajaMembresia": ("usuario",),
+    "surge.CircuitoApelacionSurge": ("integrantes",),
+    "surge.SolicitudSurge": ("auditor_apelacion",),
     "admin.LogEntry": ("user",),
     "agenda.Agenda": ("profesional",),
     "casos.Caso": ("asignado_a",),

@@ -17,6 +17,11 @@ def rellenar_etapas(apps, schema_editor):
     Solicitud.objects.filter(estado="aprobada", cantidad_aprobada__gte=F("cantidad_solicitada")).update(cierre="autorizada")
     Solicitud.objects.filter(estado="rechazada").update(cierre="rechazada")
 
+    if schema_editor.connection.vendor == "postgresql":
+        # Django crea los índices de las FK al salir del editor de esquema.
+        # Primero PostgreSQL debe procesar los triggers del relleno de etapas.
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
 
 class Migration(migrations.Migration):
 

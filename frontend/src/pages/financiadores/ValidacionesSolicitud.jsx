@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui";
-import { NOTA_ADVERTENCIAS, etiquetaNivel } from "./validacionesSolicitud";
+import { NOTA_ADVERTENCIAS, etiquetaNivel } from "./validacionesSolicitud.js";
 
 const ICONOS = { ok: "✓", advertencia: "!", error: "✕", info: "i" };
 const TONOS = { ok: "green", advertencia: "amber", error: "error", info: "gray" };

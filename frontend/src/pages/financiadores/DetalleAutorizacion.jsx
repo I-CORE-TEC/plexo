@@ -12,9 +12,9 @@ import { fechaHora, plural } from "@/lib/format";
 import { textoSinAcciones } from "@/lib/plazoAutorizacion";
 import { cuerpoEleccion, etiquetasPrestador, formatoArancel, motivoEleccionValido, MOTIVO_OTRO, textoComprobante } from "./prestadorSugerido";
 import { ACCIONES, DECISIONES, cuerpoDecision, decisionValida, decisionesCircuito, destinosDerivar, destinosSegunProducto, valoresGerencia } from "./circuito/circuito";
-import { compraCompleta, envioConCompra } from "./pedidoCompra";
-import ValidacionesSolicitud from "./ValidacionesSolicitud";
-import { MENSAJE_SOLO_GERENCIA, bloqueadoSoloGerencia, cuerpoMotivoAdvertencia, destinosPermitidos, motivoAdvertenciaCompleto, requiereMotivoAdvertencia } from "./validacionesSolicitud";
+import { compraCompleta, envioConCompra } from "./pedidoCompra.js";
+import ValidacionesSolicitud from "./ValidacionesSolicitud.jsx";
+import { MENSAJE_SOLO_GERENCIA, bloqueadoSoloGerencia, cuerpoMotivoAdvertencia, destinosPermitidos, motivoAdvertenciaCompleto, requiereMotivoAdvertencia } from "./validacionesSolicitud.js";
 
 function MotivoAdvertencia({ valor, onChange }) {
   return <Field label="Motivo para seguir con advertencias" ayuda="Queda registrado en el historial de la solicitud."><Textarea required maxLength={255} value={valor} onChange={(e) => onChange(e.target.value)} /></Field>;

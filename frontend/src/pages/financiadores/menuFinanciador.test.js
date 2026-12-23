@@ -108,3 +108,9 @@ test("Autorizaciones emitidas está disponible para todo miembro, incluido el au
   }
   assert.equal(menu({ rol: null }, { plataforma: true }).some((x) => x.key === "autorizaciones-emitidas"), false);
 });
+
+test("Auditoría SURGE exige la designación del financiador seleccionado", () => {
+  assert.equal(menu({ rol: "admin" }).some((item) => item.key === "auditoria-surge"), false);
+  const acceso = menu({ rol: "operador", audita_surge: true }).find((item) => item.key === "auditoria-surge");
+  assert.equal(acceso.to, "/financiadores/auditoria-surge?financiador=7");
+});

@@ -5,7 +5,7 @@ import { accionTicket, claveTicketera, obtenerTicket } from "@/api/ticketera";
 import { Badge, Button, Card, Checkbox, Field, Modal, Select, Spinner, Textarea } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 import { fechaHora } from "@/lib/format";
-import AutorizacionesTicket from "./AutorizacionesTicket";
+import AutorizacionesTicket from "./AutorizacionesTicket.jsx";
 import { ErrorTicketera, ListaAdjuntos, SelectorArchivos } from "./componentes";
 import { areasDerivables, consultaOrganizacion, descripcionEvento, etiqueta, textoTomado, tonoEstado, validarAdjuntos } from "./logicaTicketera";
 
