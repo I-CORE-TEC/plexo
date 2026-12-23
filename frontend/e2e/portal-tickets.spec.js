@@ -45,6 +45,8 @@ async function ir(page, { contexto = CONTEXTO, lista = [ITEM(), DETALLE_DATO], d
       "/api/mi/cuenta/ingresar/": { ...SESION, cuenta: VALIDADA },
       "/api/mi/cuenta/": VALIDADA,
       "/api/mi/perfil/": PERFIL,
+      "/api/mi/reintegros/": [],
+      "/api/mi/reintegros/opciones/": { afiliaciones: [] },
       "/api/mi/turnos/": { turnos: [] },
       "/api/mi/resultados/": { resultados: [] },
       "/api/mi/cobertura/": { coberturas: [] },
