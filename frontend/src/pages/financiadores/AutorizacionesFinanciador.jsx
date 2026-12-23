@@ -13,6 +13,7 @@ import { fechaCalendario, fechaHora, plural } from "@/lib/format";
 import { esAbierta } from "@/lib/plazoAutorizacion";
 import DetalleAutorizacion, { etiquetaOrigen, ErrorAutorizacion, EstadoAutorizacion, ESTADOS_AUTORIZACION, PaginasAutorizacion } from "./DetalleAutorizacion";
 import { POR_PAGINA } from "@/api/queries";
+import InternacionesFinanciador from "./InternacionesFinanciador";
 import { AREAS, TIPOS, areasBandeja, resumenArea } from "./circuito/circuito";
 
 const CAMPOS = ["estado", "grupo", "hospital", "origen", "urgente", "desde", "hasta", "search", "area", "tipo", "mias"];
@@ -24,6 +25,7 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
   const qc = useQueryClient();
   const filtros = Object.fromEntries(CAMPOS.map((campo) => [campo, parametros.get(campo) || ""]));
   if (!CAMPOS.some((campo) => parametros.has(campo))) filtros.estado = "pendiente";
+  const [internaciones, verInternaciones] = useState(false);
   const [texto, setTexto] = useState(filtros.search);
   const [masFiltros, setMasFiltros] = useState(false);
   const [detalle, setDetalle] = useState(null);
@@ -52,6 +54,7 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
     retry: false,
   });
   const areas = areasBandeja(circuito.data);
+  const puedeVerInternaciones = circuito.data?.areas_designadas?.some((area) => ["administrativa", "medica"].includes(area));
   const resumen = filtros.area ? resumenArea(conteos.data) : "";
   const filas = consulta.data?.results || [];
   const pestaña = filtros.grupo === "resueltas" ? "resueltas" : filtros.estado === "pendiente" ? "pendiente" : filtros.estado === "observada" ? "observada" : "todas";
@@ -99,7 +102,12 @@ export default function AutorizacionesFinanciador({ organizacion, scope }) {
     setDetalle(siguiente ? siguiente.id : null); setMensaje(texto);
     await qc.invalidateQueries({ queryKey: scope });
   }
+  if (internaciones && puedeVerInternaciones) return <div className="space-y-4">
+    <Button variant="secondary" onClick={() => verInternaciones(false)}>Volver a solicitudes</Button>
+    <InternacionesFinanciador financiador={organizacion.id} scope={scope} circuito={circuito.data} />
+  </div>;
   return <div className="space-y-5">
+    {puedeVerInternaciones && <Button variant="secondary" onClick={() => verInternaciones(true)}>Internaciones</Button>}
     {mensaje && <p role="status" className="rounded-md bg-badge-green-bg p-3 text-sm text-badge-green-fg">{mensaje}</p>}
     {organizacion.carga_solicitudes_manuales && <Button type="button" onClick={() => setNuevaManual(true)}>Nueva solicitud manual</Button>}
     <Tabs variant="underline" tabs={pestañas} valor={pestaña} onChange={cambiarPestaña} />

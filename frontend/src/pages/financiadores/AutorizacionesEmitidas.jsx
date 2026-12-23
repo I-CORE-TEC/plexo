@@ -9,10 +9,12 @@ import { Buscador } from "@/components/ui/filtros";
 import { fechaHora } from "@/lib/format";
 import { Paginacion } from "@/components/ui/paginacion";
 import { ErrorAutorizacion } from "./DetalleAutorizacion";
+import { InformesInternaciones } from "./InternacionesFinanciador";
 import { consultaEmitidas, textoPrestaciones, textoVigencia } from "./autorizacionesEmitidas.js";
 
 /** Autorizaciones emitidas (#387): consulta para Liquidaciones, visible a todo miembro del financiador. */
 export default function AutorizacionesEmitidas({ organizacion, scope }) {
+  const [verInformes, setVerInformes] = useState(false);
   const [texto, setTexto] = useState("");
   const [search, setSearch] = useState("");
   const [desde, setDesde] = useState("");
@@ -32,6 +34,10 @@ export default function AutorizacionesEmitidas({ organizacion, scope }) {
   const filas = consulta.data?.results || [];
   const cambiarFecha = (poner) => (event) => { poner(event.target.value); setPagina(1); };
   return <div className="space-y-5">
+    <Button variant="secondary" aria-expanded={verInformes} onClick={() => setVerInformes(!verInformes)}>
+      {verInformes ? "Volver a autorizaciones emitidas" : "Informes de auditoría de terreno"}
+    </Button>
+    {verInformes ? <InformesInternaciones financiador={organizacion.id} scope={scope} /> : <>
     <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr] sm:items-end">
       <Buscador className="sm:mb-0.5" aria-label="Buscar por número, afiliado o prestador" placeholder="Buscar por número, afiliado o prestador" maxLength={120} valor={texto} onChange={setTexto} />
       <Field label="Emitida desde"><Input size="sm" type="date" max={hasta || undefined} value={desde} onChange={cambiarFecha(setDesde)} /></Field>
@@ -56,6 +62,7 @@ export default function AutorizacionesEmitidas({ organizacion, scope }) {
       <Paginacion pagina={pagina} total={consulta.data?.count ?? 0} tamanio={POR_PAGINA} onCambiar={setPagina}
         etiqueta={["autorización", "autorizaciones"]} cargando={consulta.isFetching} />
     </>}</Card>
+    </>}
   </div>;
 }
 
