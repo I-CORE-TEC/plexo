@@ -86,6 +86,10 @@ class MembresiaFinanciador(models.Model):
     auditoria_odontologica = models.BooleanField(default=False, db_default=False)
     auditoria_servicio_social = models.BooleanField(default=False, db_default=False)
     auditoria_gerencia = models.BooleanField(default=False, db_default=False)
+    # Áreas propias de Reintegros (#508); la auditoría reutiliza las de arriba.
+    reintegros_mesa = models.BooleanField(default=False, db_default=False)
+    reintegros_autorizacion = models.BooleanField(default=False, db_default=False)
+    reintegros_liquidacion = models.BooleanField(default=False, db_default=False)
 
     objects = MembresiaFinanciadorManager()
     objects_sin_corte = models.Manager()

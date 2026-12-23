@@ -189,6 +189,7 @@ INSTALLED_APPS = [
     "apps.finanzas",
     "apps.financiadores",
     "apps.surge",
+    "apps.reintegros",
     "apps.red",
     "apps.auditoria",
     "apps.fhir",
@@ -310,6 +311,8 @@ REST_FRAMEWORK = {
             "portal_surge_ingreso_cuenta": "10/hour",
             "portal_surge_formulario_ip": "90/hour",
             "portal_surge_formulario_cuenta": "40/hour",
+            "portal_reintegros_ip": "90/hour",
+            "portal_reintegros_cuenta": "40/hour",
         }.items()
     },
     # Cuántos proxies propios hay delante de Django: el nginx del frontend en
