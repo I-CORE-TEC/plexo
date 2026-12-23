@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('financiadores', '0038_validaciones_fecha_solicitud'),
+        ('financiadores', '0040_rechazo_manual_internacion'),
     ]
 
     operations = [

@@ -1323,3 +1323,5 @@ class EventoLegajoSurge(models.Model):
 # Parámetros de auditoría (#385) en su propio módulo para no pisar a las ramas hermanas del M3.
 from .models_auditoria import *  # noqa: E402,F401,F403
 from .models_comprobante import *  # noqa: E402,F401,F403
+
+from .models_internacion import *  # noqa: E402,F401,F403

@@ -32,6 +32,7 @@
       "backend/apps/financiadores/test_autorizaciones_ticket.py",
       "backend/apps/financiadores/test_circuito_autorizaciones.py",
       "backend/apps/financiadores/test_prestador_comprobante.py",
+      "backend/apps/financiadores/test_internaciones.py",
       "docs/funcionalidades/financiadores-cobertura/autorizaciones-prestador-comprobante.md",
       "docs/funcionalidades/financiadores-cobertura/autorizaciones-etapas.md",
       "backend/apps/financiadores/test_compras.py",
@@ -42,6 +43,8 @@
     ],
     "paths": [
       "backend/apps/financiadores/*autorizacion*.py",
+      "backend/apps/financiadores/*internacion*.py",
+      "frontend/src/pages/financiadores/InternacionesFinanciador.jsx",
       "backend/apps/financiadores/models.py",
       "backend/apps/financiadores/migrations/*",
       "backend/apps/financiadores/esperas.py",

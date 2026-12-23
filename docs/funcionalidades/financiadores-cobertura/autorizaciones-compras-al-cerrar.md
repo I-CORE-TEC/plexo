@@ -26,7 +26,7 @@ flowchart LR
 
 ## Cómo funciona
 
-- El pedido validado se guarda en `DictamenAutorizacion.compra` (JSON, migración `0039_dictamen_compra`, columna nula: compatible con despliegue escalonado). Los PDF se guardan al dictaminar y el JSON conserva sus rutas.
+- El pedido validado se guarda en `DictamenAutorizacion.compra` (JSON, migración `0041_dictamen_compra`, columna nula: compatible con despliegue escalonado). Los PDF se guardan al dictaminar y el JSON conserva sus rutas.
 - `circuito_autorizaciones.cerrar` toma el pedido del dictamen aplicado o, si lo aplicado es de Gerencia, del último «autorizar» de Médica anterior. Si la solicitud se devolvió desde el cierre y Médica volvió a dictaminar, vale el último dictamen: nunca quedan casos de un dictamen superado, porque no se crean hasta el cierre.
 - La clave de reintento de `dictaminar` incluye una huella del pedido y de los adjuntos; el evento de auditoría no copia datos clínicos.
 - El detalle de la solicitud expone `compra_dictaminada` sólo con datos administrativos (cantidad, vigencia, recupero, marca de Gerencia y cantidad de períodos). El JSON del dictamen no se serializa.
