@@ -79,7 +79,7 @@ def vinculo(prorroga):
     create=extend_schema(parameters=[AmbitoInternacion], request=FichaIngreso, responses={201: OpenApiTypes.OBJECT}),
 )
 class InternacionesFinanciadorViewSet(CoberturaBaseViewSet):
-    queryset = m.InternacionFinanciador.objects.none()
+    queryset = m.InternacionFinanciador.objects.none().order_by("-pk")
     serializer_class = FichaIngreso
 
     def finalize_response(self, request, response, *args, **kwargs):

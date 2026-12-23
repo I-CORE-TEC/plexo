@@ -35,6 +35,11 @@ SIN_INSTITUCION = {
     "portal.eventoportal": "Eventos de la cuenta del portal: misma regla que la cuenta.",
     "financiadores.codigofinanciador": "Diccionario de un financiador, no de una institución: sólo superusuario.",
     "financiadores.configuracionfiltrospadron": "Filtros del padrón de un financiador, no de una institución: sólo superusuario.",
+    "surge.prestacionsurge": "Catálogo global de prestaciones SURGE: solo superusuario.",
+    "surge.versionprestacionsurge": "Versiones del catálogo global SURGE: solo superusuario.",
+    "surge.parametrossurge": "Parámetros globales de SURGE: solo superusuario.",
+    "surge.avisosurge": "Plantillas globales de SURGE: solo superusuario.",
+    "surge.versionrequisitossurge": "Requisitos de un financiador: solo superusuario desde el admin de Django.",
 }
 
 

@@ -34,6 +34,7 @@ GENERICOS = {IsAuthenticated, AllowAny, CapacidadPermission}
 PERMISO_EN_CODIGO = {
     "financiadores": "Ámbito pagador: queryset por MembresiaFinanciador activa y requerir_financiador/plataforma() por acción.",
     "autorizaciones-cobertura": "requerir_financiador, casos_permitidos y puede_resolver_autorizaciones/puede_cargar_manual por acción.",
+    "internaciones-financiador": "requerir_financiador por pedido; designación de área para ficha, informes clínicos y escrituras.",
     "coberturas": "get_queryset con alcance_financiero_q por acción más casos_operar por institución/área.",
     "seguimiento-cobros": "list() exige puede_seguimiento(usuario, institución) y responde 403.",
     "notificaciones": "Recurso personal: queryset filtrado por usuario=request.user.",
@@ -70,6 +71,7 @@ ALCANCE_EN_CODIGO = {
 
 # Sin queryset institucional: el alcance se valida por pedido o no aplica.
 SIN_ALCANCE_EN_QUERYSET = {
+    "internaciones-financiador": "fichas() filtra por el financiador validado del ingreso; la proyección de Liquidaciones no incluye datos clínicos.",
     "seguimiento-cobros": "Reporte agregado: list() valida la institución y el área del pedido.",
     "reportes-dinero": "Reporte agregado: list() valida la institución y el área del pedido.",
     "reportes-finanzas": "Reporte agregado: fuentes() filtra por institución autorizada.",

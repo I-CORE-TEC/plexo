@@ -208,7 +208,11 @@ export function Ingresar() {
   const enviar = (e) => {
     e.preventDefault();
     ingresar.mutate({ email: datos.email.trim(), password: datos.password }, {
-      onSuccess: (data) => navigate(rutaSegunCuenta(data.cuenta), { replace: true }),
+      onSuccess: (data) => {
+        const destino = rutaSegunCuenta(data.cuenta);
+        const enlaceSurge = typeof state?.desde === "string" && /^\/mi\/surge\/solicitudes\/\d+$/.test(state.desde);
+        navigate(destino === "/mi/inicio" && enlaceSurge ? state.desde : destino, { replace: true });
+      },
     });
   };
   return <Pantalla><Cabecera titulo="Ingresar" atras="/mi" />
