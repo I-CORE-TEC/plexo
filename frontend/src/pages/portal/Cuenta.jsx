@@ -210,8 +210,9 @@ export function Ingresar() {
     ingresar.mutate({ email: datos.email.trim(), password: datos.password }, {
       onSuccess: (data) => {
         const destino = rutaSegunCuenta(data.cuenta);
-        const enlaceSurge = typeof state?.desde === "string" && /^\/mi\/surge\/solicitudes\/\d+$/.test(state.desde);
-        navigate(destino === "/mi/inicio" && enlaceSurge ? state.desde : destino, { replace: true });
+        // Sólo los enlaces de los correos: cualquier otro destino va al inicio.
+        const enlaceDeCorreo = typeof state?.desde === "string" && /^\/mi\/(surge\/solicitudes|reintegros)\/\d+$/.test(state.desde);
+        navigate(destino === "/mi/inicio" && enlaceDeCorreo ? state.desde : destino, { replace: true });
       },
     });
   };

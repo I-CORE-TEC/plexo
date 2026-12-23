@@ -1,5 +1,6 @@
 from django.urls import path
 
+from apps.reintegros import portal as reintegros
 from apps.surge.portal import AdjuntoSurgeView, DetalleSolicitudSurgeView, FormularioSurgeView, IngresoSurgeView, SolicitudesSurgeView
 from apps.ticketera import views_portal as tickets
 
@@ -29,6 +30,10 @@ urlpatterns = [
     path("surge/adjuntos/<int:adjunto_id>/", AdjuntoSurgeView.as_view(), name="portal_surge_adjunto"),
     path("surge/ingreso/", IngresoSurgeView.as_view(), name="portal_surge_ingreso"),
     path("surge/prestaciones/<int:prestacion_id>/", FormularioSurgeView.as_view(), name="portal_surge_formulario"),
+    path("reintegros/", reintegros.ReintegrosView.as_view(), name="portal_reintegros"),
+    path("reintegros/opciones/", reintegros.OpcionesReintegroView.as_view(), name="portal_reintegros_opciones"),
+    path("reintegros/<int:reintegro_id>/", reintegros.DetalleReintegroView.as_view(), name="portal_reintegro"),
+    path("reintegros/adjuntos/<int:adjunto_id>/", reintegros.AdjuntoReintegroView.as_view(), name="portal_reintegro_adjunto"),
     path("cobertura/", views_datos.CoberturaView.as_view(), name="portal_cobertura"),
     # Tickets del afiliado (#358): la ticketera, con la sesión del portal.
     path("tickets/", tickets.TicketsView.as_view(), name="portal_tickets"),

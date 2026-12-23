@@ -66,6 +66,7 @@ class FinanciadorSerializer(serializers.ModelSerializer):
     consulta_prescripciones = serializers.SerializerMethodField()
     audita_surge = serializers.SerializerMethodField()
     configura_apelaciones_surge = serializers.SerializerMethodField()
+    areas_reintegros = serializers.SerializerMethodField()
     acceso_padron_salud = serializers.SerializerMethodField()
     acceso_padron_cobranza = serializers.SerializerMethodField()
     gestiona_permisos_padron = serializers.SerializerMethodField()
@@ -74,7 +75,7 @@ class FinanciadorSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = models.Financiador
-        fields = ["id", "nombre", "tipo", "activo", "rol", "puede_designar_admin_inicial", "resuelve_autorizaciones", "carga_solicitudes_manuales", "consulta_historia_clinica", "consulta_prescripciones", "audita_surge", "configura_apelaciones_surge", "planes_activos", "convenios_vigentes", "acceso_padron_salud", "acceso_padron_cobranza", "gestiona_permisos_padron"]
+        fields = ["id", "nombre", "tipo", "activo", "rol", "puede_designar_admin_inicial", "resuelve_autorizaciones", "carga_solicitudes_manuales", "consulta_historia_clinica", "consulta_prescripciones", "audita_surge", "configura_apelaciones_surge", "areas_reintegros", "planes_activos", "convenios_vigentes", "acceso_padron_salud", "acceso_padron_cobranza", "gestiona_permisos_padron"]
 
     def get_puede_designar_admin_inicial(self, obj) -> bool:
         from .permisos import puede_designar_admin_inicial
@@ -105,6 +106,12 @@ class FinanciadorSerializer(serializers.ModelSerializer):
 
         request = self.context.get("request")
         return bool(request and not getattr(request, "simulacion", None) and puede_configurar_apelaciones(request.user, obj.pk))
+
+    def get_areas_reintegros(self, obj) -> list[str]:
+        from apps.reintegros.permisos import areas_lectura
+
+        request = self.context.get("request")
+        return areas_lectura(request.user, obj.pk) if request and not getattr(request, "simulacion", None) else []
 
     def get_consulta_prescripciones(self, obj) -> bool:
         from .permisos import puede_consultar_prescripciones

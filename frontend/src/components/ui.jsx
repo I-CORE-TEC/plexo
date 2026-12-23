@@ -261,7 +261,7 @@ export function Avatar({ nombre, i = 0, size = 32 }) {
 // --------------------------------------------------------------------------- //
 // Formulario
 // --------------------------------------------------------------------------- //
-export function Field({ label, hint, ayuda, error, children }) {
+export function Field({ label, hint, ayuda, error, estable = false, children }) {
   const generado = useId();
   /*
    * `ayuda` es la alternativa a `hint` cuando la aclaración no justifica un
@@ -273,7 +273,9 @@ export function Field({ label, hint, ayuda, error, children }) {
    * lector de pantalla anuncia «cuadro de edición» a secas—. Con ayuda se pasa a
    * asociación explícita por id, con el botón fuera del label.
    */
-  if (!ayuda && !error) {
+  // `estable`: usa siempre la asociación explícita. Sin ella, al aparecer o irse
+  // un error cambia el envoltorio, React recrea el control y se pierde el foco.
+  if (!ayuda && !error && !estable) {
     const idAyuda = `${generado}-ayuda`;
     const control = hint && isValidElement(children) && children.type !== Fragment ? cloneElement(children, {
       "aria-describedby": [children.props["aria-describedby"], idAyuda].filter(Boolean).join(" "),

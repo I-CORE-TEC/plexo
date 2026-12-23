@@ -7,6 +7,7 @@ import { plural } from "@/lib/format";
 
 import { ErrorConsulta, Exito, NOMBRE_PORTAL } from "./comun";
 import { esHoy, esProximo, fechaLarga, hora, primerNombre, quienYDonde, tituloTurno } from "./datos";
+import { useOpcionesReintegro, useReintegros } from "./Reintegros";
 import { Boton, Fila, Insignia, RADIO, TAMANO, Tarjeta, TEXTO } from "./ui";
 
 const TARJETA = `plexo-cta flex flex-col gap-2 ${RADIO.tarjeta} p-5 text-white`;
@@ -30,12 +31,16 @@ export function Inicio() {
   const turnos = useTurnosPortal();
   const resultados = useResultadosPortal();
   const coberturas = useCoberturaPortal();
+  const reintegros = useReintegros();
+  const opcionesReintegro = useOpcionesReintegro();
   // Una sola consulta al entrar: la que se repite cada 5 s es la de la pantalla del llamado.
   const llamado = useLlamadoPortal({ consultar: false });
 
   const proximos = turnos.data?.filter(esProximo) || [];
   const listos = resultados.data?.filter((r) => r.realizado).length || 0;
   const enSala = ["en_espera", "llamado"].includes(llamado.data?.estado);
+  // Sin respuesta (cargando o con error) la fila no aparece.
+  const conReintegros = opcionesReintegro.data?.afiliaciones.length > 0 || reintegros.data?.length > 0;
   const resumen = (q, texto) => (q.isPending ? "Cargando…" : q.isError ? "No pudimos cargarlo" : texto(q.data));
 
   return <div className="space-y-4">
@@ -63,6 +68,7 @@ export function Inicio() {
       <Fila titulo="Mis turnos" detalle={resumen(turnos, () => (proximos.length ? plural(proximos.length, "próximo", "próximos") : "Sin turnos próximos"))} to="/mi/turnos" />
       <Fila titulo="Resultados" detalle={resumen(resultados, (l) => (l.length ? `${plural(l.length, "estudio", "estudios")} · ${listos} con resultado` : "Todavía no tenés estudios"))} to="/mi/estudios" />
       <Fila titulo="Mi cobertura" detalle={resumen(coberturas, (l) => (l.length ? l.map((c) => c.financiador).join(", ") : "Sin cobertura vigente"))} to="/mi/cobertura" />
+      {conReintegros && <Fila titulo="Reintegros" detalle="Pedí que te devuelvan lo que pagaste" to="/mi/reintegros" />}
       <Fila titulo="Solicitudes de cobertura" detalle="Validá tu afiliación para ingresar a SURGE" to="/mi/surge" />
       <Fila titulo="Mis consultas y reclamos" detalle="Escribile a tu obra social y seguí la respuesta" to="/mi/tickets" />
       <Fila titulo="Sala de espera" detalle="Mirá si te están llamando" to="/mi/llamado" ultimo />

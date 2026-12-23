@@ -179,7 +179,8 @@ class MigracionAuditoriaMedicaTests(TransactionTestCase):
             self.assertFalse(despues.pop("auditoria_medica"))
             self.assertFalse(despues.pop("tesoreria_proveedores"))
             self.assertEqual(despues.pop("perfil_compras"), "")
-            for campo in ("auditoria_administrativa", "auditoria_odontologica", "auditoria_servicio_social", "auditoria_gerencia"):
+            for campo in ("auditoria_administrativa", "auditoria_odontologica", "auditoria_servicio_social", "auditoria_gerencia",
+                          "reintegros_mesa", "reintegros_autorizacion", "reintegros_liquidacion"):
                 self.assertFalse(despues.pop(campo))
             self.assertEqual(despues, antes)
             # El modelo histórico omite las nuevas columnas: comprobar defaults de DB.

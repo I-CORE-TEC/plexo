@@ -69,7 +69,8 @@ def entero():
 
 
 # Designaciones de áreas del circuito de autorizaciones (#383); la médica es `auditoria_medica`.
-DESIGNACIONES_CIRCUITO = ("auditoria_administrativa", "auditoria_odontologica", "auditoria_servicio_social", "auditoria_gerencia")
+DESIGNACIONES_CIRCUITO = ("auditoria_administrativa", "auditoria_odontologica", "auditoria_servicio_social", "auditoria_gerencia",
+                          "reintegros_mesa", "reintegros_autorizacion", "reintegros_liquidacion")
 
 class FichaAutorizacionSerializer(serializers.ModelSerializer):
     prestacion_nombre = serializers.SerializerMethodField()
@@ -861,7 +862,7 @@ class FinanciadorViewSet(ParametrosAuditoriaMixin, RecuperoSurgeMixin, PagoProve
                     raise PermissionDenied("El administrador inicial debe ser una cuenta activa propia del financiador.")
                 if existente and m.MembresiaFinanciador.objects.filter(
                     financiador=org, usuario=existente,
-                ).filter(Q(auditoria_medica=True) | Q(resuelve_autorizaciones=True) | Q(acceso_padron_salud=True) | Q(acceso_padron_cobranza=True) | Q(tesoreria_proveedores=True) | ~Q(perfil_compras="") | Q(auditoria_administrativa=True) | Q(auditoria_odontologica=True) | Q(auditoria_servicio_social=True) | Q(auditoria_gerencia=True)).exists():
+                ).filter(Q(auditoria_medica=True) | Q(resuelve_autorizaciones=True) | Q(acceso_padron_salud=True) | Q(acceso_padron_cobranza=True) | Q(tesoreria_proveedores=True) | ~Q(perfil_compras="") | Q(auditoria_administrativa=True) | Q(auditoria_odontologica=True) | Q(auditoria_servicio_social=True) | Q(auditoria_gerencia=True) | Q(reintegros_mesa=True) | Q(reintegros_autorizacion=True) | Q(reintegros_liquidacion=True)).exists():
                     raise PermissionDenied("La designación inicial no modifica membresías con permisos especiales.")
             if any(campo in d for campo in ("auditoria_medica", "acceso_padron_salud", "acceso_padron_cobranza", "tesoreria_proveedores", "perfil_compras", *DESIGNACIONES_CIRCUITO)):
                 from .permisos import requerir_admin_real
@@ -873,7 +874,7 @@ class FinanciadorViewSet(ParametrosAuditoriaMixin, RecuperoSurgeMixin, PagoProve
             if d.get("auditoria_medica") and existente and (existente.is_superuser or plataforma(existente)):
                 raise ValidationError("Las cuentas de plataforma no reciben designación de Auditoría Médica.")
             if any(d.get(campo) for campo in DESIGNACIONES_CIRCUITO) and existente and (existente.is_superuser or plataforma(existente)):
-                raise ValidationError("Las cuentas de plataforma no reciben designaciones de áreas de auditoría.")
+                raise ValidationError("Las cuentas de plataforma no reciben designaciones de áreas.")
             user, nuevo = Usuario.objects.get_or_create(email=d["email"], defaults={"nombre": d["nombre"]})
             if nuevo:
                 user.set_unusable_password()

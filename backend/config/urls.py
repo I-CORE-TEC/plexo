@@ -171,6 +171,7 @@ class EstadoView(APIView):
 
 
 urlpatterns = [
+    path("api/reintegros/financiadores/<int:financiador_id>/", include("apps.reintegros.urls")),
     path("api/surge/auditoria/<int:financiador_id>/circuito-apelaciones/", CircuitoApelacionSurgeView.as_view()),
     path("api/surge/auditoria/<int:financiador_id>/solicitudes/", BandejaAuditoriaSurgeView.as_view()),
     path("api/surge/auditoria/<int:financiador_id>/solicitudes/<int:solicitud_id>/", DetalleAuditoriaSurgeView.as_view()),
