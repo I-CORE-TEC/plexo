@@ -65,6 +65,9 @@ jobs:
       - name: Circuito de autorizaciones entre áreas (#383)
         run: node --test src/pages/financiadores/circuito/circuito.test.mjs
 
+      - name: Reintegros al afiliado (#508)
+        run: node --test src/pages/portal/reintegros.test.mjs src/pages/financiadores/reintegros/reintegros.test.mjs
+
       - name: Auditor de clases
         # Tailwind escanea el código como texto: una clase mal escrita no rompe el
         # build, simplemente no pinta. Sin esto se descubre mirando la pantalla.

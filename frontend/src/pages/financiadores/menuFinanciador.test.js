@@ -114,3 +114,11 @@ test("Auditoría SURGE exige la designación del financiador seleccionado", () =
   const acceso = menu({ rol: "operador", audita_surge: true }).find((item) => item.key === "auditoria-surge");
   assert.equal(acceso.to, "/financiadores/auditoria-surge?financiador=7");
 });
+
+test("Reintegros sólo aparece con un área designada en ese financiador", () => {
+  for (const areas of [undefined, null, [], "mesa"]) {
+    assert.equal(menu({ rol: "admin", areas_reintegros: areas }).some((item) => item.key === "reintegros"), false);
+  }
+  const claves = menu({ rol: "auditor", areas_reintegros: ["mesa"] }).map((item) => item.key);
+  assert.equal(claves[claves.indexOf("compras") + 1], "reintegros");
+});
