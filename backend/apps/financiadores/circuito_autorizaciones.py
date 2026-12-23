@@ -4,13 +4,20 @@ Auditoría Administrativa es dueña de la solicitud: la deriva y la cierra. Las
 áreas profesionales dictaminan y Gerencia resuelve lo que le derivan. La
 aprobación (estado `aprobada`) ocurre sólo al cerrar. Cada paso usa la misma
 revisión, clave de reintento y bloqueo que `autorizaciones.resolver`.
+
+Medicamentos, prótesis y órtesis (#389, F5 y R18) van siempre a Auditoría Médica,
+que al autorizar carga el pedido de compra con recupero y marca de Gerencia. Con la
+marca pasan por Gerencia; el caso de compra se crea al cerrar.
 """
+import json
+from hashlib import sha256
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
 from apps.simulacion.contexto import autor_real
-from . import autorizaciones as a, models as m, validaciones_autorizacion as v
+from . import autorizaciones as a, compras, models as m, validaciones_autorizacion as v
 from .etapas import AREAS_PROFESIONALES, entrar_etapa, motivos_rechazo
 from .padron import RevisionObsoleta
 from .permisos import requerir_actuar_area
@@ -19,6 +26,27 @@ E = m.EtapaAutorizacion
 DESTINOS_DERIVAR = (E.ADMINISTRATIVA, *AREAS_PROFESIONALES, E.GERENCIA)
 ORIGENES_DERIVAR = (E.INGRESADA, E.ADMINISTRATIVA, E.CIERRE)
 DECISIONES_DICTAMEN = ("autorizar", "observar", "rechazar", "derivar_gerencia", "integracion")
+# R9: medicamentos de alto costo, prótesis y órtesis siempre a Auditoría Médica.
+DESTINOS_COMPRA = (E.ADMINISTRATIVA, E.MEDICA)
+MENSAJE_SOLO_MEDICA = "Los medicamentos, prótesis y órtesis se derivan siempre a Auditoría Médica."
+
+
+def es_compra(obj):
+    return bool(obj.comun.tipo_producto_compra)
+
+
+def dictamen_con_compra(obj, hasta=None):
+    """Último «autorizar» de Auditoría Médica con su pedido de compra (anterior a `hasta`)."""
+    qs = obj.dictamenes.filter(decision="autorizar", compra__isnull=False)
+    if hasta is not None:
+        qs = qs.filter(pk__lt=hasta.pk)
+    return qs.order_by("-pk").first()
+
+
+def _huella_compra(compra, archivos):
+    """La clave de reintento se ata al pedido sin copiar datos clínicos en el evento."""
+    canonica = json.dumps([compra, archivos], sort_keys=True, separators=(",", ":"), default=str)
+    return sha256(canonica.encode()).hexdigest()
 
 
 def derivo_a_gerencia(obj, usuario):
@@ -69,6 +97,8 @@ def derivar(*, solicitud, usuario, revision, area, motivo, clave, motivo_adverte
         raise ValidationError(f"La solicitud está en {obj.get_etapa_display()}: el área debe dictaminar antes.")
     if area not in DESTINOS_DERIVAR or area == obj.etapa:
         raise ValidationError("Elegí un área de destino distinta de la actual.")
+    if es_compra(obj) and area not in DESTINOS_COMPRA:
+        raise ValidationError(MENSAJE_SOLO_MEDICA)
     if area in AREAS_PROFESIONALES:
         # #386 (S2): las validaciones advierten; capitada sin rechazo conformado sólo avanza por Gerencia (R7).
         advertencias = v.exigir_motivo(obj, motivo_advertencia)
@@ -87,14 +117,25 @@ def derivar(*, solicitud, usuario, revision, area, motivo, clave, motivo_adverte
 
 @transaction.atomic
 def dictaminar(*, solicitud, usuario, revision, decision, motivo, clave, cantidad_aprobada=None,
-               vigencia_desde=None, vigencia_hasta=None, motivo_rechazo=""):
-    """Dictamen del área profesional (R11). Nunca aprueba: autorizar deja la solicitud «En cierre»."""
+               vigencia_desde=None, vigencia_hasta=None, motivo_rechazo="", compra=None, carga_compra=None):
+    """Dictamen del área profesional (R11). Nunca aprueba: autorizar deja la solicitud «En cierre».
+
+    Para medicamentos, prótesis y órtesis, autorizar exige el pedido de compra (R18) y,
+    con la marca de Gerencia, pasa por Gerencia antes del cierre (#389).
+    """
+    clave, motivo = a._clave(clave), a._texto(motivo, 255, "un motivo")
     area = solicitud.etapa
     if area not in AREAS_PROFESIONALES:
+        # Un reintento exacto llega con la solicitud ya movida: el área es la del dictamen original.
+        previo = m.EventoAutorizacion.objects.filter(clave=clave, accion="dictaminar", solicitud=solicitud).first()
+        area = previo.etapa_anterior if previo else area
+    if area not in AREAS_PROFESIONALES:
         raise ValidationError("Sólo dictamina el área profesional que tiene la solicitud.")
-    clave, motivo = a._clave(clave), a._texto(motivo, 255, "un motivo")
     peticion = {"revision": revision, "decision": decision, "motivo": motivo, "motivo_rechazo": motivo_rechazo or "",
                 "cantidad_aprobada": cantidad_aprobada, "vigencia_desde": _fecha(vigencia_desde), "vigencia_hasta": _fecha(vigencia_hasta)}
+    archivos = carga_compra.huella if carga_compra else {}
+    if compra is not None or archivos:
+        peticion["huella_compra"] = _huella_compra(compra, archivos)
     obj, previo = _inicio(solicitud, usuario, area, "dictaminar", clave, peticion, revision)
     if previo:
         return previo
@@ -105,11 +146,18 @@ def dictaminar(*, solicitud, usuario, revision, decision, motivo, clave, cantida
         raise ValidationError("Elegí autorizar, observar, rechazar o derivar a Gerencia.")
     if decision == "integracion" and area != E.SERVICIO_SOCIAL:
         raise ValidationError("Sólo Servicio Social deriva a Integración.")
+    if (compra is not None or archivos) and (decision != "autorizar" or not es_compra(obj)):
+        raise ValidationError("El pedido de compra acompaña sólo a la autorización de un medicamento, prótesis u órtesis.")
+    if decision == "derivar_gerencia" and es_compra(obj):
+        raise ValidationError("Para medicamentos, prótesis y órtesis, autorizá con la marca de Gerencia.")
+    pedido_compra = None
     if decision == "autorizar":
         a.validar_cantidad_vigencia(obj, cantidad_aprobada, vigencia_desde, vigencia_hasta)
-        if obj.comun.tipo_producto_compra:
-            # El pase a Compras al cerrar llega con #389; hasta entonces sigue el paso único.
-            raise ValidationError("Los medicamentos, prótesis y órtesis todavía se autorizan en un solo paso desde Auditoría Administrativa.")
+        if es_compra(obj):
+            if not isinstance(compra, dict):
+                raise ValidationError("Completá los datos del pedido de compra e indicá si tiene recupero.")
+            pedido, periodos = compras.validar_pedido(obj, usuario, compra, archivos, vigencia_desde, vigencia_hasta, cantidad_aprobada)
+            pedido_compra = compras.pedido_para_dictamen(pedido, periodos, carga_compra)
     elif cantidad_aprobada is not None or vigencia_desde or vigencia_hasta:
         raise ValidationError("La cantidad y vigencia corresponden únicamente a autorizar.")
     if decision == "rechazar":
@@ -120,13 +168,13 @@ def dictaminar(*, solicitud, usuario, revision, decision, motivo, clave, cantida
         solicitud=obj, area=area, decision=decision, cantidad=cantidad_aprobada if decision == "autorizar" else None,
         vigencia_desde=vigencia_desde if decision == "autorizar" else None,
         vigencia_hasta=vigencia_hasta if decision == "autorizar" else None,
-        motivo_rechazo=motivo_rechazo, motivo=motivo, revision=obj.revision, usuario=usuario,
+        motivo_rechazo=motivo_rechazo, motivo=motivo, compra=pedido_compra, revision=obj.revision, usuario=usuario,
     )
     anterior, campos = obj.estado, ["revision", "actualizado"]
     if decision == "observar":
         obj.estado, obj.etapa_observo, obj.plazo_etapa = "observada", area, None
         campos += ["estado", "etapa_observo", "plazo_etapa"]
-    elif decision == "derivar_gerencia":
+    elif decision == "derivar_gerencia" or (pedido_compra and pedido_compra["pedido"].get("requiere_gerencia")):
         campos += entrar_etapa(obj, E.GERENCIA)
         obj.derivo_gerencia_por = usuario
         campos.append("derivo_gerencia_por")
@@ -157,8 +205,12 @@ def resolver_gerencia(*, solicitud, usuario, revision, decision, motivo, clave, 
         raise ValidationError("Gerencia autoriza o rechaza.")
     if decision == "autorizar":
         a.validar_cantidad_vigencia(obj, cantidad_aprobada, vigencia_desde, vigencia_hasta)
-        if obj.comun.tipo_producto_compra:
-            raise ValidationError("Los medicamentos, prótesis y órtesis todavía se autorizan en un solo paso desde Auditoría Administrativa.")
+        if es_compra(obj):
+            medico = dictamen_con_compra(obj)
+            if not medico:
+                raise ValidationError("Falta el pedido de compra de Auditoría Médica. Devolvé la solicitud al área.")
+            if (medico.cantidad, medico.vigencia_desde, medico.vigencia_hasta) != (cantidad_aprobada, vigencia_desde, vigencia_hasta):
+                raise ValidationError("Gerencia aprueba la cantidad y vigencia de Auditoría Médica. Para cambiarlas, rechazá o devolvé al área.")
         if motivo_rechazo:
             raise ValidationError("El motivo de rechazo corresponde únicamente a rechazar.")
     elif cantidad_aprobada is not None or vigencia_desde or vigencia_hasta:
@@ -193,6 +245,12 @@ def cerrar(*, solicitud, usuario, revision, motivo, clave, numero_externo=""):
     dictamen = obj.dictamenes.exclude(decision__in=("observar", "derivar_gerencia")).order_by("-pk").first()
     if not dictamen:
         raise ValidationError("La solicitud no tiene un dictamen para cerrar.")
+    compra = None
+    if dictamen.decision == "autorizar" and es_compra(obj):
+        medico = dictamen if dictamen.compra is not None else dictamen_con_compra(obj, hasta=dictamen)
+        if not medico:
+            raise ValidationError("Falta el pedido de compra de Auditoría Médica. Devolvé la solicitud al área.")
+        compra = medico.compra
     if dictamen.decision == "autorizar":
         if not obj.institucion_id or not obj.convenio_id:
             # #384: la solicitud desde un ticket nace sin prestador; se elige antes de aprobar (#387).
@@ -215,4 +273,7 @@ def cerrar(*, solicitud, usuario, revision, motivo, clave, numero_externo=""):
     obj.save()
     a._evento(obj, usuario, clave, "cerrar", "pendiente", motivo, peticion, etapa_anterior=E.CIERRE)
     a.efectos_resolucion(obj, usuario)
+    if compra is not None and obj.estado == "aprobada":
+        # F5: Compras consigue el producto desde el caso «Por cotizar».
+        compras.crear_casos_dictaminados(obj, usuario, compra)
     return obj

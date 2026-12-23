@@ -32,7 +32,7 @@ Base funcional: documento v2 de la épica #382 (F2, P1, R9–R14, R19, R22, D12)
 |---|---|
 | Derivar, cerrar | `auditoria_administrativa` + `resuelve_autorizaciones` |
 | Dictaminar | Designación del área actual (`auditoria_medica`, `auditoria_odontologica`, `auditoria_servicio_social`) + `resuelve_autorizaciones` |
-| Resolver en un paso (circuito en uso) | `auditoria_administrativa` + `resuelve_autorizaciones` (salvo productos de Compras). El circuito está en uso cuando hay al menos una membresía activa de un usuario activo con Auditoría Administrativa. |
+| Resolver en un paso (circuito en uso) | `auditoria_administrativa` + `resuelve_autorizaciones`. Medicamentos, prótesis y órtesis sólo se observan o rechazan en un paso; se autorizan por Auditoría Médica ([#389](autorizaciones-compras-al-cerrar.md)). El circuito está en uso cuando hay al menos una membresía activa de un usuario activo con Auditoría Administrativa. |
 | Resolver Gerencia | `auditoria_gerencia` + `resuelve_autorizaciones`, y **no** ser quien derivó a Gerencia (`derivo_gerencia_por`) |
 | Ver la bandeja de un área | Designación de esa área. Administrativa ve todas |
 | Leer la prescripción (lectura clínica) | Médica, Odontológica o Servicio Social. Administrativa y Gerencia no la dan |
@@ -62,8 +62,7 @@ Sale de `ParametrosAuditoria.plazo_respuesta_areas` (#385, pantalla «Parámetro
 
 ## Límites conocidos
 
-- Medicamentos, prótesis y órtesis **no se autorizan por el circuito** todavía: el dictamen «autorizar» los rechaza con un mensaje claro. Siguen con la resolución en un paso hasta que #389 implemente el pase a Compras al cerrar.
-- Medicamentos, prótesis y órtesis siguen aprobándose en un paso por quien tiene lectura clínica y resuelve autorizaciones, aunque el circuito esté en uso (excepción hasta #389).
+- Medicamentos, prótesis y órtesis siguen su propio recorrido desde #389: ver [pase a Compras al cerrar](autorizaciones-compras-al-cerrar.md).
 - Los feriados no se descuentan del plazo del área.
 - «Sólo mías» significa «en las que intervine». Todavía no existe la asignación nominal.
 - El listado general (sin `area`) mantiene la visibilidad anterior para todo miembro del financiador. La separación por área aplica a las bandejas por área.

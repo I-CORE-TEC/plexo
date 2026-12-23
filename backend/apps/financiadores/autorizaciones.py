@@ -19,7 +19,7 @@ from . import models as m
 from .cobertura import regla_aplicable
 from .etapas import entrar_etapa
 from .padron import RevisionObsoleta
-from .permisos import puede_resolver_en_un_paso, superusuario, requerir_carga_manual, requerir_caso, requerir_resolver_autorizaciones
+from .permisos import circuito_en_uso, puede_resolver_en_un_paso, superusuario, requerir_carga_manual, requerir_caso, requerir_resolver_autorizaciones
 from .services import auditar
 from .vigencias import convenio_aplicable, convenios_vigentes, q_cobertura, tiene_cobertura
 
@@ -357,6 +357,9 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
             advertencias = v.exigir_motivo(obj, motivo_advertencia)
             if advertencias:
                 peticion = {**peticion, "advertencias": advertencias}
+        if obj.comun.tipo_producto_compra and circuito_en_uso(obj.financiador_id):
+            # #389 (R9, R18): con el circuito en uso se autorizan con el dictamen de Auditoría Médica.
+            raise ValidationError("Los medicamentos, prótesis y órtesis se autorizan con el dictamen de Auditoría Médica. Derivá la solicitud.")
         if obj.comun.tipo_producto_compra or compra is not None or archivos:
             if not isinstance(compra, dict):
                 raise ValidationError("Completá los datos del pedido e indicá si tiene recupero.")
