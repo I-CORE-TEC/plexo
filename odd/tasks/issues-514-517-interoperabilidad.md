@@ -17,6 +17,7 @@ Entrega: `exception-ok` (la persona dueña autorizó un único PR que excede el 
 - [x] T3 (S1, S2, S3) recursos FHIR y validador CORE-AR — en línea — 22f2508d
 - [x] T4 (S2, S3, S4) pantallas — en línea — f3b5958f
 - [ ] T5 documentación, evidencia, verificación independiente, PR y comentarios
+- [ ] T6 (S1-S4) segunda revisión realista: datos, pantallas y PR (L2)
 
 Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes concurrentes).
 
@@ -32,3 +33,6 @@ Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes
 - 2026-12-28, verificación independiente: S2 y S3 cumplen; S1 parcial por los datos que PLEXO no pide; S4 no cumplía. Defectos corregidos en d9d491ce, con pruebas: un mensaje atrasado podía pisar un valor más nuevo o una corrección manual; la librería HL7 escribía datos del paciente en el log; dos lecturas sin atribuir al paciente; un botón que siempre fallaba ante un retiro; código de matrícula sólo válido para médicos; cambio de fecha o tipo de un estudio con resultados confirmados. La reverificación los dio por resueltos.
 - La reverificación encontró que una cabecera con separadores repetidos respondía 500: corregido en c02f617e con prueba previa. Ese último arreglo no pasó por el verificador.
 - Decisión: una corrección del laboratorio sobre un valor que corrigió una persona va a la bandeja; no lo reemplaza sola.
+- L2 (2026-12-28), pedido: «revisa todo lo hecho. testea que todo funcione de manera realista. tambien que la UI/UX sea correcta y tenga sentido. arregla todos los hallazgos y mejora el PR».
+- Hallazgos de L2, corregidos: valores con coma o comparador entraban como texto; un crítico se veía como «Alto» y así salía por FHIR; nombres de análisis en inglés; cambiar el código dejaba el nombre y la unidad del anterior; confirmar de a uno; nadie se enteraba de lo que faltaba confirmar; la bandeja y la revisión de imágenes no mostraban con qué comparar; el comentario general del informe no se veía; un estudio con imágenes seguía «Pendiente»; el administrador veía «Confirmar» aunque nunca puede; sin pruebas de navegador.
+- Las tres migraciones de `laboratorio` se unieron en `0001`: ninguna se había integrado, y la prueba de despliegue gradual rechaza agregar una columna obligatoria aparte.

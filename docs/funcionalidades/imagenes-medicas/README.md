@@ -7,7 +7,7 @@ Desde un estudio de la historia clínica se abren sus imágenes en un visor, sin
 ## Uso
 
 1. En `/pacientes/:id`, pestaña **Estudios**, elegir **Asociar imágenes**. PLEXO busca en el PACS por documento del paciente, o por identificador del estudio.
-2. Si los datos del paciente coinciden, quedan asociadas. Si no, un administrador tiene que revisarlas y dejar un motivo; hasta entonces no se abren.
+2. Si los datos del paciente coinciden, quedan asociadas. El estudio deja de figurar como pendiente. Si no, un administrador compara los datos de las imágenes con los de la ficha y decide, con un motivo; hasta entonces no se abren.
 3. **Ver imágenes** abre el visor en otra ventana.
 
 | Acción | Capacidad |
@@ -15,6 +15,8 @@ Desde un estudio de la historia clínica se abren sus imágenes en un visor, sin
 | Ver | `historia_clinica` |
 | Asociar | `solicitud_estudios` |
 | Revisar una diferencia | `config_institucional` |
+
+Al revisar, los datos de las imágenes se leen del PACS en el momento, no se guardan en PLEXO, y la lectura queda auditada. Sin PACS no se puede confirmar, pero sí rechazar.
 
 Si el PACS no responde, aparece un aviso y el resto de la historia clínica sigue funcionando.
 

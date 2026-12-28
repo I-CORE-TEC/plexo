@@ -10,20 +10,24 @@ Los resultados de laboratorio se guardan como datos (análisis, valor, unidad y 
 |---|---|
 | Ver resultados y evolución | Quien tiene `historia_clinica` en la institución |
 | Cargar, corregir o anular | Además, un rol clínico |
-| Confirmar | Un profesional que puede firmar y tiene matrícula |
-| Resolver la bandeja «Resultados recibidos» | Un rol clínico de la institución |
+| Confirmar | Un médico con matrícula. Administrar la institución no alcanza |
+| Ver «Por confirmar» | Quien tiene `historia_clinica` en la institución |
+| Resolver «Mensajes a revisar» | Un rol clínico de la institución |
 | Habilitar laboratorios y aprobar equivalencias | Superusuario, desde el Admin |
 
 ## Cargar y leer un resultado
 
 1. En `/pacientes/:id`, pestaña **Estudios**, elegir **Cargar resultado**.
-2. Buscar el análisis por nombre o código LOINC. Sin código también se guarda, pero no tiene gráfico de evolución.
+2. Buscar el análisis por nombre o código LOINC. PLEXO completa el nombre y la unidad. Sin código también se guarda, pero no tiene gráfico de evolución.
 3. Copiar valor, unidad y rango **tal como están en el informe**. PLEXO no convierte unidades.
-4. Un profesional lo confirma.
+4. **Cargar y seguir con otro** conserva el estudio y la fecha, para pasar un informe entero.
+5. Un médico lo confirma. **Confirmar los N** confirma juntos los de un estudio y antes muestra los que están fuera de rango.
 
 Reglas:
 
 - Fuera de rango se marca con flecha y palabra («↑ Alto»), no solo con color. Sin rango no se marca nada.
+- «Crítico» aparece solo si lo marcó el laboratorio (`HH`, `LL` o `AA`). PLEXO no lo deduce del valor.
+- Confirmar varios es todo o nada: si uno no se puede confirmar, no se confirma ninguno.
 - Un número como `126.500` se rechaza: puede ser 126,5 o 126500.
 - Un resultado confirmado no se edita, anula ni borra: se corrige con otro que lo reemplaza y quedan los dos. Uno sin confirmar se puede anular, con motivo.
 - Con un resultado confirmado, tampoco se cambian la fecha ni el tipo de su estudio.
@@ -31,9 +35,15 @@ Reglas:
 - El archivo adjunto del estudio sigue funcionando igual.
 - El paciente todavía no ve estos resultados en su portal.
 
+## Qué falta confirmar
+
+**Seguimiento → Laboratorio → Por confirmar** (`/laboratorio`) lista los estudios con resultados sin confirmar, recibidos o cargados a mano. Primero van los que tienen un valor crítico; después, los más viejos. Al tocar uno se abre ese estudio en la ficha.
+
+PLEXO no envía un aviso por cada resultado crítico: hay que mirar esta lista.
+
 ## Catálogo LOINC
 
-PLEXO trae 32 códigos frecuentes de la versión 2.83, con su nombre oficial en inglés y palabras de búsqueda en español. Falta que un profesional valide esa lista.
+PLEXO trae 32 códigos frecuentes de la versión 2.83, con su nombre oficial en inglés, más un nombre usual y palabras de búsqueda en español que son propios de PLEXO. Falta que un profesional valide esa lista.
 
 ```sh
 # Carga o actualiza los códigos frecuentes. Se puede repetir.
@@ -87,11 +97,13 @@ Va a la bandeja cuando:
 - el laboratorio pide retirar un resultado: hay que anularlo o corregirlo en la historia;
 - no hay ningún resultado que se pueda leer.
 
-En **Resultados recibidos** (`/resultados-recibidos`) se compara el mensaje con la ficha y se elige: asignar a un paciente, volver a intentar o descartar. Todo queda registrado; asignar, descartar y aceptar un valor distinto exigen un motivo.
+En **Laboratorio → Mensajes a revisar** (`/laboratorio?vista=mensajes`) se compara el mensaje con la ficha y, si el resultado ya estaba, con el valor que hoy tiene la historia. Se elige: asignar a un paciente, volver a intentar o descartar. Todo queda registrado; asignar, descartar y aceptar un valor distinto exigen un motivo.
 
 Una corrección del laboratorio (`OBX-11 = C`) crea un resultado nuevo que reemplaza al anterior; se conservan los dos. Un mensaje más viejo que el último recibido no cambia nada.
 
-El código propio de un laboratorio se convierte a LOINC solo con una equivalencia aprobada en el Admin. Sin ella, el resultado se guarda sin código.
+El código propio de un laboratorio se convierte a LOINC solo con una equivalencia aprobada en el Admin. Sin ella, el resultado se guarda sin código. Aprobarla después no completa los resultados que ya entraron.
+
+Se aceptan números con punto o con coma decimal, y con `<`, `<=`, `>` o `>=`. Un valor como `1,234` puede ser 1,234 o 1234: se guarda como texto, sin gráfico ni marca de rango.
 
 ### Habilitar un laboratorio
 
