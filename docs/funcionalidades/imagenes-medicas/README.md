@@ -1,0 +1,109 @@
+# Imágenes médicas (DICOM)
+
+Desde un estudio de la historia clínica se abren sus imágenes en un visor, sin que el servidor que las guarda (PACS) quede accesible.
+
+**Estado:** probado en local con estudios sintéticos. Está apagado: sin configurarlo, nadie ve la función. Ponerlo en un ambiente requiere aprobar la infraestructura.
+
+## Uso
+
+1. En `/pacientes/:id`, pestaña **Estudios**, elegir **Asociar imágenes**. PLEXO busca en el PACS por documento del paciente, o por identificador del estudio.
+2. Si los datos del paciente coinciden, quedan asociadas. Si no, un administrador tiene que revisarlas y dejar un motivo; hasta entonces no se abren.
+3. **Ver imágenes** abre el visor en otra ventana.
+
+| Acción | Capacidad |
+|---|---|
+| Ver | `historia_clinica` |
+| Asociar | `solicitud_estudios` |
+| Revisar una diferencia | `config_institucional` |
+
+Si el PACS no responde, aparece un aviso y el resto de la historia clínica sigue funcionando.
+
+## Cómo se protege
+
+```mermaid
+sequenceDiagram
+  actor M as Profesional
+  participant P as PLEXO
+  participant G as Pasarela
+  participant O as PACS (red interna)
+  M->>P: Ver imágenes
+  P->>P: Valida permiso y registra el acceso
+  P-->>M: Enlace de un solo uso (60 s)
+  M->>G: Abre el enlace
+  G->>P: Lo canjea por una cookie de ese estudio
+  loop Cada imagen
+    M->>G: Pide la imagen
+    G->>P: ¿Sigue autorizado para este estudio?
+    G->>O: La busca
+    O-->>M: Imagen (no pasa por PLEXO)
+  end
+```
+
+- El enlace copiado no sirve: se usa una vez y vence en un minuto.
+- El acceso dura 30 minutos y vale para un solo estudio.
+- Cerrar sesión o perder el permiso corta el visor. Puede demorar hasta unos 10 segundos, porque la pasarela recuerda la respuesta ese tiempo.
+- Ni el PACS ni el visor publican puertos.
+- Cada apertura queda en la auditoría de accesos clínicos.
+
+## Evaluación de herramientas
+
+| | Orthanc (PACS) | OHIF (visor) |
+|---|---|---|
+| Versión probada | `orthancteam/orthanc:26.12.0` | `ohif/app:v3.14.0` |
+| Licencia | GPLv3 o posterior; algunos complementos, AGPLv3 | MIT |
+| Integración | DICOMweb y REST | DICOMweb |
+| Imagen Docker | ~409 MB | ~134 MB |
+| Memoria | ~64 MB con dos estudios mínimos; su documentación menciona desde ~256 MB a más de 4 GB según el uso | Trabaja en el navegador |
+| Base de datos | SQLite incluida; PostgreSQL para cientos de miles de imágenes | No usa |
+| Requisitos | Disco y respaldo propios | HTTPS fuera de `localhost` |
+
+**Recomendación:** Orthanc y OHIF. Orthanc corre como servicio separado y sin modificar; [su documentación](https://orthanc.uclouvain.be/book/faq/licensing.html) admite ese uso desde otro sistema. Asesoría legal debería confirmarlo antes de distribuirlo a un cliente. Mantenerlos implica actualizar dos imágenes y respaldar un volumen más.
+
+OHIF muestra un recorrido de ayuda en inglés la primera vez que se abre en cada navegador. No está habilitado como dispositivo de diagnóstico: su uso para informar estudios lo tiene que evaluar la institución.
+
+### Almacenamiento
+
+Es una estimación con supuestos, no una medición. Hay que reemplazarlos por los volúmenes reales del hospital.
+
+| Supuesto | Por día | Tamaño |
+|---|---|---|
+| 10 tomografías de 300 cortes de 512 × 512 a 16 bits (~0,5 MB por corte) | 10 × 150 MB | 1,5 GB |
+| 40 radiografías de ~15 MB | 40 × 15 MB | 0,6 GB |
+| **Total** | | **2,1 GB** |
+
+Con 300 días al año son unos **630 GB por año** sin comprimir, más otro tanto por cada copia de respaldo. El costo mensual es ese volumen acumulado por el precio por GB del proveedor elegido: crece todos los años mientras no se defina una retención.
+
+## Probarlo en local
+
+```sh
+# 1. En .env: IMAGENES_PACS_CLAVE (una cualquiera) e IMAGENES_INSTITUCION_ID.
+docker compose -f docker-compose.yml -f docker-compose.imagenes.yml up -d
+
+# 2. Generar un estudio sintético con los datos de un paciente ficticio.
+mkdir -p salida
+docker run --rm -v "$PWD/infra/imagenes:/s" -v "$PWD/salida:/salida" python:3.12-slim \
+  sh -c 'pip install -q pydicom==3.0.2 numpy==2.3.5 && python /s/generar_estudios.py /salida --documento 30111222 --apellido Prueba --nombre Ana --nacimiento 19800501'
+```
+
+Los archivos se cargan al PACS por su API REST (`POST /instances`) desde un contenedor conectado a la red `imagenes`.
+
+## Configuración
+
+| Variable | Para qué |
+|---|---|
+| `IMAGENES_INSTITUCION_ID` | Institución dueña del PACS. **Un PACS sirve a una sola** |
+| `IMAGENES_PACS_URL` | Raíz DICOMweb, solo alcanzable por el backend y la pasarela |
+| `IMAGENES_PACS_USUARIO`, `IMAGENES_PACS_CLAVE` | Credencial del PACS |
+| `IMAGENES_PACS_TIMEOUT` | Segundos de espera (4) |
+| `IMAGENES_VISOR_URL` | Dirección pública de la pasarela |
+| `IMAGENES_SESION_MINUTOS` | Duración del acceso (30) |
+
+## Decisiones pendientes
+
+- Aprobar dónde se instala, el disco, el respaldo y la retención.
+- Cómo envían los equipos: el puerto DICOM de Orthanc tampoco se publica. Hay que definir la red entre los equipos y el PACS.
+- Si el hospital ya tiene un PACS, comprobar que ofrezca DICOMweb.
+
+## Para desarrollo
+
+Código en `backend/apps/imagenes/` e `infra/imagenes/`. Por FHIR se informa como `ImagingStudy`, sin dirección: ver [Interoperabilidad FHIR](../interoperabilidad-fhir/README.md).

@@ -1,0 +1,28 @@
+# Interoperabilidad: FHIR CORE-AR, LOINC, DICOM y HL7 v2 (#514–#517)
+
+Objetivo: una sola entrega con los cuatro issues. Rama `juanikitro/issues-514-517-interoperabilidad`, base `qa`.
+Entrega: `exception-ok` (la persona dueña autorizó un único PR que excede el tamaño). Pruebas: `python manage.py test`.
+
+## Specs
+
+- S1 (#514): alinear Patient, Encounter, Organization y Coverage con CORE-AR, con matriz campo por campo y validación en CI con versión fijada; sumar `Practitioner`, `Condition`, `ServiceRequest`. Solo lectura, sin códigos inventados, misma capacidad que la API interna, todo en `AccesoClinico`.
+- S2 (#515): catálogo LOINC importable «dos veces no genera duplicados»; varios resultados por estudio, con y sin código; «Un valor fuera del rango informado se distingue sin depender solo del color»; evolución que «no mezcla unidades»; `Observation` y `DiagnosticReport`.
+- S3 (#516): PACS y visor evaluados; «Un usuario sin permiso, o de otra institución, no puede abrirlo, tampoco copiando el enlace»; «El acceso temporal vence y no sirve para otro estudio»; «Con el PACS apagado, la ficha del paciente sigue funcionando»; `ImagingStudy`.
+- S4 (#517): «responder ACK recién cuando quedó guardado»; duplicados, correcciones, bandeja, reproceso; «Ante la duda sobre el paciente, no se asigna»; sin datos personales en logs.
+
+## Tasks
+
+- [ ] T1 (S2, S4) app `laboratorio`: catálogo, resultados, recepción, bandeja — en línea
+- [ ] T2 (S3) app `imagenes`, pasarela y compose — en línea
+- [ ] T3 (S1, S2, S3) recursos FHIR y validador CORE-AR — en línea
+- [ ] T4 (S2, S3, S4) pantallas — en línea
+- [ ] T5 documentación, evidencia, verificación independiente, PR y comentarios
+
+Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes concurrentes).
+
+## Log
+
+- L1 (2026-12-28), pedido original: «Quiero que orquestes el uso de /issue-solver en las 4 tareas que me asignaron relacionadas a los estandares que debe seguir Plexo para comunicarse con otros sistemas. Los issues son 514, 515, 516 y 517. Autorizo que ejecutes linearmente o paralelamente, me da igual siempre y cuando manejes bien los 4 issues y sus conexiones. El objetivo es que termines creando 1 solo PR (autorizo que se exceda de tamaño) con la solucion de los 4 issues completamente funcional y documentada. Ademas de explicar en los comentarios de cada issue un resumen de lo hecho para el analista funcional».
+- #516 y #517 piden aprobación o piloto antes de desarrollar. El pedido L1 los incluye explícitamente; se construyen apagados por defecto y las decisiones pendientes quedan a la vista en la documentación y el PR.
+- CORE-AR publicada: `ar.fhir.core#0.5.0` (borrador, CC0). Solo perfila Patient, Practitioner, Organization y Location (más vacunas y documentos).
+- LOINC: códigos del subconjunto verificados contra tx.fhir.org (LOINC 2.83) y NLM. loinc.org rechaza lecturas automáticas: la licencia no se pudo leer en la fuente.
