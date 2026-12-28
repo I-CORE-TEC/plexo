@@ -17,11 +17,11 @@ Supuestos (reversibles):
 
 ## Tasks
 
-- [ ] T1 · S1 · inline · Risk: none
-- [ ] T2 · S2 · inline · Risk: none
-- [ ] T3 · S3 · inline · Risk: item 1 (migración)
-- [ ] T4 · S4 · inline · Risk: item 2 (acceso a datos por paciente)
-- [ ] T5 · verificación independiente, navegador, evidencia y PR · inline
+- [x] T1 · S1 · inline · Risk: none
+- [x] T2 · S2 · inline · Risk: none
+- [x] T3 · S3 · inline · Risk: item 1 (migración)
+- [x] T4 · S4 · inline · Risk: item 2 (acceso a datos por paciente)
+- [x] T5 · verificación independiente, navegador, evidencia y PR · inline
 
 ## Log
 
@@ -33,3 +33,4 @@ Supuestos (reversibles):
 - Verificación independiente (ítems 1 y 2): S1, S2 y S3 correctos. S4 con un bloqueo: los consumos de un caso con atenciones reservadas se mostraban a quien no podía abrirlas. Corregido en `operativos_de_casos_en_alcance`, con prueba que falló antes. También `1.0` daba 500 (ahora 400) y una consulta sin resultados ya no se anota en la historia de esa persona.
 - Suite de contratos de interfaz: 46 fallas en esta rama, todas presentes también en `qa` sin este cambio. Las 4 pruebas nuevas pasan.
 - Reversión de la migración 0034: falla si ya hay donaciones sin valor; habría que valuarlas o quitarlas antes.
+- Segunda revisión del bloqueo: quedaba un camino, un consumo valuado con un componente sensible. Corregido con prueba que falló antes.

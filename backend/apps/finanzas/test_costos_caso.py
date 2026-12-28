@@ -177,6 +177,16 @@ class CostoPorCasoTests(APITestCase):
         d = self.consultar(caso=self.caso.pk).data
         self.assertEqual((d["casos"], d["atenciones"], d["operativos"]), (0, 0, []))
 
+    def test_consumo_valuado_con_un_componente_sensible_se_reserva(self):
+        self.costear(self.hecho(), *self.prestacion()[1:])
+        _, reservado, valor = self.prestacion("EST", "Reservado", sensible=True)
+        CostoOperativo.objects.create(hecho=self.operativo("estudio"), importe=valor.importe, componente=reservado, valor=valor)
+        self.operativo("farmacia", "70.00")
+        self.assertEqual(len(self.consultar(caso=self.caso.pk).data["operativos"]), 2)
+        self.limitar()
+        d = self.consultar(caso=self.caso.pk).data
+        self.assertEqual([(f["fuente"], f["costo_conocido"]) for f in d["operativos"]], [("farmacia", "70.00")])
+
     def test_permiso_sensible_ve_los_consumos_de_su_area(self):
         self.costear(self.hecho(), *self.prestacion("RES", "Reservada", sensible=True)[1:], "700.00")
         self.operativo("farmacia", "70.00")
