@@ -17,7 +17,7 @@ Entrega: `exception-ok` (la persona dueña autorizó un único PR que excede el 
 - [x] T3 (S1, S2, S3) recursos FHIR y validador CORE-AR — en línea — 22f2508d
 - [x] T4 (S2, S3, S4) pantallas — en línea — f3b5958f
 - [ ] T5 documentación, evidencia, verificación independiente, PR y comentarios
-- [ ] T6 (S1-S4) segunda revisión realista: datos, pantallas y PR (L2)
+- [ ] T6 (S1-S4) segunda revisión realista: datos, pantallas y PR (L2) — en línea — b8237eaa, 9639f724, a744ac3b
 
 Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes concurrentes).
 
@@ -36,3 +36,5 @@ Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes
 - L2 (2026-12-28), pedido: «revisa todo lo hecho. testea que todo funcione de manera realista. tambien que la UI/UX sea correcta y tenga sentido. arregla todos los hallazgos y mejora el PR».
 - Hallazgos de L2, corregidos: valores con coma o comparador entraban como texto; un crítico se veía como «Alto» y así salía por FHIR; nombres de análisis en inglés; cambiar el código dejaba el nombre y la unidad del anterior; confirmar de a uno; nadie se enteraba de lo que faltaba confirmar; la bandeja y la revisión de imágenes no mostraban con qué comparar; el comentario general del informe no se veía; un estudio con imágenes seguía «Pendiente»; el administrador veía «Confirmar» aunque nunca puede; sin pruebas de navegador.
 - Las tres migraciones de `laboratorio` se unieron en `0001`: ninguna se había integrado, y la prueba de despliegue gradual rechaza agregar una columna obligatoria aparte.
+- Visor: el panel de series quedaba vacío, así que un estudio con varias series no se podía recorrer. La pasarela ahora rechaza la búsqueda de estudios anteriores en vez de devolver una lista vacía. Probado con 300 cortes.
+- 2026-12-28, verificación independiente de L2: dos defectos graves (`10*12/L` se mostraba mal; un rango con puntos de miles marcaba desvíos falsos) y tres menores, corregidos con pruebas. También se fijó un mismo orden de bloqueo entre recibir y confirmar varios; no se probó con carreras reales.

@@ -92,6 +92,11 @@ class AsociacionTests(_Mundo):
         self.api(self.admin).post(f"/api/imagenes/{pk}/revisar/", {"confirmar": True, "motivo": "DNI mal tipeado"}, format="json")
         self.otro.refresh_from_db()
         self.assertTrue(self.otro.realizado)
+        # Ya resuelta, no hay motivo para volver a ver los datos de la otra persona.
+        self.assertEqual(self.api(self.admin).get(f"/api/imagenes/{pk}/comparar/").status_code, 409)
+        self.api(self.admin).post(f"/api/imagenes/{pk}/revisar/", {"confirmar": False, "motivo": "Era de otro"}, format="json")
+        self.otro.refresh_from_db()
+        self.assertFalse(self.otro.realizado)
 
     def test_quien_revisa_compara_los_datos(self):
         self.catalogo[UID] = encontrado(apellido="Gómez")

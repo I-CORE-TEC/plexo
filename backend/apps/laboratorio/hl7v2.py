@@ -65,6 +65,8 @@ TIPOS_DOCUMENTO = ("DNI", "NI", "NNARG")
 _CIFRA = r"[+-]?(?:\d{1,14}(?:\.\d{1,6})?|\d{1,14},(?:\d{1,2}|\d{4,6})|0,\d{3})"
 _NUMERO = re.compile(rf"^(<=|>=|<|>)?\s*({_CIFRA})$")
 _ENTRE = re.compile(rf"^\s*({_CIFRA})\s*(?:-|–|a)\s*({_CIFRA})\s*$")
+# «150.000» es 150 para HL7 y ciento cincuenta mil para muchos laboratorios.
+_MILES = re.compile(r"[+-]?[1-9]\d{0,2}\.\d{3}")
 # De más a menos grave: si OBX-8 trae varias marcas, se conserva la primera de estas.
 _MARCAS = ("HH", "LL", ">", "<", "AA", "H", "L", "A", "N")
 
@@ -133,8 +135,17 @@ def _decimal(cifra):
     return Decimal(cifra.replace(",", "."))
 
 
+def _con_miles(texto):
+    """El rango puede estar escrito con puntos de miles, y nada en él lo aclara."""
+    cifras = re.findall(r"\d+(?:[.,]\d+)?", texto or "")
+    miles = [c for c in cifras if _MILES.fullmatch(c)]
+    return bool(miles) and not any(c not in miles and re.search("[.,]", c) for c in cifras)
+
+
 def rango_de(texto):
     """(mínimo, máximo) de un rango escrito; (None, None) si no es numérico."""
+    if _con_miles(texto):
+        return None, None
     entre = _ENTRE.match(texto or "")
     if entre:
         minimo, maximo = _decimal(entre[1]), _decimal(entre[2])
@@ -376,7 +387,8 @@ class Mensaje:
         numerico, comparador, texto = None, "", ""
         if tipo == "NM":
             leido = _NUMERO.match(dato(5))
-            if leido:
+            # HL7 pide punto decimal, salvo que el rango muestre que son miles.
+            if leido and not (_MILES.fullmatch(leido[2]) and _con_miles(self._entero("OBX", 7, n))):
                 numerico, comparador = _decimal(leido[2]), leido[1] or ""
             else:
                 texto = dato(5)

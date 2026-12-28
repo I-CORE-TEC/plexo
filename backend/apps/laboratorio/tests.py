@@ -348,10 +348,19 @@ class LecturaHL7Tests(SimpleTestCase):
     def test_rangos(self):
         casos = {"12-16": (D(12), D(16)), "12.5 - 16": (D("12.5"), D(16)), "<5": (None, D(5)), ">=3": (D(3), None),
                  "Negativo": (None, None), "": (None, None), "16-12": (None, None), "-2-3": (D(-2), D(3)),
-                 "0,50 - 0,90": (D("0.5"), D("0.9")), "1,234-5": (None, None), "< 0,5": (None, D("0.5"))}
+                 "0,50 - 0,90": (D("0.5"), D("0.9")), "1,234-5": (None, None),
+                 # Punto de miles: «150.000 - 450.000» no es 150 a 450.
+                 "150.000 - 450.000": (None, None), "<150.000": (None, None),
+                 "0.500-1.200": (D("0.5"), D("1.2")), "7.350 - 7.45": (D("7.35"), D("7.45")), "< 0,5": (None, D("0.5"))}
         for texto, esperado in casos.items():
             with self.subTest(texto):
                 self.assertEqual(hl7v2.rango_de(texto), esperado)
+
+    def test_con_puntos_de_miles_no_se_marca_un_desvio_falso(self):
+        x = self._linea(obx("250.000", rango="150.000-450.000", bandera="N")).lineas[0]
+        self.assertEqual((x.numerico, x.texto, x.minimo, x.maximo, x.rango), (None, "250.000", None, None, "150.000-450.000"))
+        x = self._linea(obx("1.015", rango="1.005-1.03", bandera="N")).lineas[0]
+        self.assertEqual((x.numerico, x.minimo), (D("1.015"), D("1.005")))
 
     def test_el_nombre_que_se_muestra_es_el_del_laboratorio(self):
         x = self._linea(obx("4", codigo="2823-3^Potassium^LN^K^Potasio^L")).lineas[0]

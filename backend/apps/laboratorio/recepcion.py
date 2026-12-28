@@ -204,7 +204,8 @@ def _incorporar(mensaje):
         if not informe.lineas and not informe.retiros:
             continue
         estudio = _estudio(mensaje, ciudadano, informe)
-        vigentes = {r.clave_origen: r for r in ultimos(estudio)}
+        # En orden de id, igual que al confirmar varios, para que no se traben.
+        vigentes = {r.clave_origen: r for r in ultimos(estudio).select_for_update(of=("self",)).order_by("pk")}
         for clave in informe.retiros:
             if clave not in vigentes:
                 continue

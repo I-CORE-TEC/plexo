@@ -875,12 +875,12 @@ function TextoBorrador({ entrada }) {
  * que está hecho: se espera un informe que nadie pidió, o se pide el estudio de
  * nuevo. El dato viene en la API y la pantalla del caso ya lo muestra bien.
  */
-function EstadoEstudio({ estudio, resultados }) {
+function EstadoEstudio({ estudio, resultados, incompleto }) {
   // «Alterado» va en rojo y no en ámbar: el ámbar acá ya significa «falta
   // hacerlo», y el mismo color para dos estados opuestos no informa nada.
   if (!estudio.realizado) return <Badge tone="amber">Pendiente</Badge>;
   // Con análisis cargados no le falta informe: el detalle está en la misma ficha.
-  if (!estudio.resultado && vigentesDe(resultados).length) return <EstadoResultados resultados={resultados} />;
+  if (!estudio.resultado && vigentesDe(resultados).length) return <EstadoResultados resultados={resultados} incompleto={incompleto} />;
   if (!estudio.resultado) return <Badge tone="gray">Realizado · sin informe</Badge>;
   return (
     <Badge tone={estudio.resultado === "normal" ? "green" : "error"}>
@@ -975,7 +975,7 @@ export function Estudios({ estudios, ciudadanoId, historiaId }) {
                 Cargar resultado
               </Button>
             )}
-            <EstadoEstudio estudio={s} resultados={resultados.porEstudio.get(s.id)} />
+            <EstadoEstudio estudio={s} resultados={resultados.porEstudio.get(s.id)} incompleto={resultados.incompleto === s.id} />
           </div>
           <ResultadosDeEstudio estudio={s} resultados={resultados.porEstudio.get(s.id)} />
           {imagenes.disponible && !imagenes.error && (

@@ -104,6 +104,8 @@ def _marcar_realizado(referencia):
 
 def comparar(referencia):
     """Los datos que trae el PACS, para quien tiene que decidir de quién son."""
+    if referencia.estado != Estado.REVISION:
+        raise RegistroInviolable("Esta asociación ya está resuelta.")
     exigir_habilitado(referencia.estudio.historia.ciudadano.institucion_id)
     try:
         encontrado = pacs.por_uid(referencia.study_uid)
@@ -119,10 +121,16 @@ def revisar(request, referencia, confirmar, motivo):
         actual = ReferenciaDicom.objects.select_for_update().get(pk=referencia.pk)
         if actual.estado == Estado.RECHAZADA or (confirmar and actual.estado == Estado.CONFIRMADA):
             raise RegistroInviolable("Esta asociación ya está resuelta.")
+        estaba_confirmada = actual.estado == Estado.CONFIRMADA
         actual.estado = Estado.CONFIRMADA if confirmar else Estado.RECHAZADA
         actual.revisada_por, actual.revisada_at, actual.motivo = usuario_real(request), timezone.now(), motivo
         actual.save(update_fields=["estado", "revisada_por", "revisada_at", "motivo"])
         _marcar_realizado(actual)
+        estudio = actual.estudio
+        # Eran de otra persona: sin otro resultado, nada muestra que se haya hecho.
+        if estaba_confirmada and not (estudio.resultado or estudio.archivo or estudio.resultados.exists()):
+            estudio.realizado = False
+            estudio.save(update_fields=["realizado"])
     return actual
 
 

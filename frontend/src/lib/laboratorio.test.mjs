@@ -18,6 +18,8 @@ test("el rango del laboratorio usa la misma coma que el valor y no pierde el com
   assert.equal(rangoDe({ rango_texto: "3.80-5.20" }), "3,80-5,20");
   assert.equal(rangoDe({ rango_texto: "<0.5" }), "<0,5");
   assert.equal(conComa("Ver nota 1.2"), "Ver nota 1.2");
+  assert.equal(conComa("150.000 - 450.000"), "150.000 - 450.000");
+  assert.equal(conComa("0.500-1.200"), "0,500-1,200");
   assert.equal(rangoDe({ rango_texto: "", rango_minimo: "70.000000", rango_maximo: "110.000000" }), "70 a 110");
   assert.equal(valorDe({ valor_numerico: "0.500000", comparador: "<" }), "<0,5");
 });
@@ -30,6 +32,6 @@ test("crítico se dice sólo si lo marcó el laboratorio", () => {
 });
 
 test("la unidad se muestra legible sin cambiar las demás", () => {
-  assert.deepEqual(["10*6/uL", "10^3/uL", "m[IU]/L", "{INR}", "mg/dL", "%", ""].map(unidadDe),
-    ["×10⁶/µL", "×10³/µL", "mUI/L", "INR", "mg/dL", "%", ""]);
+  assert.deepEqual(["10*12/L", "10^12/L", "10*6/uL", "10^3/uL", "m[IU]/L", "{INR}", "mg/dL", "%", ""].map(unidadDe),
+    ["×10¹²/L", "×10¹²/L", "×10⁶/µL", "×10³/µL", "mUI/L", "INR", "mg/dL", "%", ""]);
 });

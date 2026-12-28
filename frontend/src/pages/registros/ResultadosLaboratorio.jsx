@@ -32,7 +32,9 @@ export function useResultados(ciudadanoId) {
     if (!porEstudio.has(r.estudio)) porEstudio.set(r.estudio, []);
     porEstudio.get(r.estudio).push(r);
   }
-  return { ...q, porEstudio };
+  // Vienen por fecha de estudio: con más páginas, el último puede estar cortado.
+  const incompleto = q.hasNextPage ? [...porEstudio.keys()].at(-1) : null;
+  return { ...q, porEstudio, incompleto };
 }
 
 export function usePermisosLaboratorio() {
@@ -62,8 +64,10 @@ export const vigentesDe = (resultados = []) => resultados.filter((r) => r.vigent
 const sinConfirmar = (resultados) => resultados.filter((r) => r.estado === "preliminar");
 
 /** El estado de un estudio de laboratorio en su encabezado. */
-export function EstadoResultados({ resultados }) {
+export function EstadoResultados({ resultados, incompleto }) {
   const faltan = sinConfirmar(vigentesDe(resultados)).length;
+  // No se puede decir «Confirmado» sin haber traído todos.
+  if (incompleto) return <Badge tone="gray">Faltan cargar resultados</Badge>;
   return faltan ? <Badge tone="amber">{faltan} sin confirmar</Badge> : <Badge tone="green">Confirmado</Badge>;
 }
 

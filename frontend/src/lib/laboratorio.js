@@ -34,14 +34,22 @@ const SUPERINDICES = "⁰¹²³⁴⁵⁶⁷⁸⁹";
  * la original. «10*6/uL» al lado de «4,1» se lee como otro número.
  */
 export const unidadDe = (unidad) => (unidad || "")
-  .replace(/^10[*^](\d)/, (_, n) => `×10${SUPERINDICES[n]}`).replace(/\/uL$/, "/µL")
+  .replace(/^10[*^](\d+)/, (_, n) => `×10${[...n].map((d) => SUPERINDICES[d]).join("")}`).replace(/\/uL$/, "/µL")
   .replace("[IU]", "UI").replace(/^\{(.+)\}$/, "$1");
 
 export const valorDe = (r) =>
   r.valor_numerico !== null ? `${r.comparador || ""}${decimal(r.valor_numerico)}` : r.valor_texto;
 
-/** Un rango numérico escrito con punto, con la misma coma que usan los valores. */
-export const conComa = (rango) => (/^[<>=\d.,\s–-]+$/.test(rango) ? rango.replace(/(\d)\.(\d)/g, "$1,$2") : rango);
+/**
+ * Un rango numérico escrito con punto, con la misma coma que usan los valores.
+ * «150.000 - 450.000» puede llevar puntos de miles: queda como lo mandó el laboratorio.
+ */
+const MILES = /^[1-9]\d{0,2}\.\d{3}$/;
+const conMiles = (rango) => {
+  const cifras = rango.match(/\d+(?:[.,]\d+)?/g) || [];
+  return cifras.some((c) => MILES.test(c)) && !cifras.some((c) => /[.,]/.test(c) && !MILES.test(c));
+};
+export const conComa = (rango) => (/^[<>=\d.,\s–-]+$/.test(rango) && !conMiles(rango) ? rango.replace(/(\d)\.(\d)/g, "$1,$2") : rango);
 
 export function rangoDe(r) {
   if (r.rango_texto) return conComa(r.rango_texto);

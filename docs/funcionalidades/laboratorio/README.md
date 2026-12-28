@@ -103,7 +103,7 @@ Una corrección del laboratorio (`OBX-11 = C`) crea un resultado nuevo que reemp
 
 El código propio de un laboratorio se convierte a LOINC solo con una equivalencia aprobada en el Admin. Sin ella, el resultado se guarda sin código. Aprobarla después no completa los resultados que ya entraron.
 
-Se aceptan números con punto o con coma decimal, y con `<`, `<=`, `>` o `>=`. Un valor como `1,234` puede ser 1,234 o 1234: se guarda como texto, sin gráfico ni marca de rango.
+Se aceptan números con punto o con coma decimal, y con `<`, `<=`, `>` o `>=`. Un valor como `1,234` puede ser 1,234 o 1234: se guarda como texto, sin gráfico ni marca de rango. Lo mismo pasa si el valor y su rango parecen llevar puntos de miles (`250.000`, rango `150.000 - 450.000`): se muestran como llegaron y solo vale la marca que mandó el laboratorio.
 
 ### Habilitar un laboratorio
 
