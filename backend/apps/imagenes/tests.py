@@ -81,6 +81,31 @@ class AsociacionTests(_Mundo):
         self.assertNotIn("Gómez", r.content.decode())
         self.assertTrue(AccesoClinico.objects.filter(ciudadano=self.ana, tipo="listado").exists())
 
+    def test_con_imagenes_confirmadas_el_estudio_deja_de_estar_pendiente(self):
+        self.asociar()
+        self.estudio.refresh_from_db()
+        self.assertTrue(self.estudio.realizado)
+        self.catalogo[UID_2] = encontrado(UID_2, documento="1")
+        pk = self.asociar(uid=UID_2, estudio=self.otro).json()["id"]
+        self.otro.refresh_from_db()
+        self.assertFalse(self.otro.realizado)
+        self.api(self.admin).post(f"/api/imagenes/{pk}/revisar/", {"confirmar": True, "motivo": "DNI mal tipeado"}, format="json")
+        self.otro.refresh_from_db()
+        self.assertTrue(self.otro.realizado)
+
+    def test_quien_revisa_compara_los_datos(self):
+        self.catalogo[UID] = encontrado(apellido="Gómez")
+        url = f"/api/imagenes/{self.asociar().json()['id']}/comparar/"
+        AccesoClinico.objects.all().delete()
+        r = self.api(self.admin).get(url)
+        self.assertEqual((r.json()["recibido"]["apellido"], r.json()["ficha"]["apellido"]), ("Gómez", "Prueba"))
+        self.assertEqual(AccesoClinico.objects.get().ciudadano, self.ana)
+        # Los datos de otra persona sólo los ve quien tiene que decidir.
+        self.assertEqual(self.api(self.medica).get(url).status_code, 403)
+        self.assertEqual(self.api(self.medico_b).get(url).status_code, 404)
+        self.catalogo.clear()
+        self.assertEqual(self.api(self.admin).get(url).status_code, 503)
+
     def test_coincide_queda_asociada(self):
         r = self.asociar()
         self.assertEqual((r.status_code, r.json()["estado"], r.json()["modalidad"]), (201, "confirmada", "CT"))

@@ -83,13 +83,35 @@ def asociar(request, estudio, uid):
     distinto = diferencias(ciudadano, encontrado)
     try:
         with transaction.atomic():
-            return ReferenciaDicom.objects.create(
+            referencia = ReferenciaDicom.objects.create(
                 estudio=estudio, study_uid=encontrado.uid, modalidad=encontrado.modalidad,
                 descripcion=encontrado.descripcion, fecha=encontrado.fecha, discrepancias=distinto,
                 estado=Estado.REVISION if distinto else Estado.CONFIRMADA, asociada_por=usuario_real(request),
             )
+            _marcar_realizado(referencia)
+            return referencia
     except IntegrityError:
         raise RegistroInviolable("Ese estudio ya tiene imágenes asociadas, o esas imágenes ya son de otro estudio.") from None
+
+
+def _marcar_realizado(referencia):
+    """Si las imágenes son del paciente, el estudio se hizo: no sigue «pendiente»."""
+    estudio = referencia.estudio
+    if referencia.estado == Estado.CONFIRMADA and not estudio.realizado:
+        estudio.realizado = True
+        estudio.save(update_fields=["realizado"])
+
+
+def comparar(referencia):
+    """Los datos que trae el PACS, para quien tiene que decidir de quién son."""
+    exigir_habilitado(referencia.estudio.historia.ciudadano.institucion_id)
+    try:
+        encontrado = pacs.por_uid(referencia.study_uid)
+    except pacs.PacsNoDisponible:
+        raise ImagenesNoDisponibles() from None
+    if encontrado is None:
+        raise ImagenesNoDisponibles("El estudio ya no está en el servidor de imágenes.")
+    return encontrado
 
 
 def revisar(request, referencia, confirmar, motivo):
@@ -100,6 +122,7 @@ def revisar(request, referencia, confirmar, motivo):
         actual.estado = Estado.CONFIRMADA if confirmar else Estado.RECHAZADA
         actual.revisada_por, actual.revisada_at, actual.motivo = usuario_real(request), timezone.now(), motivo
         actual.save(update_fields=["estado", "revisada_por", "revisada_at", "motivo"])
+        _marcar_realizado(actual)
     return actual
 
 

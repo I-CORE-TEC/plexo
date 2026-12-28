@@ -32,6 +32,18 @@ class CandidatoSerializer(serializers.Serializer):
     ya_asociado = serializers.BooleanField()
 
 
+class PersonaSerializer(serializers.Serializer):
+    documento = serializers.CharField()
+    apellido = serializers.CharField()
+    nombre = serializers.CharField()
+    nacimiento = serializers.DateField(allow_null=True)
+
+
+class ComparacionSerializer(serializers.Serializer):
+    recibido = PersonaSerializer()
+    ficha = PersonaSerializer()
+
+
 class RevisionSerializer(serializers.Serializer):
     confirmar = serializers.BooleanField()
     motivo = serializers.CharField(min_length=5, max_length=300)

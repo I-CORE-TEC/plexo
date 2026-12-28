@@ -19,7 +19,7 @@ from apps.registros.models import Estudio
 from . import servicios
 from .models import ReferenciaDicom
 from .serializers import (
-    CandidatoSerializer, DisponibleSerializer, ReferenciaDicomSerializer, RevisionSerializer, UrlVisorSerializer,
+    CandidatoSerializer, ComparacionSerializer, DisponibleSerializer, ReferenciaDicomSerializer, RevisionSerializer, UrlVisorSerializer,
 )
 
 
@@ -81,6 +81,22 @@ class ReferenciaDicomViewSet(AuditaLecturaClinica, BaseModelViewSet):
             "study_uid": e.uid, "modalidad": e.modalidad, "descripcion": e.descripcion, "fecha": e.fecha,
             "diferencias": [DISCREPANCIAS[d] for d in distinto], "ya_asociado": usado,
         } for e, distinto, usado in filas])
+
+    @extend_schema(responses=ComparacionSerializer)
+    @action(detail=True, methods=["get"])
+    def comparar(self, request, pk=None):
+        """Los datos del paciente en las imágenes y en la ficha, para decidir la revisión."""
+        referencia = self.get_object()
+        ciudadano = self._ciudadano_de(referencia)
+        # Muestra datos de la persona que figura en las imágenes, que puede ser otra.
+        if not tiene_capacidad(request.user, "config_institucional", ciudadano.institucion_id):
+            raise PermissionDenied()
+        recibido = servicios.comparar(referencia)
+        self._anotar(AccesoClinico.Tipo.DETALLE, ciudadano=ciudadano, objeto_id=referencia.pk,
+                     detalle="comparación de datos del paciente")
+        return Response(ComparacionSerializer({"recibido": recibido, "ficha": {
+            "documento": ciudadano.documento, "apellido": ciudadano.apellido, "nombre": ciudadano.nombre,
+            "nacimiento": ciudadano.fecha_nacimiento}}).data)
 
     @extend_schema(request=RevisionSerializer, responses=ReferenciaDicomSerializer)
     @action(detail=True, methods=["post"])
