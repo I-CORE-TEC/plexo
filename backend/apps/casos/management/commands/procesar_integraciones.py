@@ -1,5 +1,6 @@
 """Worker y conciliación de los envíos POST de integraciones (#172 AUD-006)."""
 import json
+import logging
 import time
 
 from django.conf import settings
@@ -8,6 +9,9 @@ from django.db import close_old_connections
 
 from apps.auditoria.latidos import latir
 from apps.casos import entregas
+from apps.laboratorio import recepcion
+
+log = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
@@ -27,8 +31,17 @@ class Command(BaseCommand):
         hechos = 0
         while hechos < tope and entregas.procesar_siguiente():
             hechos += 1
+        self._laboratorio(tope)
         latir(entregas.SERVICIO)
         return hechos
+
+    def _laboratorio(self, tope):
+        """Mensajes HL7 recibidos (#517). Un fallo acá no frena los envíos, ni al revés."""
+        try:
+            recepcion.procesar_pendientes(tope)
+        except Exception as error:  # noqa: BLE001
+            # Sin traza: podría citar valores del mensaje.
+            log.error("integraciones: falló la pasada de mensajes HL7 (%s)", type(error).__name__)
 
     def handle(self, *args, **options):
         if options["estado"]:

@@ -71,6 +71,7 @@ ALCANCE_EN_CODIGO = {
 
 # Sin queryset institucional: el alcance se valida por pedido o no aplica.
 SIN_ALCANCE_EN_QUERYSET = {
+    "codigos-loinc": "Catálogo LOINC global de solo lectura: no tiene datos de pacientes ni de instituciones.",
     "internaciones-financiador": "fichas() filtra por el financiador validado del ingreso; la proyección de Liquidaciones no incluye datos clínicos.",
     "seguimiento-cobros": "Reporte agregado: list() valida la institución y el área del pedido.",
     "reportes-dinero": "Reporte agregado: list() valida la institución y el área del pedido.",

@@ -16,6 +16,7 @@ from apps.demo.entorno import exigir_entorno_de_prueba
 from apps.flujos.models import Conexion, Flujo, Nodo, VersionFlujo
 from apps.formularios.models import Campo, Formulario
 from apps.instituciones.models import Area, Grupo, Institucion, Subarea
+from apps.laboratorio.models import InformeLaboratorio, MensajeHL7, ResultadoLaboratorio
 from apps.registros.models import Ciudadano, EntradaHistoria, Estudio, HistoriaClinica, Receta
 
 
@@ -39,6 +40,10 @@ class Command(BaseCommand):
         # Orden seguro respecto de las FK (los casos protegen la versión).
         Caso.objects.all().delete()            # cascada: valores, fila, eventos
         EntradaHistoria.objects.all().delete()
+        # Los resultados protegen su estudio y se protegen entre sí (correcciones).
+        ResultadoLaboratorio.objects.all()._raw_delete("default")
+        InformeLaboratorio.objects.all().delete()
+        MensajeHL7.objects.all().delete()
         Estudio.objects.all().delete()
         Receta.objects.all().delete()
         HistoriaClinica.objects.all().delete()

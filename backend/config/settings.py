@@ -184,6 +184,7 @@ INSTALLED_APPS = [
     "apps.formularios",
     "apps.casos",
     "apps.registros",
+    "apps.laboratorio",
     "apps.agenda",
     "apps.farmacia",
     "apps.finanzas",
@@ -652,6 +653,8 @@ STORAGES = {
 }
 # Tope de subida en memoria / tamaño máximo razonable: 10 MB.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+# Tope de un mensaje HL7 v2 (#517). Tiene que ser menor que el de arriba.
+HL7_MENSAJE_MAX_BYTES = min(int(env("HL7_MENSAJE_MAX_BYTES") or 2 * 1024 * 1024), DATA_UPLOAD_MAX_MEMORY_SIZE)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

@@ -14,3 +14,5 @@ django-storages[s3]==1.14.6
 boto3==1.43.36
 pypdf==7.4.0
 phonenumbers==9.0.45
+# HL7 v2 (#517): separación de segmentos, escapes y ACK. BSD, sin dependencias.
+hl7==0.6.1
