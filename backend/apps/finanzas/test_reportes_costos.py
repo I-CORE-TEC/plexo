@@ -1,6 +1,8 @@
 from datetime import datetime
 from decimal import Decimal
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
@@ -323,3 +325,42 @@ class ReporteCostosTests(APITestCase):
         datos = self.consultar().data["horas_internacion"]
         self.assertEqual([(f["nombre"], f["horas"]) for f in datos["por_area"]], [("Guardia", "2.00")])
         self.assertEqual(datos["total_horas"], "2.00")
+
+    def test_cada_fuente_se_lee_una_vez_y_las_cuatro_dimensiones_cuadran(self):
+        """#39: repetir cada fuente por dimensión volvía inusable el reporte con volumen real.
+
+        El reparto vigente se resuelve con NOT EXISTS: con un LEFT JOIN filtrado por
+        nulo PostgreSQL estima una fila y recorre el mes completo por cada atribución.
+        """
+        _, componente, valor = self.prestacion()
+        _, nodo = self.nodo()
+        uno = self.hecho(self.area, nodo=nodo, autor=self.usuario)
+        dos = self.hecho(self.otra)
+        self.costear(uno, componente, valor)
+        self.costear(dos, componente, valor, "50.00")
+        AjusteCosto.objects.create(
+            imputacion=uno.imputaciones.get(), importe=Decimal("10.00"), motivo="Corrección",
+            registrado_por=self.usuario, estado="aprobado",
+            aprobado_por=self.usuario, aprobado_en=timezone.now(),
+        )
+        self.hecho(self.otra)  # sin componentes: incompleta y sin prestación
+        self.atribuir(uno, 3334)
+        self.atribuir(dos, 1000)
+        self.atribuir(dos, 9999, reemplazado=True)
+        with CaptureQueriesContext(connection) as consultas:
+            datos = self.consultar().data
+        for dimension, filas in datos["agrupaciones"].items():
+            with self.subTest(dimension=dimension):
+                self.assertEqual(sum(f["atenciones"] for f in filas), 3)
+                self.assertEqual(sum(f["incompletas"] for f in filas), 1)
+                self.assertEqual(sum(Decimal(f["directo_conocido"]) for f in filas), Decimal("160.00"))
+                self.assertEqual(sum(Decimal(f["compartido_conocido"]) for f in filas), Decimal("43.34"))
+        for tabla, medida in (
+            ("finanzas_imputacioncosto", 'SUM("finanzas_imputacioncosto"'),
+            ("finanzas_ajustecosto", 'SUM("finanzas_ajustecosto"'),
+            ("finanzas_atribucionreparto", 'SUM("finanzas_atribucionreparto"'),
+        ):
+            with self.subTest(fuente=tabla):
+                lecturas = [c["sql"] for c in consultas.captured_queries if medida in c["sql"]]
+                self.assertEqual(len(lecturas), 1)
+        self.assertIn("NOT EXISTS", lecturas[0].upper().replace("NOT (EXISTS", "NOT EXISTS"))

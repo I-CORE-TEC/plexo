@@ -30,6 +30,7 @@ from .models import (
     ImputacionCosto,
     PendienteCosteo,
     Prestacion,
+    RepartoGasto,
     TrabajoReparto,
 )
 from .permisos import alcance_financiero_q
@@ -97,23 +98,37 @@ def _sumar(destino, clave, campo, valor):
     destino.setdefault(clave, _fila())[campo] += valor
 
 
-def _atribuciones_vigentes(ids):
-    return AtribucionReparto.objects.filter(hecho__in=ids, reparto__reemplazado_por__isnull=True)
+def _reparto_vigente(reparto="reparto"):
+    """Reparto sin versión posterior, como NOT EXISTS y no `reemplazado_por__isnull`.
+
+    Ese filtro genera un LEFT JOIN que PostgreSQL estima en una fila: elige bucles
+    anidados y vuelve a recorrer las atenciones del mes por cada atribución (#39).
+    """
+    return ~Exists(RepartoGasto.objects.filter(reemplaza=OuterRef(reparto)))
 
 
-def _dimension(destino, ids, incompletos, clave_hecho, clave_imputacion, clave_ajuste, atribuciones):
-    """Mismo cálculo para cualquier agrupación: una consulta por fuente, sin cruces."""
-    for fila in incompletos.order_by().values(clave_hecho).annotate(cantidad=Count("pk")):
-        _sumar(destino, fila[clave_hecho], "incompletas", fila["cantidad"])
-    for fila in ImputacionCosto.objects.filter(hecho__in=ids).order_by().values(clave_imputacion).annotate(total=Sum("importe")):
-        _sumar(destino, fila[clave_imputacion], "directo", fila["total"])
-    for fila in (
-        AjusteCosto.objects.filter(imputacion__hecho__in=ids, estado=EstadoAprobacion.APROBADO)
-        .order_by().values(clave_ajuste).annotate(total=Sum("importe"))
-    ):
-        _sumar(destino, fila[clave_ajuste], "directo", fila["total"])
-    for clave, centavos in atribuciones:
-        _sumar(destino, clave, "compartido", Decimal(centavos) / 100)
+DIMENSIONES = ("area", "prestacion", "flujo", "profesional")
+
+
+def _claves(hecho, prestacion):
+    """Las cuatro dimensiones de una fuente; `hecho` es su camino hasta la atención.
+
+    Flujo: el del nodo congelado en el hecho. Profesional: quien confirmó la
+    atención (`autor`); no se infiere de otras fuentes ni se agrega paciente.
+    """
+    return {
+        "por_area": F(f"{hecho}area_origen_id"),
+        "por_prestacion": prestacion,
+        "por_flujo": F(f"{hecho}nodo__version__flujo_id"),
+        "por_profesional": F(f"{hecho}autor_id"),
+    }
+
+
+def _acumular(destinos, campo, filas):
+    """Reparte cada fila en las cuatro dimensiones: la fuente se lee una sola vez."""
+    for fila in filas:
+        for dimension in DIMENSIONES:
+            _sumar(destinos[dimension], fila[f"por_{dimension}"], campo, fila["valor"])
 
 
 def _presentar(destino, nombres, campo, sin_asignar, no_disponible=AREA_NO_DISPONIBLE):
@@ -224,57 +239,39 @@ def resumir_costos(hechos, institucion, periodo, area=None, operativos=None):
     """Totales y desgloses del mes; devuelve también los grupos de auditoría."""
     ids = hechos.values("pk")
     base = HechoAtencionCosteable.objects.filter(pk__in=ids)
-    con_prestacion = base.annotate(prestacion=_prestacion())
-    por_area, por_prestacion = {}, {}
+    destinos = {dimension: {} for dimension in DIMENSIONES}
+    por_area, por_prestacion, por_flujo, por_profesional = (destinos[d] for d in DIMENSIONES)
     grupos = defaultdict(int)
-    # Una sola consulta resuelve las atenciones por área y la evidencia de auditoría.
-    conteos = (
-        base.annotate(
+    # Una sola consulta resuelve las atenciones y la evidencia de auditoría.
+    conteos = list(
+        base.order_by().values(
+            **_claves("", _prestacion()),
             sensible_componente=Exists(ComponenteEsperadoHecho.objects.filter(hecho=OuterRef("pk"), sensible=True)),
             sensible_reparto=Exists(AtribucionReparto.objects.filter(
-                hecho=OuterRef("pk"), reparto__reemplazado_por__isnull=True, reparto__gasto__sensible=True,
+                _reparto_vigente(), hecho=OuterRef("pk"), reparto__gasto__sensible=True,
             )),
-        )
-        .order_by().values("area_origen_id", "sensible_componente", "sensible_reparto").annotate(cantidad=Count("pk"))
+        ).annotate(valor=Count("pk"))
     )
     for fila in conteos:
-        _sumar(por_area, fila["area_origen_id"], "atenciones", fila["cantidad"])
         sensible = fila["sensible_componente"] or fila["sensible_reparto"]
-        grupos[(institucion, fila["area_origen_id"], sensible, periodo)] += fila["cantidad"]
-    for fila in con_prestacion.order_by().values("prestacion").annotate(cantidad=Count("pk")):
-        _sumar(por_prestacion, fila["prestacion"], "atenciones", fila["cantidad"])
-    _dimension(
-        por_area, ids, _incompletos(base), "area_origen_id",
-        "hecho__area_origen_id", "imputacion__hecho__area_origen_id",
-        [(f["hecho__area_origen_id"], f["centavos"]) for f in
-         _atribuciones_vigentes(ids).order_by().values("hecho__area_origen_id").annotate(centavos=Sum("importe_centavos"))],
+        grupos[(institucion, fila["por_area"], sensible, periodo)] += fila["valor"]
+    _acumular(destinos, "atenciones", conteos)
+    _acumular(destinos, "incompletas", (
+        _incompletos(base).order_by().values(**_claves("", _prestacion())).annotate(valor=Count("pk"))
+    ))
+    _acumular(destinos, "directo", (
+        ImputacionCosto.objects.filter(hecho__in=ids).order_by()
+        .values(**_claves("hecho__", F("componente__prestacion_id"))).annotate(valor=Sum("importe"))
+    ))
+    _acumular(destinos, "directo", (
+        AjusteCosto.objects.filter(imputacion__hecho__in=ids, estado=EstadoAprobacion.APROBADO).order_by()
+        .values(**_claves("imputacion__hecho__", F("imputacion__componente__prestacion_id"))).annotate(valor=Sum("importe"))
+    ))
+    compartido = (
+        AtribucionReparto.objects.filter(_reparto_vigente(), hecho__in=ids).order_by()
+        .values(**_claves("hecho__", _prestacion("hecho"))).annotate(centavos=Sum("importe_centavos"))
     )
-    _dimension(
-        por_prestacion, ids, _incompletos(base).annotate(prestacion=_prestacion()), "prestacion",
-        "componente__prestacion_id", "imputacion__componente__prestacion_id",
-        [(f["prestacion"], f["centavos"]) for f in
-         _atribuciones_vigentes(ids).annotate(prestacion=_prestacion("hecho")).order_by()
-         .values("prestacion").annotate(centavos=Sum("importe_centavos"))],
-    )
-    # Flujo: el del nodo congelado en el hecho. Profesional: quien confirmó la
-    # atención (`autor`); no se infiere de otras fuentes ni se agrega paciente.
-    por_flujo, por_profesional = {}, {}
-    for fila in base.order_by().values("nodo__version__flujo_id").annotate(cantidad=Count("pk")):
-        _sumar(por_flujo, fila["nodo__version__flujo_id"], "atenciones", fila["cantidad"])
-    for fila in base.order_by().values("autor_id").annotate(cantidad=Count("pk")):
-        _sumar(por_profesional, fila["autor_id"], "atenciones", fila["cantidad"])
-    _dimension(
-        por_flujo, ids, _incompletos(base), "nodo__version__flujo_id",
-        "hecho__nodo__version__flujo_id", "imputacion__hecho__nodo__version__flujo_id",
-        [(f["hecho__nodo__version__flujo_id"], f["centavos"]) for f in
-         _atribuciones_vigentes(ids).order_by().values("hecho__nodo__version__flujo_id").annotate(centavos=Sum("importe_centavos"))],
-    )
-    _dimension(
-        por_profesional, ids, _incompletos(base), "autor_id",
-        "hecho__autor_id", "imputacion__hecho__autor_id",
-        [(f["hecho__autor_id"], f["centavos"]) for f in
-         _atribuciones_vigentes(ids).order_by().values("hecho__autor_id").annotate(centavos=Sum("importe_centavos"))],
-    )
+    _acumular(destinos, "compartido", ({**fila, "valor": Decimal(fila["centavos"]) / 100} for fila in compartido))
     flujos = dict(Flujo.objects.filter(pk__in=[c for c in por_flujo if c is not None]).values_list("pk", "titulo"))
     profesionales = {
         u.pk: u.nombre_completo or u.email

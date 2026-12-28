@@ -284,7 +284,45 @@ concepto. `GET /api/reportes-finanzas/` y `/comparativa/` devuelven
 `donaciones: {total, cantidad, moneda, nota}` por período. Detalle en
 [README](README.md#donaciones-valor-de-referencia).
 
-Objetivos de volumen y latencia: se definen con datos reales de OSTEL (pendiente).
+## Volumen y latencia (#39)
+
+**Qué se corrigió.** El reporte de costos (`GET /api/reportes-costos/`) superaba 20 segundos
+en una sola consulta aun con 1.000 atenciones por mes. Dos causas:
+
+- El filtro `reemplazado_por__isnull=True` generaba un `LEFT JOIN` que PostgreSQL estimaba
+  en una fila. Elegía bucles anidados y volvía a recorrer las atenciones del mes por cada
+  atribución. Ahora el reparto vigente se resuelve con `NOT EXISTS`.
+- Cada fuente se leía una vez por dimensión (área, prestación, flujo y profesional). Ahora se
+  lee una sola vez y se acumula en las cuatro.
+
+Las cifras, los permisos y la evidencia de auditoría no cambian: la respuesta completa de la
+versión anterior y la nueva se comparó con administrador y usuario limitado, con y sin filtro
+de área, sobre una base ficticia chica (60 atenciones por mes) con repartos reemplazados,
+ajustes, datos sensibles y dimensiones vacías, y resultó idéntica.
+
+**Medición.** 28/12/2026, PostgreSQL 16 local en contenedor (4 CPU, 3 GB), datos ficticios, 13
+meses de historia y tres instituciones en la misma base (338.000 atenciones y cerca de 1,5
+millones de atribuciones). Mediana del servidor, un usuario a la vez, sin red ni navegador:
+
+| Reporte | 1.000 atenciones/mes | 5.000 | 20.000 |
+| --- | ---: | ---: | ---: |
+| Gastos del mes | 15 ms | 43 ms | 53 ms |
+| Gastos, comparativa de 12 meses | 280 ms | 732 ms | 744 ms |
+| Evolución de 12 meses | 197 ms | 499 ms | 834 ms |
+| Dinero del mes | 24 ms | 35 ms | 49 ms |
+| Dinero, comparativa de 12 meses | 312 ms | 386 ms | 581 ms |
+| Costos, administrador (antes) | más de 20 s | más de 20 s | 4,8 s |
+| Costos, administrador (ahora) | 0,2 s | 0,7 s | 1,8 s |
+| Costos, usuario sin datos sensibles (ahora) | 1,9 s | 2,4 s | 3,2 s |
+
+«Más de 20 s» es el corte de la medición: una sola consulta no había terminado.
+
+**Límites.** No mide concurrencia ni reproduce el servidor de destino. El usuario sin permiso
+sobre datos sensibles paga el filtro que los excluye; ese filtro de permisos no se modificó.
+
+**Objetivo.** Confirmado por el titular el 28/12/2026: hasta 20.000 atenciones por mes, con
+respuesta del servidor en 5 segundos o menos. La medición local lo cumple; falta comprobarlo
+en el servidor de destino y con varios usuarios a la vez.
 
 ## Límites y operación
 
@@ -299,7 +337,7 @@ Objetivos de volumen y latencia: se definen con datos reales de OSTEL (pendiente
   entre el reporte de gastos y el de dinero.
 - El cálculo recorre un máximo de 13 meses (12 de serie y uno de comparación).
   La cantidad de grupos no tiene un límite artificial que omita fuentes. No hay
-  una prueba de volumen hospitalario ni un SLA de latencia en este incremento.
+  un SLA de latencia; ver la medición en [Volumen y latencia](#volumen-y-latencia-39).
 - Costos integrados por paciente/profesional, disponibilidad y donaciones siguen
   requiriendo fuentes y atribuciones válidas: este PR no cierra toda la épica #39.
 - La auditoría CSS global detecta `text-2xl` y `max-w-sm` en
