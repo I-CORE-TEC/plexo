@@ -266,7 +266,8 @@ valor de referencia».
 
 Objetivos de volumen y latencia: se definen con datos reales de OSTEL (pendiente). No
 se implementó ningún objetivo numérico (respuesta del titular a #39: «Definirlas con
-datos reales de OSTEL»).
+datos reales de OSTEL»). Hay una medición de referencia con datos ficticios en
+[Reportería ejecutiva](reporteria-ejecutiva.md#volumen-y-latencia-39).
 
 ## Aprobación
 
