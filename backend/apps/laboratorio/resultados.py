@@ -65,7 +65,7 @@ def corregir(request, resultado, datos, motivo):
                 # Conserva la identidad del laboratorio: una corrección suya
                 # posterior tiene que encontrar este resultado y no el viejo.
                 codigo_origen=actual.codigo_origen, sistema_origen=actual.sistema_origen,
-                clave_origen=actual.clave_origen, **datos,
+                clave_origen=actual.clave_origen, fecha_origen=actual.fecha_origen, **datos,
             )
     except IntegrityError:
         raise reglas.RegistroInviolable("Este resultado ya fue corregido. Trabajá sobre el vigente.") from None

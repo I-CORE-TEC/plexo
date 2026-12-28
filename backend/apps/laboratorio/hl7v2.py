@@ -201,19 +201,54 @@ class Mensaje:
             raise MensajeInvalido("ilegible") from None
 
     # --- acceso a campos ---------------------------------------------------- #
+    def _texto(self, valor):
+        """
+        El valor con sus escapes resueltos. Lo que no se reconoce queda como vino.
+
+        No se usa `unescape` de la librería: descarta en silencio lo que no
+        entiende, escribe el campo entero en el log y repite sin tope.
+        """
+        def resolver(escape):
+            codigo = escape[1]
+            if codigo in simples:
+                return simples[codigo]
+            if codigo[:1] == "X" and re.fullmatch(r"(?:[0-9A-Fa-f]{2})+", codigo[1:]):
+                try:
+                    return bytes.fromhex(codigo[1:]).decode(self.codificacion)
+                except UnicodeDecodeError:
+                    pass
+            return escape[0]
+
+        s = self._m.separators
+        simples = {"F": s[1], "R": s[2], "S": s[3], "T": s[4], "E": self._m.esc, "H": "", "N": "",
+                   ".br": "\n", ".sp": "\n", ".ce": "\n", ".fi": "", ".nf": ""}
+        esc = re.escape(self._m.esc)
+        texto = re.sub(f"{esc}([^{esc}]*){esc}", resolver, str(valor or ""))
+        return texto.replace("\r", "\n").replace("\x00", "").strip()
+
     def _dato(self, segmento, campo, *, n=1, rep=1, comp=1, sub=1):
+        # Se baja a mano: `extract_field` resuelve los escapes por su cuenta.
         try:
-            valor = self._m.extract_field(segmento, n, campo, rep, comp, sub)
+            nodo = self._m.segments(segmento)[n - 1](campo)
         except (IndexError, KeyError, HL7Exception):
             return ""
+        for posicion in (rep, comp, sub):
+            if isinstance(nodo, str):
+                # Una hoja antes de tiempo sólo responde por la primera posición.
+                if posicion != 1:
+                    return ""
+            elif posicion > len(nodo):
+                return ""
+            else:
+                nodo = nodo[posicion - 1]
         # «""» es el valor nulo de HL7: borrar lo que había. Para leer, es vacío.
-        texto = self._m.unescape(str(valor or "")).replace("\r", "\n").replace("\x00", "").strip()
+        texto = self._texto(nodo)
         return "" if texto == '""' else texto
 
     def _entero(self, segmento, campo, n):
         """El campo completo con sus separadores, para tipos que no se interpretan."""
         try:
-            return self._m.unescape(str(self._m.segments(segmento)[n - 1](campo))).replace("\r", "\n").replace("\x00", "").strip()
+            return self._texto(self._m.segments(segmento)[n - 1](campo))
         except (IndexError, KeyError, HL7Exception):
             return ""
 

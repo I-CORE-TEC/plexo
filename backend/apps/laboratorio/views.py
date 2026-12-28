@@ -80,6 +80,13 @@ class ResultadoLaboratorioViewSet(AuditaLecturaClinica, BaseModelViewSet):
             qs = qs.filter(estudio__historia__ciudadano_id=ciudadano) if ciudadano.isdigit() else qs.none()
         return qs
 
+    def _ciudadano_filtrado(self, filtros):
+        estudio = filtros.get("estudio", "")
+        if estudio.isdigit():
+            return Ciudadano.objects.filter(
+                pk__in=self.get_queryset().filter(estudio=estudio).values("estudio__historia__ciudadano")).first()
+        return super()._ciudadano_filtrado(filtros)
+
     def perform_create(self, serializer):
         serializer.instance = resultados.cargar(self.request, serializer.validated_data)
 
@@ -166,13 +173,15 @@ class MensajeHL7ViewSet(AuditaLecturaClinica, BaseModelViewSet):
     def retrieve(self, request, *args, **kwargs):
         # La institución va aparte: un mensaje sin paciente también es una lectura.
         mensaje = self.get_object()
+        datos, mostrado = self._detalle(mensaje)
         registrar_acceso(
-            request, AccesoClinico.Tipo.DETALLE, "mensajehl7", ciudadano=mensaje.ciudadano,
+            request, AccesoClinico.Tipo.DETALLE, "mensajehl7", ciudadano=mostrado,
             objeto_id=mensaje.pk, institucion_id=mensaje.institucion_id,
         )
-        return Response(self._detalle(mensaje))
+        return Response(datos)
 
     def _detalle(self, mensaje):
+        """Los datos y el paciente de la ficha que se muestra, si hay uno."""
         datos = self.get_serializer(mensaje).data
         datos["eventos"] = EventoMensajeSerializer(mensaje.eventos.select_related("usuario"), many=True).data
         datos["paciente"], datos["informes"], datos["candidato"] = None, [], None
@@ -181,7 +190,7 @@ class MensajeHL7ViewSet(AuditaLecturaClinica, BaseModelViewSet):
             paciente = leido.paciente(mensaje.prestador.tipos_documento)
             informes = leido.informes()
         except hl7v2.MensajeInvalido:
-            return datos
+            return datos, mensaje.ciudadano
         datos["paciente"] = {
             "documento": paciente.documento, "apellido": paciente.apellido, "nombre": paciente.nombre,
             "nacimiento": paciente.nacimiento,
@@ -205,7 +214,7 @@ class MensajeHL7ViewSet(AuditaLecturaClinica, BaseModelViewSet):
                     candidato, documento=paciente.documento, apellido=paciente.apellido,
                     nombre=paciente.nombre, nacimiento=paciente.nacimiento)],
             }
-        return datos
+        return datos, candidato
 
     def _resolver(self, request, serializador, accion):
         mensaje = self.get_object()

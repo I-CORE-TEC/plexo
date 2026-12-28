@@ -51,7 +51,8 @@ def practitioner(usuario) -> dict:
         "resourceType": "Practitioner",
         "id": str(usuario.pk),
         "identifier": [{
-            "type": {"coding": [{"system": f"{_V2}0203", "code": "MD", "display": "Medical License number"}]},
+            # Sin código: el de la tabla HL7 0203 es sólo para médicos, y acá hay otras profesiones.
+            "type": {"text": "Matrícula profesional"},
             "system": f"{SISTEMA_LOCAL}:matricula", "value": matricula,
         }],
         "active": True,

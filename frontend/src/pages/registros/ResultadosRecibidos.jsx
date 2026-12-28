@@ -91,7 +91,7 @@ function MensajeModal({ id, onClose }) {
     onError: (e) => toast.deError(e, "No se pudo resolver el mensaje."),
   });
   const sinMotivo = motivo.trim().length < 5 || resolver.isPending;
-  const valorDistinto = m?.motivo === "valor_distinto" || m?.motivo === "retiro_de_resultado";
+  const valorDistinto = m?.motivo === "valor_distinto";
 
   return (
     <Modal title="Mensaje de laboratorio" width={760} onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>Cerrar</Button>}>
@@ -135,6 +135,8 @@ function MensajeModal({ id, onClose }) {
           <Field label="Motivo de la decisión" hint="Al menos cinco letras. Queda registrado con tu nombre."><Textarea value={motivo} maxLength={250} onChange={(e) => setMotivo(e.target.value)} /></Field>
           {valorDistinto ? (
             <Button className="self-start" disabled={sinMotivo} onClick={() => resolver.mutate({ accion: "reprocesar", cuerpo: { motivo, aceptar_cambios: true } })}>Aceptar el cambio del laboratorio</Button>
+          ) : m.motivo === "retiro_de_resultado" ? (
+            <p className="text-md">En la historia del paciente, anulá el resultado si está sin confirmar y volvé a intentar. Si ya está confirmado, corregilo ahí y descartá este mensaje.</p>
           ) : m.paciente && <>
             <SelectorBuscable label="Asignar a un paciente" value={elegido} onChange={setElegido} search={busqueda} onSearchChange={setBusqueda}
               placeholder="Buscar por nombre o documento" loading={pacientes.isFetching || busqueda.trim() !== termino}

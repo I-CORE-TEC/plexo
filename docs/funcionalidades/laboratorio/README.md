@@ -26,6 +26,7 @@ Reglas:
 - Fuera de rango se marca con flecha y palabra («↑ Alto»), no solo con color. Sin rango no se marca nada.
 - Un número como `126.500` se rechaza: puede ser 126,5 o 126500.
 - Un resultado confirmado no se edita, anula ni borra: se corrige con otro que lo reemplaza y quedan los dos. Uno sin confirmar se puede anular, con motivo.
+- Con un resultado confirmado, tampoco se cambian la fecha ni el tipo de su estudio.
 - La evolución junta solo resultados con **el mismo código LOINC y la misma unidad**.
 - El archivo adjunto del estudio sigue funcionando igual.
 - El paciente todavía no ve estos resultados en su portal.
@@ -82,12 +83,13 @@ Va a la bandeja cuando:
 
 - no se encuentra el paciente, o su nombre o fecha de nacimiento no coinciden;
 - el número de informe ya está cargado a otro paciente;
-- llega un valor distinto sin estar marcado como corrección, o el laboratorio pide retirar uno;
+- llega un valor distinto sin estar marcado como corrección, o sobre un resultado que corrigió una persona;
+- el laboratorio pide retirar un resultado: hay que anularlo o corregirlo en la historia;
 - no hay ningún resultado que se pueda leer.
 
-En **Resultados recibidos** (`/resultados-recibidos`) se compara el mensaje con la ficha y se elige: asignar a un paciente, reprocesar o descartar. Las tres exigen un motivo y quedan registradas.
+En **Resultados recibidos** (`/resultados-recibidos`) se compara el mensaje con la ficha y se elige: asignar a un paciente, volver a intentar o descartar. Todo queda registrado; asignar, descartar y aceptar un valor distinto exigen un motivo.
 
-Una corrección del laboratorio (`OBX-11 = C`) crea un resultado nuevo que reemplaza al anterior; se conservan los dos.
+Una corrección del laboratorio (`OBX-11 = C`) crea un resultado nuevo que reemplaza al anterior; se conservan los dos. Un mensaje más viejo que el último recibido no cambia nada.
 
 El código propio de un laboratorio se convierte a LOINC solo con una equivalencia aprobada en el Admin. Sin ella, el resultado se guarda sin código.
 

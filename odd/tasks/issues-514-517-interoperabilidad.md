@@ -12,10 +12,10 @@ Entrega: `exception-ok` (la persona dueña autorizó un único PR que excede el 
 
 ## Tasks
 
-- [ ] T1 (S2, S4) app `laboratorio`: catálogo, resultados, recepción, bandeja — en línea
-- [ ] T2 (S3) app `imagenes`, pasarela y compose — en línea
-- [ ] T3 (S1, S2, S3) recursos FHIR y validador CORE-AR — en línea
-- [ ] T4 (S2, S3, S4) pantallas — en línea
+- [x] T1 (S2, S4) app `laboratorio`: catálogo, resultados, recepción, bandeja — en línea — 71d1d883, da735936
+- [x] T2 (S3) app `imagenes`, pasarela y compose — en línea — 3f02cbf9
+- [x] T3 (S1, S2, S3) recursos FHIR y validador CORE-AR — en línea — 22f2508d
+- [x] T4 (S2, S3, S4) pantallas — en línea — f3b5958f
 - [ ] T5 documentación, evidencia, verificación independiente, PR y comentarios
 
 Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes concurrentes).
@@ -26,3 +26,6 @@ Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes
 - #516 y #517 piden aprobación o piloto antes de desarrollar. El pedido L1 los incluye explícitamente; se construyen apagados por defecto y las decisiones pendientes quedan a la vista en la documentación y el PR.
 - CORE-AR publicada: `ar.fhir.core#0.5.0` (borrador, CC0). Solo perfila Patient, Practitioner, Organization y Location (más vacunas y documentos).
 - LOINC: códigos del subconjunto verificados contra tx.fhir.org (LOINC 2.83) y NLM. loinc.org rechaza lecturas automáticas: la licencia no se pudo leer en la fuente.
+- 2026-12-28, recorrido en navegador: carga con valor ambiguo rechazado, evolución, confirmar por teclado, asignar desde la bandeja, visor OHIF, PACS detenido, escritorio y 390 px. Corregido por lo visto: cabecera HL7 con letras como separadores daba un ACK ilegible; marcas del eje sin redondear; mensaje genérico con el PACS caído; la bandeja no mostraba la ficha elegida.
+- 2026-12-28, suite completa: detectó cuatro declaraciones faltantes (auditoría del listado de la bandeja y alcance de catálogos globales), corregidas en da735936. Los 91 errores del Admin eran del entorno local: faltaba `collectstatic`.
+- `docker-compose.imagenes.yml` se levantó con sus tres servicios: la pasarela llega al PACS con credencial y el PACS no tiene salida a internet.

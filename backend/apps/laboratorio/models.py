@@ -322,6 +322,9 @@ class ResultadoLaboratorio(models.Model):
     )
     codigo_origen = models.CharField("código del laboratorio", max_length=80, blank=True)
     sistema_origen = models.CharField(max_length=80, blank=True)
+    # MSH-7 del último mensaje que habló de este análisis, aunque repita el valor.
+    # Sigue valiendo si después lo corrige una persona.
+    fecha_origen = models.DateTimeField(null=True, blank=True, editable=False)
     # OBX-11: lo que el laboratorio dice de su propio resultado (F, P, C…).
     estado_origen = models.CharField(max_length=1, blank=True)
     # Identifica la línea dentro del informe: código, sistema y subidentificador.

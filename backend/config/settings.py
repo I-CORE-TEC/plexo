@@ -152,10 +152,13 @@ LOGGING = {
     },
     "handlers": {
         "consola": {"class": "logging.StreamHandler", "formatter": "salud"},
+        "nada": {"class": "logging.NullHandler"},
     },
     "loggers": {
         "apps": {"handlers": ["consola"], "level": "INFO", "propagate": False},
         "config": {"handlers": ["consola"], "level": "INFO", "propagate": False},
+        # La librería de HL7 v2 cita el contenido del mensaje: no se escribe (#517).
+        "hl7": {"handlers": ["nada"], "propagate": False},
         # Los 500 con su traza. Django los manda por mail si hay ADMINS y si no,
         # a ningún lado.
         "django.request": {"handlers": ["consola"], "level": "WARNING", "propagate": False},

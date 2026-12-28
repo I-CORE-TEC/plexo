@@ -491,13 +491,69 @@ class RecepcionTests(_Mundo):
         self.assertEqual([(x.analisis, x.valor_numerico) for x in R.objects.order_by("id")],
                          [("Hemoglobina", 11), ("Glucosa", 90)])
 
-    def test_correccion_del_laboratorio_sobre_una_manual(self):
+    def test_un_valor_igual_mas_nuevo_tambien_cuenta_para_el_orden(self):
+        self.procesar(mensaje("A", hora="20261201100000", lineas=[obx("10")]),
+                      mensaje("C", hora="20261201120000", lineas=[obx("10", estado="C")]),
+                      mensaje("B", hora="20261201110000", lineas=[obx("12", estado="C")]))
+        self.assertEqual([(x.valor_numerico, x.vigente) for x in R.objects.all()], [(10, True)])
+
+    def test_un_mensaje_viejo_no_pisa_una_correccion_manual(self):
+        self.procesar(mensaje("A", hora="20261201120000", lineas=[obx("10")]))
+        self._corregir_a_mano("11")
+        m = self.procesar(mensaje("B", hora="20261201110000", lineas=[obx("13", estado="C")]))
+        self.assertEqual((m.estado, R.objects.get(corregido_por=None).valor_numerico), (M.PROCESADO, 11))
+
+    def _corregir_a_mano(self, valor):
+        pk = R.objects.get(corregido_por=None).pk
+        r = self.api(self.medica).post(f"/api/resultados-laboratorio/{pk}/corregir/", {
+            "analisis": "Hemoglobina", "valor_numerico": valor, "motivo": "Corrige a mano"}, format="json")
+        self.assertEqual(r.status_code, 201)
+
+    def test_correccion_del_laboratorio_sobre_una_manual_la_decide_una_persona(self):
         self.procesar(mensaje())
-        pk = R.objects.get().pk
-        self.api(self.medica).post(f"/api/resultados-laboratorio/{pk}/corregir/",
-                                   {"analisis": "Hemoglobina", "valor_numerico": "12", "motivo": "Corrige a mano"}, format="json")
-        self.procesar(mensaje("MSG2", hora="20261202", lineas=[obx("11", estado="C")]))
+        self._corregir_a_mano("12")
+        m = self.procesar(mensaje("MSG2", hora="20261202", lineas=[obx("11", estado="C")]))
+        self.assertEqual((m.motivo, R.objects.count()), ("valor_distinto", 2))
+        self.api(self.medica).post(f"/api/mensajes-hl7/{m.pk}/reprocesar/",
+                                   {"aceptar_cambios": True, "motivo": "Vale el laboratorio"}, format="json")
         self.assertEqual([x.vigente for x in R.objects.order_by("id")], [False, False, True])
+
+    def test_retiro_se_resuelve_anulando_y_reintentando(self):
+        self.procesar(mensaje())
+        m = self.procesar(mensaje("MSG2", hora="20261202", lineas=[obx("", estado="W")]))
+        self.assertEqual(m.motivo, "retiro_de_resultado")
+        c = self.api(self.medica)
+        c.post(f"/api/resultados-laboratorio/{R.objects.get().pk}/anular/", {"motivo": "Retirado por el laboratorio"})
+        self.assertEqual(c.post(f"/api/mensajes-hl7/{m.pk}/reprocesar/").json()["estado"], "procesado")
+
+    def test_abrir_la_bandeja_queda_a_nombre_del_paciente_mostrado(self):
+        m = self.procesar(mensaje(apellido="Otro"))
+        AccesoClinico.objects.all().delete()
+        self.assertEqual(self.api(self.medica).get(f"/api/mensajes-hl7/{m.pk}/").json()["candidato"]["id"], self.ana.pk)
+        self.assertEqual(AccesoClinico.objects.get().ciudadano, self.ana)
+
+    def test_listar_por_estudio_queda_a_nombre_del_paciente(self):
+        self.procesar(mensaje())
+        AccesoClinico.objects.all().delete()
+        self.api(self.medica).get(f"/api/resultados-laboratorio/?estudio={R.objects.get().estudio_id}")
+        self.assertEqual(AccesoClinico.objects.get().ciudadano, self.ana)
+
+    def test_un_estudio_con_resultado_confirmado_no_cambia_de_fecha_ni_de_tipo(self):
+        self.procesar(mensaje())
+        r, c = R.objects.get(), self.api(self.medica)
+        url = f"/api/estudios/{r.estudio_id}/"
+        self.assertEqual(c.patch(url, {"fecha": "2026-11-30"}).status_code, 200)
+        self.assertEqual(c.post(f"/api/resultados-laboratorio/{r.pk}/confirmar/").status_code, 200)
+        self.assertEqual(c.patch(url, {"fecha": "2020-01-01"}).status_code, 409)
+        self.assertEqual(c.patch(url, {"tipo": "Otro"}).status_code, 409)
+        self.assertEqual(c.patch(url, {"realizado": True}).status_code, 200)
+
+    def test_un_escape_desconocido_se_conserva_y_no_llega_al_log(self):
+        with self.assertNoLogs("hl7", "DEBUG"):
+            m = self.procesar(mensaje(apellido="Prueba\\XZZ\\"), mensaje(
+                "M2", informe="INF-2", lineas=[obx("a\\.sp999999999\\b\\X4F\\\\S\\\\Q\\", tipo="ST")]))
+        self.assertEqual(m.estado, M.PROCESADO)
+        self.assertEqual(R.objects.last().valor_texto, "a\\.sp999999999\\bO^\\Q\\")
 
     def test_retiro_e_informe_de_otro_paciente(self):
         self.procesar(mensaje())

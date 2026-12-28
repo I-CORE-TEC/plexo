@@ -205,8 +205,13 @@ def _incorporar(mensaje):
             continue
         estudio = _estudio(mensaje, ciudadano, informe)
         vigentes = {r.clave_origen: r for r in _ultimos(estudio)}
-        if any(clave in vigentes and vigentes[clave].vigente for clave in informe.retiros):
-            raise Duda("retiro_de_resultado")
+        for clave in informe.retiros:
+            if clave not in vigentes:
+                continue
+            if vigentes[clave].vigente and not _atrasado(mensaje, vigentes[clave]):
+                raise Duda("retiro_de_resultado")
+            # Ya no vale, o hay algo más reciente: no queda nada por hacer.
+            tocados += 1
         vistas = {}
         for linea in informe.lineas:
             if linea.clave in vistas:
@@ -228,7 +233,7 @@ def _incorporar(mensaje):
 def _ultimos(estudio):
     """El último eslabón de cada análisis del estudio, vigente o anulado."""
     return ResultadoLaboratorio.objects.filter(
-        estudio=estudio, corregido_por__isnull=True).exclude(clave_origen="").select_related("mensaje")
+        estudio=estudio, corregido_por__isnull=True).exclude(clave_origen="")
 
 
 def _estudio(mensaje, ciudadano, informe):
@@ -291,25 +296,33 @@ def _iguales(a, b):
     return all(a[campo] == b[campo] for campo in _COMPARABLES)
 
 
+def _atrasado(mensaje, previo):
+    """¿El laboratorio ya había dicho algo más reciente sobre este análisis?"""
+    return bool(previo.fecha_origen and mensaje.fecha_mensaje and mensaje.fecha_mensaje < previo.fecha_origen)
+
+
 def _asentar(mensaje, estudio, previo, linea, datos):
     """Crea el resultado o reconoce que ya estaba. Devuelve un aviso o ''."""
     if previo is not None:
+        if _atrasado(mensaje, previo):
+            return "un resultado ya tenía un valor más reciente del laboratorio"
         if _iguales({c: getattr(previo, c) for c in _COMPARABLES}, datos):
+            previo.fecha_origen = mensaje.fecha_mensaje or previo.fecha_origen
             if previo.estado == ResultadoLaboratorio.Estado.PRELIMINAR and previo.estado_origen in PROVISORIOS:
                 # El provisorio pasó a final con el mismo valor.
                 previo.estado_origen = linea.estado
-                previo.save(update_fields=["estado_origen"])
+            previo.save(update_fields=["estado_origen", "fecha_origen"])
             return ""
-        anterior = previo.mensaje.fecha_mensaje if previo.mensaje else None
-        if anterior and mensaje.fecha_mensaje and mensaje.fecha_mensaje < anterior:
-            return "un resultado ya tenía un valor más reciente del laboratorio"
-        reemplaza = linea.estado == "C" or previo.estado_origen in PROVISORIOS or mensaje.acepta_cambios
-        if not reemplaza:
+        # Lo que corrigió una persona no lo pisa un mensaje sin que otra lo decida.
+        solo = previo.origen == ResultadoLaboratorio.Origen.HL7 and (
+            linea.estado == "C" or previo.estado_origen in PROVISORIOS)
+        if not (solo or mensaje.acepta_cambios):
             raise Duda("valor_distinto")
     ResultadoLaboratorio.objects.create(
         estudio=estudio, corrige=previo, mensaje=mensaje, origen=ResultadoLaboratorio.Origen.HL7,
         fecha_muestra=linea.fecha, codigo_origen=linea.codigo, sistema_origen=linea.sistema,
         clave_origen=linea.clave, estado_origen=linea.estado,
+        fecha_origen=mensaje.fecha_mensaje or (previo.fecha_origen if previo else None),
         motivo="Corrección informada por el laboratorio" if previo else "", **datos,
     )
     if linea.loinc and datos["loinc"] is None:
