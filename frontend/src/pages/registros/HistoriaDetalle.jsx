@@ -15,6 +15,8 @@ import { useToast } from "@/components/ui/toast";
 import { nombreRecurso, TONO_ACCESO } from "@/lib/auditoria";
 import { cn } from "@/lib/cn";
 import { fechaHora, plural } from "@/lib/format";
+import { ImagenesDeEstudio, useImagenes } from "./ImagenesEstudio";
+import { ResultadoModal, ResultadosDeEstudio, usePermisosLaboratorio, useResultados } from "./ResultadosLaboratorio";
 
 /*
  * Una fecha SIN hora, en dd/mm/aaaa como el resto del expediente.
@@ -873,10 +875,12 @@ function TextoBorrador({ entrada }) {
  * que está hecho: se espera un informe que nadie pidió, o se pide el estudio de
  * nuevo. El dato viene en la API y la pantalla del caso ya lo muestra bien.
  */
-function EstadoEstudio({ estudio }) {
+function EstadoEstudio({ estudio, conResultados }) {
   // «Alterado» va en rojo y no en ámbar: el ámbar acá ya significa «falta
   // hacerlo», y el mismo color para dos estados opuestos no informa nada.
   if (!estudio.realizado) return <Badge tone="amber">Pendiente</Badge>;
+  // Con análisis cargados no le falta informe: el detalle está en la misma ficha.
+  if (!estudio.resultado && conResultados) return <Badge tone="gray">Con resultados</Badge>;
   if (!estudio.resultado) return <Badge tone="gray">Realizado · sin informe</Badge>;
   return (
     <Badge tone={estudio.resultado === "normal" ? "green" : "error"}>
@@ -885,8 +889,13 @@ function EstadoEstudio({ estudio }) {
   );
 }
 
-export function Estudios({ estudios }) {
+export function Estudios({ estudios, ciudadanoId, historiaId }) {
   const toast = useToast();
+  const resultados = useResultados(ciudadanoId);
+  const imagenes = useImagenes(ciudadanoId);
+  const permisos = usePermisosLaboratorio();
+  // `null` cerrado; un id carga en ese estudio; "nuevo" crea uno.
+  const [cargando, setCargando] = useState(null);
   const [descargando, setDescargando] = useState(null);
   const { puedeVer } = useInstitucion();
   // Un adjunto sin dueño confirmado no llega al portal del paciente (#172,
@@ -908,9 +917,18 @@ export function Estudios({ estudios }) {
     }
   }
 
-  if (!estudios.length) return <EstadoVacio titulo="Sin estudios" detalle="Los estudios se cargan desde el flujo de diagnóstico." />;
   return (
     <div className="flex flex-col gap-2.5">
+      {permisos.cargar && (
+        <Button variant="secondary" className="self-start" onClick={() => setCargando("nuevo")}>
+          <Icon name="plus" size={15} /> Cargar resultado de laboratorio
+        </Button>
+      )}
+      {/* Si falla la carga hay que decirlo: un estudio sin resultados a la vista
+          se lee como un estudio que no los tiene. */}
+      {resultados.error && <EstadoError error={resultados.error} onReintentar={resultados.refetch} titulo="No se pudieron cargar los resultados de laboratorio" />}
+      {imagenes.error && <EstadoError error={imagenes.error} titulo="No se pudieron cargar las imágenes asociadas" />}
+      {!estudios.length && <EstadoVacio titulo="Sin estudios" detalle="Los estudios se cargan desde el flujo de diagnóstico o al cargar un resultado de laboratorio." />}
       {estudios.map((s) => (
         <Card key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-[18px] py-3.5">
           <div className="min-w-0">
@@ -945,9 +963,32 @@ export function Estudios({ estudios }) {
               </div>
             )}
           </div>
-          <EstadoEstudio estudio={s} />
+          <div className="flex flex-wrap items-center gap-2">
+            {permisos.cargar && (
+              <Button size="sm" variant="ghost" aria-label={`Cargar resultado en ${s.tipo}`} onClick={() => setCargando(s.id)}>
+                Cargar resultado
+              </Button>
+            )}
+            <EstadoEstudio estudio={s} conResultados={resultados.porEstudio.get(s.id)?.some((r) => r.vigente && r.estado !== "anulado")} />
+          </div>
+          <ResultadosDeEstudio resultados={resultados.porEstudio.get(s.id)} />
+          {imagenes.disponible && !imagenes.error && (
+            <ImagenesDeEstudio estudio={s} referencias={imagenes.de(s.id)} admiteAsociar={!resultados.porEstudio.has(s.id)} />
+          )}
         </Card>
       ))}
+      {resultados.hasNextPage && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-texto-debil">
+          Se muestran los resultados más recientes.
+          <Button size="sm" variant="secondary" disabled={resultados.isFetchingNextPage} onClick={() => resultados.fetchNextPage()}>
+            Cargar resultados anteriores
+          </Button>
+        </div>
+      )}
+      {cargando !== null && (
+        <ResultadoModal estudios={estudios} ciudadanoId={ciudadanoId} historiaId={historiaId}
+          estudioInicial={cargando} onClose={() => setCargando(null)} />
+      )}
     </div>
   );
 }
