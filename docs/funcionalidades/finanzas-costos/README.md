@@ -264,9 +264,8 @@ valor de referencia».
 - **Límites**: las tablas exportadas (CSV/PDF) listan gastos por área y concepto y no
   incluyen donaciones; la donación es de un mes económico (día 1), sin ajustes.
 
-Objetivos de volumen y latencia: se definen con datos reales de OSTEL (pendiente). No
-se implementó ningún objetivo numérico (respuesta del titular a #39: «Definirlas con
-datos reales de OSTEL»). Hay una medición de referencia con datos ficticios en
+Objetivo de volumen y latencia, confirmado por el titular: hasta 20.000 atenciones por mes,
+con respuesta del servidor en 5 segundos o menos. Medición en
 [Reportería ejecutiva](reporteria-ejecutiva.md#volumen-y-latencia-39).
 
 ## Aprobación

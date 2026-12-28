@@ -320,8 +320,9 @@ millones de atribuciones). Mediana del servidor, un usuario a la vez, sin red ni
 **Límites.** No mide concurrencia ni reproduce el servidor de destino. El usuario sin permiso
 sobre datos sensibles paga el filtro que los excluye; ese filtro de permisos no se modificó.
 
-**Pendiente.** El objetivo de volumen y latencia lo define el titular con datos reales de
-OSTEL. Esta medición es una referencia, no un compromiso de servicio.
+**Objetivo.** Confirmado por el titular el 28/12/2026: hasta 20.000 atenciones por mes, con
+respuesta del servidor en 5 segundos o menos. La medición local lo cumple; falta comprobarlo
+en el servidor de destino y con varios usuarios a la vez.
 
 ## Límites y operación
 
