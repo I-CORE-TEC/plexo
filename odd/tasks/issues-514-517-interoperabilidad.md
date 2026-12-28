@@ -12,7 +12,7 @@ Entrega: `exception-ok` (la persona dueña autorizó un único PR que excede el 
 
 ## Tasks
 
-- [x] T1 (S2, S4) app `laboratorio`: catálogo, resultados, recepción, bandeja — en línea — 71d1d883, da735936
+- [x] T1 (S2, S4) app `laboratorio`: catálogo, resultados, recepción, bandeja — en línea — 71d1d883, da735936, d9d491ce, c02f617e
 - [x] T2 (S3) app `imagenes`, pasarela y compose — en línea — 3f02cbf9
 - [x] T3 (S1, S2, S3) recursos FHIR y validador CORE-AR — en línea — 22f2508d
 - [x] T4 (S2, S3, S4) pantallas — en línea — f3b5958f
@@ -29,3 +29,6 @@ Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes
 - 2026-12-28, recorrido en navegador: carga con valor ambiguo rechazado, evolución, confirmar por teclado, asignar desde la bandeja, visor OHIF, PACS detenido, escritorio y 390 px. Corregido por lo visto: cabecera HL7 con letras como separadores daba un ACK ilegible; marcas del eje sin redondear; mensaje genérico con el PACS caído; la bandeja no mostraba la ficha elegida.
 - 2026-12-28, suite completa: detectó cuatro declaraciones faltantes (auditoría del listado de la bandeja y alcance de catálogos globales), corregidas en da735936. Los 91 errores del Admin eran del entorno local: faltaba `collectstatic`.
 - `docker-compose.imagenes.yml` se levantó con sus tres servicios: la pasarela llega al PACS con credencial y el PACS no tiene salida a internet.
+- 2026-12-28, verificación independiente: S2 y S3 cumplen; S1 parcial por los datos que PLEXO no pide; S4 no cumplía. Defectos corregidos en d9d491ce, con pruebas: un mensaje atrasado podía pisar un valor más nuevo o una corrección manual; la librería HL7 escribía datos del paciente en el log; dos lecturas sin atribuir al paciente; un botón que siempre fallaba ante un retiro; código de matrícula sólo válido para médicos; cambio de fecha o tipo de un estudio con resultados confirmados. La reverificación los dio por resueltos.
+- La reverificación encontró que una cabecera con separadores repetidos respondía 500: corregido en c02f617e con prueba previa. Ese último arreglo no pasó por el verificador.
+- Decisión: una corrección del laboratorio sobre un valor que corrigió una persona va a la bandeja; no lo reemplaza sola.

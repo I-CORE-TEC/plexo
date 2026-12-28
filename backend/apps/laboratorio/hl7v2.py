@@ -181,7 +181,7 @@ class Mensaje:
         self._m = None
         normal = _normalizar(contenido)
         cabecera = _CABECERA.match(normal)
-        # `cabecera[0]` es «MSH|^~\\&|»: separador de campo y los de MSH-2.
+        # `cabecera[0]` es «MSH|^~\&|»: separador de campo y los de MSH-2.
         separadores = cabecera[0][3:-1] if cabecera else b""
         if not cabecera or len(set(separadores)) != len(separadores) or b"\x00" in normal:
             raise MensajeInvalido("ilegible")
