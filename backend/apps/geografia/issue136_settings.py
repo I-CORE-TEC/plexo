@@ -11,5 +11,6 @@ INSTALLED_APPS = [
         "accounts", "instituciones", "geografia", "flujos", "formularios", "casos",
         "registros", "agenda", "farmacia", "finanzas", "financiadores", "red", "auditoria",
         "fhir", "demo", "simulacion", "portal", "ticketera",
+        "laboratorio", "imagenes",
     )],
 ]
