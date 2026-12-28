@@ -3,7 +3,7 @@ from datetime import datetime, time
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Case, CharField, Q, Value, When
+from django.db.models import Case, CharField, F, Q, Value, When
 from django.utils import timezone
 
 from . import fin_cobertura
@@ -29,14 +29,36 @@ def convenio_aplicable(financiador_id, institucion_id, corte, bloquear=False):
     return qs.order_by("-aceptado_en", "-pk").first()
 
 
+def _cortada_por_titular(afiliado, fecha):
+    """A familiar whose titular is finalized with a computed end is covered only through it (#216).
+
+    "Grupo familiar: mantiene la misma cobertura que el titular durante la extensión."
+    Derived at read time: nothing is written to the familiar, so reactivating the
+    titular restores it, and a titular finalized without rules (no computed end)
+    leaves the familiar unchanged. Only a titular of the same financiador counts,
+    as in the padrón (`nombre_titular_padron`).
+    """
+    if afiliado.titular_id is None:
+        return False
+    titular = afiliado.titular
+    return (titular.financiador_id == afiliado.financiador_id and titular.finalizado_en is not None
+            and titular.fin_prestacional is not None and fecha > titular.fin_prestacional)
+
+
 def _finalizada(afiliado, fecha):
     """Finalized and past its end of coverage; the one place the python twins decide it."""
-    return afiliado.finalizado_en is not None and (afiliado.fin_prestacional is None or fecha > afiliado.fin_prestacional)
+    propia = afiliado.finalizado_en is not None and (afiliado.fin_prestacional is None or fecha > afiliado.fin_prestacional)
+    return propia or _cortada_por_titular(afiliado, fecha)
 
 
 def _q_finalizada(fecha, prefijo=""):
-    """ORM twin of `_finalizada`."""
-    return Q(**{f"{prefijo}finalizado_en__isnull": False}) & (Q(**{f"{prefijo}fin_prestacional__isnull": True}) | Q(**{f"{prefijo}fin_prestacional__lt": fecha}))
+    """ORM twin of `_finalizada`. The titular columns are only compared when set,
+    so a missing titular (NULL join) never matches, also under negation."""
+    propia = Q(**{f"{prefijo}finalizado_en__isnull": False}) & (Q(**{f"{prefijo}fin_prestacional__isnull": True}) | Q(**{f"{prefijo}fin_prestacional__lt": fecha}))
+    t = f"{prefijo}titular__"
+    por_titular = Q(**{f"{t}financiador_id": F(f"{prefijo}financiador_id"), f"{t}finalizado_en__isnull": False,
+                       f"{t}fin_prestacional__isnull": False, f"{t}fin_prestacional__lt": fecha})
+    return propia | por_titular
 
 
 def tiene_cobertura(afiliado, fecha=None):
@@ -45,7 +67,8 @@ def tiene_cobertura(afiliado, fecha=None):
     Returns `(bool, motivo)`. `motivo` is a stable code; the first failing
     condition wins, in this order:
     "sin_cobertura" (administrative record only), "finalizada" (finalized and
-    `fecha` after `fin_prestacional`, or no `fin_prestacional` at all), "futura"
+    `fecha` after `fin_prestacional`, or no `fin_prestacional` at all; or a
+    familiar after its titular's computed `fin_prestacional`), "futura"
     (`desde` after `fecha`), "financiador_inactivo"; otherwise "vigente".
     A finalized affiliate stays covered through its computed `fin_prestacional`
     (#321); a financiador without end-of-coverage rules has none (S9).
@@ -68,7 +91,8 @@ def tiene_cobertura(afiliado, fecha=None):
 def q_cobertura(fecha=None, prefijo=""):
     """ORM equivalent of `tiene_cobertura`; `prefijo` is e.g. "afiliado__".
 
-    A finalized affiliate is covered iff `fin_prestacional` is set and `fecha <= fin_prestacional`.
+    A finalized affiliate is covered iff `fin_prestacional` is set and `fecha <= fin_prestacional`;
+    a familiar whose titular is finalized with a computed end is covered only through it.
     """
     fecha = fecha or timezone.localdate()
     return Q(**{f"{prefijo}cobertura_habilitada": True, f"{prefijo}desde__lte": fecha, f"{prefijo}financiador__activo": True}) & ~_q_finalizada(fecha, prefijo)
@@ -104,6 +128,44 @@ def expr_derecho_padron(fecha=None):
         When(financiador__activo=False, then=Value("financiador_inactivo")),
         default=Value("vigentes"), output_field=CharField(),
     )
+
+
+def fin_cobertura_visible(afiliado, fecha=None, descripciones=None):
+    """End of coverage to show for an affiliate, or None (#216, S2/S4).
+
+    Its own computed `fin_prestacional` when finalized (origen "regla", "defecto"
+    or "titular" when inherited at its baja), and for a familiar the titular's
+    computed end derived at read time (origen "grupo_familiar"); the earliest
+    wins. The motivo shown is the one whose rule produced the date. The
+    financiador-informed fields (`fin_prestacional_informado`, `motivo_baja`) are
+    not used. `descripciones` maps tabla 02 codes to descriptions.
+    """
+    fecha = fecha or timezone.localdate()
+    titular = afiliado.titular if afiliado.titular_id else None
+    if titular is not None and titular.financiador_id != afiliado.financiador_id:
+        titular = None
+    candidatos = []
+    if afiliado.finalizado_en is not None and afiliado.fin_prestacional is not None:
+        origen = afiliado.fin_prestacional_origen or "regla"
+        candidatos.append((afiliado.fin_prestacional, origen, titular if origen == "titular" and titular is not None else afiliado))
+    if titular is not None and titular.finalizado_en is not None and titular.fin_prestacional is not None:
+        candidatos.append((titular.fin_prestacional, "grupo_familiar", titular))
+    if not candidatos:
+        return None
+    fin, origen, fuente = min(candidatos, key=lambda c: c[0])
+    return {
+        "fecha": fin.isoformat(), "origen": origen,
+        "motivo_baja_codigo": fuente.motivo_baja_codigo, "motivo_notificado": fuente.motivo_notificado,
+        "motivo_descripcion": (descripciones or {}).get(fuente.motivo_baja_codigo, ""),
+        "cubierto_hoy": tiene_cobertura(afiliado, fecha)[0],
+        "titular": {"id": titular.pk, "nombre": titular.nombre} if origen in ("titular", "grupo_familiar") and titular is not None else None,
+    }
+
+
+def descripciones_motivos(financiador_id):
+    """Tabla 02 code → description for a financiador (one query)."""
+    from .models import CodigoFinanciador
+    return dict(CodigoFinanciador.objects.filter(financiador_id=financiador_id, tabla=fin_cobertura.TABLA_MOTIVOS).values_list("codigo", "descripcion"))
 
 
 def afiliados_vigentes():
@@ -189,12 +251,20 @@ def editar_plan(*, usuario, plan, nombre, activo, motivo, tipo=None):
     return plan
 
 
-def _historial(afiliado, usuario, tipo, motivo, desde=None, origen="manual", lote=None):
+def _historial(afiliado, usuario, tipo, motivo, desde=None, origen="manual", lote=None, cambios=None):
     HistorialAfiliacion.objects.create(
         afiliado=afiliado, numero=afiliado.numero, documento=afiliado.documento,
         plan=afiliado.plan, desde=desde or timezone.localdate(), registrado_por=usuario, tipo=tipo, motivo=motivo,
-        origen=origen, lote=lote,
+        origen=origen, lote=lote, cambios=cambios or {},
     )
+
+
+def _cambios_baja(afiliado):
+    """What a finalización set besides the close itself: tabla 02 code, motivo notificado and computed end (S3)."""
+    cambios = {campo: {"anterior": "", "nuevo": getattr(afiliado, campo)} for campo in ("motivo_baja_codigo", "motivo_notificado") if getattr(afiliado, campo)}
+    if afiliado.fin_prestacional is not None:
+        cambios["fin_prestacional"] = {"anterior": None, "nuevo": afiliado.fin_prestacional.isoformat()}
+    return cambios
 
 
 def _fecha_pasada(valor, texto):
@@ -260,7 +330,7 @@ def finalizar_afiliacion(*, usuario, afiliado, motivo, fecha=None, origen="manua
     afiliado.save(update_fields=campos)
     if con_reglas:
         _propagar_a_familiares(afiliado)
-    _historial(afiliado, usuario, "finalizacion", motivo, fecha, origen, lote)
+    _historial(afiliado, usuario, "finalizacion", motivo, fecha, origen, lote, cambios=_cambios_baja(afiliado))
     auditar(usuario, "finalizar_afiliacion", afiliado.pk, financiador=afiliado.financiador, motivo=motivo)
     return afiliado
 

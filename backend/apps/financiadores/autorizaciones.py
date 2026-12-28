@@ -1,9 +1,11 @@
 """Decisiones administrativas durables, separadas de la realización clínica."""
 from datetime import timedelta
+from hashlib import sha256
+import json
 from types import SimpleNamespace
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
@@ -15,8 +17,9 @@ from apps.finanzas.models import HechoAtencionCosteable
 from apps.registros.models import Ciudadano, DOCUMENTOS_NN, normalizar_documento
 from . import models as m
 from .cobertura import regla_aplicable
+from .etapas import entrar_etapa
 from .padron import RevisionObsoleta
-from .permisos import superusuario, requerir_carga_manual, requerir_caso, requerir_resolver_autorizaciones
+from .permisos import circuito_en_uso, puede_resolver_en_un_paso, superusuario, requerir_carga_manual, requerir_caso, requerir_resolver_autorizaciones
 from .services import auditar
 from .vigencias import convenio_aplicable, convenios_vigentes, q_cobertura, tiene_cobertura
 
@@ -63,7 +66,8 @@ def solicitudes_visibles_financiador(financiador_id):
     # Tras un cierre sólo se expone el expediente administrativo aún pendiente.
     from .acceso import actividad_visible
 
-    vigente = Q(convenio_id__in=convenios_vigentes().values("pk")) & q_cobertura(prefijo="afiliado__")
+    # Sin prestador elegido (origen ticket) sólo depende de la cobertura del afiliado.
+    vigente = (Q(convenio_id__in=convenios_vigentes().values("pk")) | Q(convenio__isnull=True)) & q_cobertura(prefijo="afiliado__")
     usos_pendientes = m.UsoAutorizacion.objects.filter(
         reserva_id__in=actividad_visible(financiador_id).values("pk"),
     ).values("solicitud_id")
@@ -92,25 +96,32 @@ def _clave(valor):
         raise ValidationError("La clave de reintento no es válida.") from error
 
 
+def _sin_advertencias(peticion):
+    """Las advertencias aceptadas (#386) se agregan al evento después de comparar el reintento."""
+    return {k: v for k, v in peticion.items() if k != "advertencias"}
+
+
 def _reintento(clave, usuario, accion, peticion, solicitud=None):
     previo = m.EventoAutorizacion.objects.filter(clave=clave).select_related("solicitud").first()
     if previo:
-        if previo.usuario_id != usuario.pk or previo.accion != accion or previo.peticion != peticion or (solicitud and previo.solicitud_id != solicitud.pk):
+        if previo.usuario_id != usuario.pk or previo.accion != accion or _sin_advertencias(previo.peticion) != peticion or (solicitud and previo.solicitud_id != solicitud.pk):
             raise ValidationError("La clave ya fue utilizada para otra operación de autorización.")
         return previo.solicitud
     return None
 
 
-def _evento(solicitud, usuario, clave, accion, anterior, motivo, peticion):
+def _evento(solicitud, usuario, clave, accion, anterior, motivo, peticion, etapa_anterior=None):
     m.EventoAutorizacion.objects.create(
         solicitud=solicitud, usuario=usuario, clave=clave, accion=accion,
         anterior=anterior, estado=solicitud.estado, revision=solicitud.revision,
         motivo=motivo, peticion=peticion,
+        etapa_anterior=solicitud.etapa if etapa_anterior is None else etapa_anterior, etapa=solicitud.etapa,
     )
     auditar(usuario, f"autorizacion_{accion}", solicitud.pk, financiador=solicitud.financiador,
             institucion=solicitud.institucion, motivo=motivo[:255])
     # La traza clínica sólo informa estado, sin transmitir justificación ni importes.
-    if solicitud.caso_id:
+    # Un pase entre áreas sin cambio de estado no se replica en el caso.
+    if solicitud.caso_id and anterior != solicitud.estado:
         EventoCaso.objects.create(caso=solicitud.caso, nodo=solicitud.nodo, autor=usuario,
             titulo=f"Autorización {solicitud.get_estado_display().lower()}", detalle=f"Solicitud #{solicitud.pk}")
 
@@ -165,18 +176,25 @@ def solicitar(*, caso, prestacion, usuario, intento, cantidad, justificacion, cl
         urgente=caso.prioridad == Caso.Prioridad.URGENTE, creado_por=usuario,
         plazo_respuesta=timezone.now() + timedelta(hours=convenio.plazo_autorizacion_horas) if convenio.plazo_autorizacion_horas else None,
     )
-    _evento(obj, usuario, clave, "solicitar", "", justificacion, peticion)
+    obj.save(update_fields=entrar_etapa(obj, obj.etapa))
+    _evento(obj, usuario, clave, "solicitar", "", justificacion, peticion, etapa_anterior="")
     efectos_solicitud(obj, usuario)
     return obj
 
 
 @transaction.atomic
-def solicitar_manual(*, financiador_id, afiliado, institucion, comun, usuario, cantidad, justificacion, urgente=False, clave):
+def solicitar_manual(*, financiador_id, afiliado, institucion, comun, usuario, cantidad, justificacion, urgente=False, clave, amparo_limite=None, carga_compra=None):
     requerir_carga_manual(usuario, financiador_id)
     clave = _clave(clave)
     justificacion = _texto(justificacion, 1000, "un motivo para la solicitud")
+    archivos = carga_compra.huella if carga_compra else {}
+    if bool(amparo_limite) != ("amparo_oficio_ruta" in archivos):
+        raise ValidationError("El amparo requiere fecha límite y oficio en PDF.")
+    urgente = urgente or bool(amparo_limite)
     peticion = {"financiador": financiador_id, "afiliado": afiliado.pk, "institucion": institucion.pk,
                 "comun": comun.pk, "cantidad": cantidad, "justificacion": justificacion, "urgente": urgente}
+    if amparo_limite:
+        peticion.update(amparo_limite=str(amparo_limite), oficio_sha256=archivos["amparo_oficio_ruta"])
     if not isinstance(cantidad, int) or isinstance(cantidad, bool) or not 1 <= cantidad <= 100000:
         raise ValidationError("La cantidad debe estar entre 1 y 100.000.")
     afiliado = m.Afiliado.objects.select_for_update().get(pk=afiliado.pk)
@@ -201,13 +219,26 @@ def solicitar_manual(*, financiador_id, afiliado, institucion, comun, usuario, c
         with transaction.atomic():
             obj = m.SolicitudAutorizacion.objects.create(origen="manual", institucion=institucion,
                 financiador_id=financiador_id, convenio=convenio, afiliado=afiliado, comun=comun,
-                cantidad_solicitada=cantidad, justificacion=justificacion, urgente=urgente, creado_por=usuario)
+                cantidad_solicitada=cantidad, justificacion=justificacion, urgente=urgente, creado_por=usuario,
+                amparo_limite=amparo_limite, **(carga_compra.guardar() if archivos else {}))
     except IntegrityError as error:
         # Carga simultánea: la restricción parcial deja una sola manual abierta.
         raise ValidationError("Ya existe una solicitud manual abierta para esta prestación.") from error
-    _evento(obj, usuario, clave, "solicitar_manual", "", justificacion, peticion)
+    obj.save(update_fields=entrar_etapa(obj, obj.etapa))
+    _evento(obj, usuario, clave, "solicitar_manual", "", justificacion, peticion, etapa_anterior="")
     efectos_solicitud(obj, usuario)
     return obj
+
+
+def requerir_operar_solicitud(usuario, obj):
+    """Quién reenvía o anula según el origen: hospital, financiador o Mesa de Entradas."""
+    if obj.origen == "manual":
+        requerir_carga_manual(usuario, obj.financiador_id)
+    elif obj.origen == "ticket":
+        from .autorizaciones_ticket import requerir_operar_ticket
+        requerir_operar_ticket(usuario, obj.pedido.ticket)
+    else:
+        requerir_caso(usuario, obj.caso)
 
 
 def bloquear_solicitud(solicitud):
@@ -225,7 +256,8 @@ def bloquear_solicitud(solicitud):
     ids = hechos.values_list("pk", flat=True).distinct()
     list(HechoAtencionCosteable.objects.filter(pk__in=ids).order_by("pk").select_for_update())
     m.Afiliado.objects.select_for_update().get(pk=solicitud.afiliado_id)
-    m.Convenio.objects.select_for_update().get(pk=solicitud.convenio_id)
+    if solicitud.convenio_id:
+        m.Convenio.objects.select_for_update().get(pk=solicitud.convenio_id)
     obj = m.SolicitudAutorizacion.objects.select_for_update().get(pk=solicitud.pk)
     if caso:
         obj.caso = caso
@@ -238,6 +270,9 @@ def efectos_resolucion(solicitud, usuario):
     aplicar_resolucion(solicitud, usuario)
     from .esperas import resolver_espera
     resolver_espera(solicitud, usuario)
+    # #387: al cerrar aprobada o rechazada se emite el comprobante o la nota de negativa.
+    from .comprobante_autorizacion import emitir
+    emitir(solicitud, usuario)
 
 
 def efectos_solicitud(solicitud, usuario):
@@ -246,11 +281,35 @@ def efectos_solicitud(solicitud, usuario):
     registrar_espera(solicitud, usuario)
 
 
+def validar_plazo_respuesta(obj):
+    if obj.plazo_respuesta and obj.plazo_respuesta <= timezone.now():
+        raise ValidationError("El plazo de respuesta venció. La solicitud requiere revisión hospitalaria y no se aprueba automáticamente.")
+
+
+def validar_cantidad_vigencia(obj, cantidad_aprobada, vigencia_desde, vigencia_hasta):
+    if not isinstance(cantidad_aprobada, int) or isinstance(cantidad_aprobada, bool) or not 1 <= cantidad_aprobada <= obj.cantidad_solicitada:
+        raise ValidationError("La cantidad aprobada debe ser positiva y no superar la solicitada.")
+    if not vigencia_desde or not vigencia_hasta or vigencia_hasta < vigencia_desde:
+        raise ValidationError("Indicá una vigencia completa con fecha final no anterior al inicio.")
+    if obj.origen == "manual" and vigencia_desde < timezone.localdate():
+        raise ValidationError("La autorización manual sólo puede cubrir prestaciones futuras.")
+
+
+def resultado_cierre(obj):
+    if obj.estado == "aprobada":
+        return m.CierreAutorizacion.AUTORIZADA_PARCIAL if obj.autorizada_parcial else m.CierreAutorizacion.AUTORIZADA
+    return m.CierreAutorizacion.RECHAZADA if obj.estado == "rechazada" else ""
+
+
 @transaction.atomic
-def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia="", numero_externo="", cantidad_aprobada=None, vigencia_desde=None, vigencia_hasta=None):
+def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia="", numero_externo="", cantidad_aprobada=None, vigencia_desde=None, vigencia_hasta=None, compra=None, carga_compra=None, motivo_advertencia=""):
+    from . import compras, validaciones_autorizacion as v
+
     requerir_resolver_autorizaciones(usuario, solicitud.financiador_id)
     obj = bloquear_solicitud(solicitud)
     requerir_resolver_autorizaciones(usuario, obj.financiador_id)
+    if not puede_resolver_en_un_paso(usuario, obj.financiador_id, obj):
+        raise PermissionDenied("Con el circuito entre áreas en uso, la resolución en un paso corresponde a Auditoría Administrativa.")
     clave, motivo = _clave(clave), _texto(motivo, 255, "un motivo")
     if decision not in ["observar", "aprobar", "rechazar"]:
         raise ValidationError("Elegí observar, aprobar o rechazar.")
@@ -260,6 +319,15 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
         "numero_externo": numero_externo.strip(), "cantidad_aprobada": cantidad_aprobada,
         "vigencia_desde": str(vigencia_desde) if vigencia_desde else None,
         "vigencia_hasta": str(vigencia_hasta) if vigencia_hasta else None}
+    motivo_advertencia = (motivo_advertencia or "").strip()
+    if motivo_advertencia:
+        peticion["motivo_advertencia"] = _texto(motivo_advertencia, 255, "el motivo para seguir con advertencias")
+    archivos = carga_compra.huella if carga_compra else {}
+    if compra is not None or archivos:
+        # La clave de reintento se vincula a los datos sin copiar la prescripción
+        # ni el diagnóstico en el evento administrativo.
+        compra_canonica = json.dumps([compra, archivos], sort_keys=True, separators=(",", ":"))
+        peticion["huella_compra"] = sha256(compra_canonica.encode()).hexdigest()
     previo = _reintento(clave, usuario, decision, peticion, obj)
     if previo:
         return previo
@@ -267,38 +335,63 @@ def resolver(*, solicitud, usuario, revision, decision, motivo, clave, evidencia
         raise RevisionObsoleta("La solicitud cambió. Actualizá la pantalla antes de resolver.")
     if obj.estado not in obj.ABIERTAS:
         raise ValidationError("La solicitud ya tiene una resolución terminal. Su historia se conserva.")
-    if obj.plazo_respuesta and obj.plazo_respuesta <= timezone.now():
-        raise ValidationError("El plazo de respuesta venció. La solicitud requiere revisión hospitalaria y no se aprueba automáticamente.")
+    validar_plazo_respuesta(obj)
+    if obj.etapa not in (m.EtapaAutorizacion.INGRESADA, m.EtapaAutorizacion.ADMINISTRATIVA):
+        raise ValidationError(f"La solicitud está en {obj.get_etapa_display()}: sigue el circuito entre áreas hasta el cierre.")
+    pedido = None
+    if (compra is not None or archivos) and decision != "aprobar":
+        raise ValidationError("Los datos de Compras corresponden únicamente a una aprobación.")
     if decision == "aprobar":
-        if not isinstance(cantidad_aprobada, int) or isinstance(cantidad_aprobada, bool) or not 1 <= cantidad_aprobada <= obj.cantidad_solicitada:
-            raise ValidationError("La cantidad aprobada debe ser positiva y no superar la solicitada.")
-        if not vigencia_desde or not vigencia_hasta or vigencia_hasta < vigencia_desde:
-            raise ValidationError("Indicá una vigencia completa con fecha final no anterior al inicio.")
-        if obj.origen == "manual" and vigencia_desde < timezone.localdate():
-            raise ValidationError("La autorización manual sólo puede cubrir prestaciones futuras.")
+        if not obj.institucion_id or not obj.convenio_id:
+            raise ValidationError("Elegí el prestador antes de aprobar la solicitud.")
+        if vigencia_desde is None and vigencia_hasta is None:
+            # #385 (R15): sin fechas explícitas rige el parámetro vigente al aprobar; las emitidas no cambian.
+            from .auditoria_parametros import vigencia_autorizacion
+            vigencia_desde, vigencia_hasta, dias = vigencia_autorizacion(obj)
+            if vigencia_hasta < max(vigencia_desde, timezone.localdate()):
+                raise ValidationError(f"La vigencia por parámetro ({dias} días desde la solicitud) ya venció. Indicá las fechas de vigencia a mano.")
+        validar_cantidad_vigencia(obj, cantidad_aprobada, vigencia_desde, vigencia_hasta)
+        # #386 (S2): mismas guardas que el pase a un área profesional, sólo en el circuito de
+        # Auditoría (ticket o manual). Lo pedido por el hospital ya trae su evaluación de cobertura.
+        if obj.origen != "institucion":
+            advertencias = v.exigir_motivo(obj, motivo_advertencia)
+            if advertencias:
+                peticion = {**peticion, "advertencias": advertencias}
+        if obj.comun.tipo_producto_compra and circuito_en_uso(obj.financiador_id):
+            # #389 (R9, R18): con el circuito en uso se autorizan con el dictamen de Auditoría Médica.
+            raise ValidationError("Los medicamentos, prótesis y órtesis se autorizan con el dictamen de Auditoría Médica. Derivá la solicitud.")
+        if obj.comun.tipo_producto_compra or compra is not None or archivos:
+            if not isinstance(compra, dict):
+                raise ValidationError("Completá los datos del pedido e indicá si tiene recupero.")
+            pedido, periodos = compras.validar_pedido(obj, usuario, compra, archivos, vigencia_desde, vigencia_hasta, cantidad_aprobada)
         evidencia = _texto(evidencia, 1000, "la evidencia de aprobación")
         obj.cantidad_aprobada = cantidad_aprobada
         obj.vigencia_desde, obj.vigencia_hasta = vigencia_desde, vigencia_hasta
     elif cantidad_aprobada is not None or vigencia_desde is not None or vigencia_hasta is not None:
         raise ValidationError("La cantidad y vigencia corresponden únicamente a una aprobación.")
-    anterior = obj.estado
+    anterior, etapa_anterior = obj.estado, obj.etapa
     obj.estado = {"observar": "observada", "aprobar": "aprobada", "rechazar": "rechazada"}[decision]
     obj.revision += 1
     obj.motivo_resolucion, obj.evidencia, obj.numero_externo = motivo, evidencia.strip(), numero_externo.strip()
     obj.resuelto_por, obj.resuelto_en = usuario, timezone.now()
+    # Resolución en un paso de Auditoría Administrativa (R10): termina cerrada.
+    if decision == "observar":
+        obj.etapa_observo = obj.etapa
+    else:
+        obj.etapa, obj.plazo_etapa = m.EtapaAutorizacion.CIERRE, None
+        obj.cierre = resultado_cierre(obj)
     obj.save()
-    _evento(obj, usuario, clave, decision, anterior, motivo, peticion)
+    _evento(obj, usuario, clave, decision, anterior, motivo, peticion, etapa_anterior=etapa_anterior)
     efectos_resolucion(obj, usuario)
+    if pedido is not None:
+        compras.crear_casos(obj, usuario, pedido, periodos, carga_compra)
     return obj
 
 
 @transaction.atomic
 def reenviar(*, solicitud, usuario, revision, justificacion, clave):
     obj = bloquear_solicitud(solicitud)
-    if obj.origen == "manual":
-        requerir_carga_manual(usuario, obj.financiador_id)
-    else:
-        requerir_caso(usuario, obj.caso)
+    requerir_operar_solicitud(usuario, obj)
     clave, justificacion = _clave(clave), _texto(justificacion, 1000, "una justificación destinada al financiador")
     peticion = {"revision": revision, "justificacion": justificacion}
     previo = _reintento(clave, usuario, "reenviar", peticion, obj)
@@ -310,14 +403,18 @@ def reenviar(*, solicitud, usuario, revision, justificacion, clave):
         raise ValidationError("Sólo se reenvía la versión actual de una solicitud observada.")
     if obj.caso_id and (obj.caso.estado in Caso.ESTADOS_FINALIZADOS or obj.intento != intento_actual(obj.caso)):
         raise ValidationError("El intento ya no es actual. La solicitud conserva su historia.")
-    if not convenios_vigentes().filter(pk=obj.convenio_id).exists() or not tiene_cobertura(obj.afiliado)[0]:
+    if (obj.convenio_id and not convenios_vigentes().filter(pk=obj.convenio_id).exists()) or not tiene_cobertura(obj.afiliado)[0]:
         raise ValidationError("La afiliación o el convenio cerraron. No se abre una nueva evaluación.")
     if obj.plazo_respuesta and obj.plazo_respuesta <= timezone.now():
         raise ValidationError("El plazo venció; reenviar no reinicia el plazo acordado.")
     obj.estado, obj.justificacion = "pendiente", justificacion
     obj.revision += 1
-    obj.save(update_fields=["estado", "justificacion", "revision", "actualizado"])
-    _evento(obj, usuario, clave, "reenviar", "observada", justificacion, peticion)
+    etapa_anterior = obj.etapa
+    # Vuelve al área que observó, con plazo nuevo para responder (#383).
+    campos = entrar_etapa(obj, obj.etapa_observo or obj.etapa)
+    obj.etapa_observo = ""
+    obj.save(update_fields=["estado", "justificacion", "revision", "actualizado", "etapa_observo", *campos])
+    _evento(obj, usuario, clave, "reenviar", "observada", justificacion, peticion, etapa_anterior=etapa_anterior)
     efectos_solicitud(obj, usuario)
     return obj
 
@@ -325,10 +422,7 @@ def reenviar(*, solicitud, usuario, revision, justificacion, clave):
 @transaction.atomic
 def anular(*, solicitud, usuario, revision, motivo, clave):
     obj = bloquear_solicitud(solicitud)
-    if obj.origen == "manual":
-        requerir_carga_manual(usuario, obj.financiador_id)
-    else:
-        requerir_caso(usuario, obj.caso)
+    requerir_operar_solicitud(usuario, obj)
     clave, motivo = _clave(clave), _texto(motivo, 255, "un motivo de anulación")
     peticion = {"revision": revision, "motivo": motivo}
     previo = _reintento(clave, usuario, "anular", peticion, obj)
@@ -342,7 +436,11 @@ def anular(*, solicitud, usuario, revision, motivo, clave):
     obj.estado, obj.motivo_resolucion = "anulada", motivo
     obj.revision += 1
     obj.resuelto_por, obj.resuelto_en = usuario, timezone.now()
-    obj.save(update_fields=["estado", "motivo_resolucion", "revision", "resuelto_por", "resuelto_en", "actualizado"])
-    _evento(obj, usuario, clave, "anular", anterior, motivo, peticion)
+    etapa_anterior = obj.etapa
+    obj.etapa, obj.plazo_etapa = m.EtapaAutorizacion.CIERRE, None
+    obj.save(update_fields=[
+        "estado", "motivo_resolucion", "revision", "resuelto_por", "resuelto_en", "actualizado", "etapa", "plazo_etapa",
+    ])
+    _evento(obj, usuario, clave, "anular", anterior, motivo, peticion, etapa_anterior=etapa_anterior)
     efectos_resolucion(obj, usuario)
     return obj

@@ -4,7 +4,7 @@ Reglas del ticket: la única puerta para cambiar estado, área y prioridad (#348
 Cada función valida quién actúa (`PermissionDenied` → 403) y la regla
 (`ErrorTicket` → 400 con el texto), relee el ticket con candado dentro de la
 transacción y deja su evento en el historial. Nada fuera de este módulo hace
-`update` de `estado`, `area` ni `prioridad`.
+`update` de `estado`, `area`, `prioridad`, `tomado_*`, `en_area_desde` ni `alerta_sin_tomar_en`.
 
 Estados: Recibido → En análisis (tomar) → Esperando un dato tuyo (pedir un
 dato) → En análisis (responde quien cargó) → Solucionado (final). Derivar
@@ -18,6 +18,9 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.utils import timezone
 
+from apps.portal.models import CuentaPaciente
+
+from . import organizacion as org
 from . import permisos
 from .models import (
     AdjuntoTicket, AreaTicketera, ComentarioTicket, ContadorTicket, EventoTicket,
@@ -39,8 +42,14 @@ def _bloquear(ticket):
     return Ticket.objects.select_for_update().get(pk=ticket.pk)
 
 
+def _autoria(actor, campo, campo_paciente):
+    """El actor va al campo de usuario o, si es una cuenta del portal (#358), al del paciente."""
+    return {campo_paciente: actor} if isinstance(actor, CuentaPaciente) else {campo: actor}
+
+
 def _evento(ticket, tipo, actor, **campos):
-    return EventoTicket.objects.create(ticket=ticket, tipo=tipo, actor=actor, **campos)
+    return EventoTicket.objects.create(ticket=ticket, tipo=tipo, **_autoria(actor, "actor", "actor_paciente"),
+                                       **campos)
 
 
 def _cambiar_estado(ticket, nuevo, actor, detalle=""):
@@ -60,14 +69,16 @@ def _texto_obligatorio(texto, mensaje):
 def _registrar_adjuntos(ticket, actor, adjuntos, comentario=None):
     interno = bool(comentario and comentario.interno)
     for datos in adjuntos or ():
-        adjunto = AdjuntoTicket.objects.create(ticket=ticket, comentario=comentario, subido_por=actor, **datos)
+        adjunto = AdjuntoTicket.objects.create(ticket=ticket, comentario=comentario,
+                                               **_autoria(actor, "subido_por", "subido_por_paciente"), **datos)
         _evento(ticket, EventoTicket.Tipo.ADJUNTO, actor, adjunto=adjunto, comentario=comentario,
                 detalle=adjunto.nombre, interno=interno)
 
 
 def _comentario(ticket, actor, texto, interno=False, es_pedido_dato=False, adjuntos=()):
     comentario = ComentarioTicket.objects.create(
-        ticket=ticket, autor=actor, texto=texto, interno=interno, es_pedido_dato=es_pedido_dato,
+        ticket=ticket, texto=texto, interno=interno, es_pedido_dato=es_pedido_dato,
+        **_autoria(actor, "autor", "autor_paciente"),
     )
     _evento(ticket, EventoTicket.Tipo.COMENTARIO, actor, comentario=comentario, interno=interno)
     _registrar_adjuntos(ticket, actor, adjuntos, comentario)
@@ -81,7 +92,7 @@ def _guardar(ticket, campos):
 
 def _alcance_operativo(usuario, ticket):
     """El lado área del ticket: quien puede trabajarlo. Si no, 403."""
-    alcance = permisos.requerir_alcance(usuario, ticket.financiador_id)
+    alcance = permisos.requerir_alcance(usuario, org.de(ticket))
     if not alcance.opera_area(ticket.area_id):
         raise PermissionDenied("No podés operar tickets de esta área.")
     return alcance
@@ -89,7 +100,7 @@ def _alcance_operativo(usuario, ticket):
 
 # --- Alta ----------------------------------------------------------------- #
 
-def _siguiente_numero(financiador_id):
+def _siguiente_numero(organizacion):
     """Próximo número de la organización, con el contador bloqueado.
 
     El `get_or_create` resuelve la carrera del primer ticket: si dos altas
@@ -97,14 +108,14 @@ def _siguiente_numero(financiador_id):
     confirmada. El `select_for_update` serializa las altas hasta el commit, así
     el número no se repite aunque lleguen juntas.
     """
-    ContadorTicket.objects.get_or_create(financiador_id=financiador_id)
-    contador = ContadorTicket.objects.select_for_update().get(financiador_id=financiador_id)
+    ContadorTicket.objects.get_or_create(**organizacion.filtro)
+    contador = ContadorTicket.objects.select_for_update().get(**organizacion.filtro)
     contador.ultimo += 1
     contador.save(update_fields=["ultimo"])
     return contador.ultimo
 
 
-def crear(*, financiador, usuario, motivo, descripcion, tipo_solicitante=None,
+def crear(*, financiador=None, institucion=None, usuario, motivo, descripcion, tipo_solicitante=None,
           canal=Ticket.Canal.WEB, solicitante_nombre="", solicitante_identificacion="",
           solicitante_contacto="", adjuntos=()):
     """Alta de un ticket: el área sale del motivo y queda Recibido.
@@ -112,8 +123,13 @@ def crear(*, financiador, usuario, motivo, descripcion, tipo_solicitante=None,
     Alta propia (`canal=web`): cualquier miembro, como personal interno y a su
     nombre. Alta a nombre de terceros (papel, mail, teléfono): solo operadores
     de la mesa de entradas y admin, con el nombre del solicitante.
+
+    La organización dueña es `financiador` o `institucion`, exactamente una.
     """
-    alcance = permisos.requerir_alcance(usuario, financiador.pk)
+    if (financiador is None) == (institucion is None):
+        raise ValueError("El ticket pertenece a un financiador o a una institución, exactamente uno.")
+    organizacion = org.de(financiador or institucion)
+    alcance = permisos.requerir_alcance(usuario, organizacion)
     if canal == Ticket.Canal.WEB:
         interno = TipoSolicitante.objects.get(codigo=TipoSolicitante.PERSONAL_INTERNO)
         if tipo_solicitante is not None and tipo_solicitante.pk != interno.pk:
@@ -133,7 +149,7 @@ def crear(*, financiador, usuario, motivo, descripcion, tipo_solicitante=None,
         raise ErrorTicket("El canal de origen no es válido.")
     if not tipo_solicitante.activo:
         raise ErrorTicket("El tipo de solicitante no está disponible.")
-    if motivo.financiador_id != financiador.pk or not motivo.activo:
+    if not organizacion.es_duena(motivo) or not motivo.activo:
         raise ErrorTicket("El motivo no está disponible.")
     if not motivo.tipos.filter(pk=tipo_solicitante.pk).exists():
         raise ErrorTicket("El motivo elegido no corresponde a ese tipo de solicitante.")
@@ -144,7 +160,7 @@ def crear(*, financiador, usuario, motivo, descripcion, tipo_solicitante=None,
         if not area.activa:
             raise ErrorTicket("El área de ese motivo no está disponible. Elegí «Otros».")
         ticket = Ticket.objects.create(
-            financiador=financiador, numero=_siguiente_numero(financiador.pk),
+            **organizacion.filtro, en_area_desde=timezone.now(), numero=_siguiente_numero(organizacion),
             tipo_solicitante=tipo_solicitante, motivo=motivo, area=area,
             estado=Estado.RECIBIDO, descripcion=descripcion,
             solicitante_nombre=solicitante_nombre[:160],
@@ -164,10 +180,14 @@ def crear(*, financiador, usuario, motivo, descripcion, tipo_solicitante=None,
 def tomar(ticket, usuario):
     ticket = _bloquear(ticket)
     _alcance_operativo(usuario, ticket)
+    if ticket.tomado_por_id:
+        raise ErrorTicket(f"Este ticket ya lo tomó {ticket.tomado_por.nombre_completo or ticket.tomado_por.email}.")
     if ticket.estado != Estado.RECIBIDO:
         raise ErrorTicket("Solo se toma un ticket recibido.")
     _cambiar_estado(ticket, Estado.EN_ANALISIS, usuario)
-    return _guardar(ticket, ["estado"])
+    ticket.tomado_por = usuario
+    ticket.tomado_en = timezone.now()
+    return _guardar(ticket, ["estado", "tomado_por", "tomado_en"])
 
 
 @transaction.atomic
@@ -202,7 +222,7 @@ def derivar(ticket, usuario, area, motivo):
     motivo = _texto_obligatorio(motivo, "Indicá el motivo de la derivación.")
     if ticket.estado not in DERIVABLES:
         raise ErrorTicket("Solo se deriva un ticket recibido o en análisis.")
-    if area is None or area.financiador_id != ticket.financiador_id or not area.activa:
+    if area is None or not org.de(ticket).es_duena(area) or not area.activa:
         raise ErrorTicket("El área de destino no está disponible.")
     if area.pk == ticket.area_id:
         raise ErrorTicket("El ticket ya está en esa área.")
@@ -212,13 +232,35 @@ def derivar(ticket, usuario, area, motivo):
             estado_anterior=ticket.estado, estado_nuevo=Estado.RECIBIDO, detalle=motivo)
     if ticket.estado != Estado.RECIBIDO:
         _cambiar_estado(ticket, Estado.RECIBIDO, usuario, detalle="Derivado a otra área")
-    return _guardar(ticket, ["area", "estado"])
+    # Llega sin responsable: el historial de quién lo tomó vive en los eventos.
+    ticket.tomado_por = None
+    ticket.tomado_en = None
+    ticket.alerta_sin_tomar_en = None
+    ticket.en_area_desde = timezone.now()
+    return _guardar(ticket, ["area", "estado", "tomado_por", "tomado_en", "alerta_sin_tomar_en", "en_area_desde"])
+
+
+@transaction.atomic
+def registrar_alerta_sin_tomar(ticket, ahora, llegada_esperada=None):
+    """Marca que se avisó por la llegada actual. None si ya no corresponde avisar.
+
+    `llegada_esperada` es la llegada al área con la que se calculó el plazo: si el ticket
+    se derivó mientras tanto, ese plazo ya no vale.
+    """
+    ticket = _bloquear(ticket)
+    if llegada_esperada is not None and ticket.en_area_desde != llegada_esperada:
+        return None
+    if ticket.estado != Estado.RECIBIDO or ticket.tomado_por_id or ticket.alerta_sin_tomar_en:
+        return None
+    Ticket.objects.filter(pk=ticket.pk).update(alerta_sin_tomar_en=ahora)
+    ticket.alerta_sin_tomar_en = ahora
+    return ticket
 
 
 @transaction.atomic
 def marcar_prioridad(ticket, usuario, prioridad):
     ticket = _bloquear(ticket)
-    alcance = permisos.requerir_alcance(usuario, ticket.financiador_id)
+    alcance = permisos.requerir_alcance(usuario, org.de(ticket))
     if not alcance.prioriza_area(ticket.area_id):
         raise PermissionDenied("Solo el referente del área marca la prioridad.")
     if prioridad not in Ticket.Prioridad.values:
@@ -245,7 +287,7 @@ def comentar(ticket, usuario, texto, interno=False, adjuntos=()):
     """
     ticket = _bloquear(ticket)
     texto = _texto_obligatorio(texto, "El comentario no puede estar vacío.")
-    alcance = permisos.requerir_alcance(usuario, ticket.financiador_id)
+    alcance = permisos.requerir_alcance(usuario, org.de(ticket))
     opera = alcance.opera_area(ticket.area_id)
     propio = permisos.es_quien_cargo(alcance, ticket)
     if not (propio or opera):
@@ -261,13 +303,69 @@ def comentar(ticket, usuario, texto, interno=False, adjuntos=()):
     return _guardar(ticket, [])
 
 
-def lado(ticket, autor_id):
-    """`solicitante` solo si el autor cargó el ticket por la web; si no, `area`.
+# --- Portal del paciente (#358) ------------------------------------------ #
+
+def _nombre_paciente(cuenta):
+    return f"{cuenta.nombre} {cuenta.apellido}".strip() or cuenta.email
+
+
+def crear_desde_portal(*, financiador, cuenta, motivo, descripcion, adjuntos=()):
+    """Alta del afiliado desde el portal: tipo afiliado, canal portal, a su nombre.
+
+    Quien llama ya comprobó que la cuenta tiene identidad validada y cobertura
+    vigente en `financiador` (`portal_tickets.financiadores_de`). El área sale del
+    motivo, igual que en el core.
+    """
+    tipo = TipoSolicitante.objects.get(codigo=TipoSolicitante.AFILIADO)
+    if motivo.financiador_id != financiador.pk or not motivo.activo:
+        raise ErrorTicket("El motivo no está disponible.")
+    if not motivo.tipos.filter(pk=tipo.pk).exists():
+        raise ErrorTicket("El motivo elegido no corresponde a ese tipo de solicitante.")
+    descripcion = _texto_obligatorio(descripcion, "Contá brevemente qué necesitás.")
+
+    with transaction.atomic():
+        area = AreaTicketera.objects.get(pk=motivo.area_destino_id)
+        if not area.activa:
+            raise ErrorTicket("El área de ese motivo no está disponible. Elegí «Otros».")
+        ticket = Ticket.objects.create(
+            financiador=financiador, en_area_desde=timezone.now(), numero=_siguiente_numero(org.de(financiador)),
+            tipo_solicitante=tipo, motivo=motivo, area=area, estado=Estado.RECIBIDO, descripcion=descripcion,
+            solicitante_nombre=_nombre_paciente(cuenta)[:160],
+            solicitante_identificacion=f"DNI {cuenta.documento}"[:60],
+            solicitante_contacto=cuenta.email[:160],
+            canal=Ticket.Canal.PORTAL, cuenta_paciente=cuenta,
+        )
+        _evento(ticket, EventoTicket.Tipo.ALTA, cuenta, estado_nuevo=Estado.RECIBIDO,
+                area_nueva=area, detalle=f"Canal: {ticket.get_canal_display()}")
+        _registrar_adjuntos(ticket, cuenta, adjuntos)
+    return ticket
+
+
+@transaction.atomic
+def comentar_desde_portal(ticket, cuenta, texto, adjuntos=()):
+    """Comentario del afiliado en su ticket: nunca interno; responde un pedido de dato."""
+    ticket = _bloquear(ticket)
+    if ticket.cuenta_paciente_id != cuenta.pk:
+        raise PermissionDenied("No podés comentar este ticket.")
+    texto = _texto_obligatorio(texto, "El comentario no puede estar vacío.")
+    if ticket.estado == Estado.SOLUCIONADO:
+        raise ErrorTicket("El ticket está solucionado y no admite comentarios.")
+    _comentario(ticket, cuenta, texto, adjuntos=adjuntos)
+    if ticket.estado == Estado.ESPERANDO_DATO:
+        _cambiar_estado(ticket, Estado.EN_ANALISIS, cuenta, detalle="Respondió el solicitante")
+        return _guardar(ticket, ["estado"])
+    return _guardar(ticket, [])
+
+
+def lado(ticket, autor_id, autor_paciente_id=None):
+    """`solicitante` si el autor cargó el ticket por la web o desde el portal; si no, `area`.
 
     En los tickets a nombre de terceros quien comenta es siempre personal.
     """
+    if autor_paciente_id is not None:
+        return "solicitante" if autor_paciente_id == ticket.cuenta_paciente_id else "area"
     web = ticket.canal == Ticket.Canal.WEB
-    return "solicitante" if web and autor_id == ticket.creado_por_id else "area"
+    return "solicitante" if web and autor_id is not None and autor_id == ticket.creado_por_id else "area"
 
 
 def acciones(alcance, ticket):
@@ -276,7 +374,7 @@ def acciones(alcance, ticket):
     propio = permisos.es_quien_cargo(alcance, ticket)
     abierto = ticket.estado != Estado.SOLUCIONADO
     return {
-        "tomar": opera and ticket.estado == Estado.RECIBIDO,
+        "tomar": opera and ticket.estado == Estado.RECIBIDO and not ticket.tomado_por_id,
         "comentar": abierto and (opera or propio),
         "comentar_interno": abierto and opera,
         "pedir_dato": opera and ticket.estado == Estado.EN_ANALISIS,
@@ -286,8 +384,8 @@ def acciones(alcance, ticket):
     }
 
 
-def motivos_para(financiador_id, tipo_solicitante):
+def motivos_para(organizacion, tipo_solicitante):
     """Motivos activos de la organización que ve ese tipo de solicitante."""
     return MotivoTicket.objects.filter(
-        financiador_id=financiador_id, activo=True, tipos=tipo_solicitante, area_destino__activa=True,
+        **org.de(organizacion).filtro, activo=True, tipos=tipo_solicitante, area_destino__activa=True,
     )

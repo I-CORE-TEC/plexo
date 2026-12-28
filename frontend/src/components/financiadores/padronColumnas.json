@@ -11,7 +11,7 @@
     "label": "N.º individual",
     "type": "text",
     "nullable": true,
-    "default": true
+    "default": false
   },
   {
     "key": "numero",

@@ -14,7 +14,8 @@ from .test_api_base import BASE, OTROS, ROLES, SOPORTE, ApiBase
 
 TICKETS = f"{BASE}/tickets/"
 ITEM = {"id", "codigo", "estado", "estado_etiqueta", "prioridad", "motivo", "area", "tipo_solicitante",
-        "solicitante_nombre", "canal", "creado", "actualizado", "cerrado"}
+        "solicitante_nombre", "canal", "creado", "actualizado", "cerrado", "tomado_por", "tomado_en",
+        "en_area_desde"}
 DETALLE = ITEM | {"descripcion", "creado_por", "solicitante_identificacion", "solicitante_contacto",
                   "comentarios", "adjuntos", "historial", "acciones"}
 
@@ -170,9 +171,11 @@ class ParametroFinanciadorTests(ApiBase, TestCase):
             for valor in (None, "", "abc", "1.5"):
                 with self.subTest(url=url, valor=valor):
                     r = cliente.get(url, {"financiador": valor} if valor is not None else {})
-                    self.assertEqual((r.status_code, r.data), (400, {"detail": "Indicá el financiador."}))
+                    # Sin organización se pide cualquiera de las dos (#367); con un valor inválido, la pedida.
+                    esperado = "Indicá el financiador o la institución." if not valor else "Indicá el financiador."
+                    self.assertEqual((r.status_code, r.data), (400, {"detail": esperado}))
         r = cliente.post(TICKETS, {"motivo": 1}, format="json")
-        self.assertEqual((r.status_code, r.data), (400, {"detail": "Indicá el financiador."}))
+        self.assertEqual((r.status_code, r.data), (400, {"detail": "Indicá el financiador o la institución."}))
 
     def test_financiador_inexistente_o_sin_membresia_responde_403_tambien_al_superusuario(self):
         for rol in ("admin", "superusuario"):

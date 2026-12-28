@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "@/api/client";
@@ -9,6 +10,7 @@ import { EstadoError } from "@/components/ui/estados";
 import { useToast } from "@/components/ui/toast";
 import { fechaHora } from "@/lib/format";
 import Geografia, { GeografiaTexto } from "@/components/issue136_Geografia";
+import { ALCANCES, AlcanceChecks, ComunicacionesCard, ContactosCard, registrarComunicaciones, textoError } from "./CanalPaciente";
 import { cuerpoGeo, geografiaInicial, hayGeoPendiente } from "@/lib/issue136_geografia";
 
 function fecha(iso) {
@@ -47,7 +49,9 @@ export function DatosPaciente({ c, id, sinHistoriaClinica }) {
         </div>
 
         <div className="flex flex-col gap-3.5">
-          <Consentimiento ciudadanoId={id} estado={c.consentimiento} />
+          <Consentimiento ciudadanoId={id} estado={c.consentimiento} documento={c.documento} />
+          <ContactosCard ciudadanoId={id} documento={c.documento} />
+          <ComunicacionesCard ciudadanoId={id} documento={c.documento} estado={c.consentimiento_comunicaciones} />
           {sinHistoriaClinica && <Card className="p-4 text-sm text-texto-debil">
             Esta ficha no muestra evolución, alergias, estudios ni recetas. Para consultar datos clínicos se requiere permiso de historia clínica.
           </Card>}
@@ -115,7 +119,7 @@ export function EditarPacienteModal({ paciente, onClose, onListo }) {
 
 export const MODO = { escrito: "Escrito", verbal: "Verbal", digital: "Digital" };
 
-function Consentimiento({ ciudadanoId, estado }) {
+function Consentimiento({ ciudadanoId, estado, documento }) {
   const toast = useToast();
   const [pidiendo, setPidiendo] = useState(null);
   const [historial, setHistorial] = useState(false);
@@ -177,6 +181,7 @@ function Consentimiento({ ciudadanoId, estado }) {
           ciudadanoId={ciudadanoId}
           otorgar={pidiendo === "otorgar"}
           referidoId={estado?.id}
+          documento={documento}
           onClose={() => setPidiendo(null)}
           onListo={() => { toast.ok("Consentimiento registrado."); setPidiendo(null); }}
         />
@@ -229,8 +234,9 @@ function HistorialConsentimientos({ ciudadanoId }) {
   );
 }
 
-export function ConsentimientoModal({ ciudadanoId, otorgar, referidoId, onClose, onListo }) {
+export function ConsentimientoModal({ ciudadanoId, otorgar, referidoId, documento, onClose, onListo }) {
   const toast = useToast();
+  const qc = useQueryClient();
   const { user } = useAuth();
   const [modo, setModo] = useState("");
   const [alcance, setAlcance] = useState("");
@@ -238,12 +244,16 @@ export function ConsentimientoModal({ ciudadanoId, otorgar, referidoId, onClose,
   const [texto, setTexto] = useState("");
   const [motivo, setMotivo] = useState("");
   const [archivo, setArchivo] = useState(null);
+  const [conComunicaciones, setConComunicaciones] = useState(false);
+  const [alcanceCom, setAlcanceCom] = useState(Object.keys(ALCANCES));
+  const [errorCom, setErrorCom] = useState("");
   const exigeArchivo = otorgar && ["escrito", "digital"].includes(modo);
   const archivoValido = !archivo || archivo.size <= 10 * 1024 * 1024;
   const valido = modo && alcance.trim() && archivoValido &&
     (otorgar
       ? version.trim() && (modo !== "verbal" || texto.trim()) && (!exigeArchivo || archivo)
-      : motivo.trim() && referidoId);
+      : motivo.trim() && referidoId) &&
+    (!otorgar || !conComunicaciones || alcanceCom.length > 0);
 
   const guardar = useAccion(
     () => {
@@ -260,12 +270,29 @@ export function ConsentimientoModal({ ciudadanoId, otorgar, referidoId, onClose,
         datos.append("consentimiento_referido", String(referidoId));
       }
       if (archivo) datos.append("evidencia_archivo", archivo);
-      return api.multipart("/consentimientos/", datos);
+      return api.multipart("/consentimientos/", datos).then(async (r) => {
+        if (!(otorgar && conComunicaciones)) return r;
+        try {
+          await registrarComunicaciones({ ciudadanoId, otorgado: true, modo, alcance: alcanceCom });
+        } catch (e) {
+          // El consentimiento de datos ya quedó registrado: no se reintenta ni se deshace.
+          throw Object.assign(new Error("parcial"), { parcial: true, causa: e });
+        }
+        return r;
+      });
     },
     {
       invalida: ["lista", "detalle"],
       onSuccess: onListo,
-      onError: (e) => toast.deError(e, "No se pudo registrar el consentimiento."),
+      onError: (e, _v, _c) => {
+        if (e?.parcial) {
+          qc.invalidateQueries({ queryKey: ["lista"] });
+          qc.invalidateQueries({ queryKey: ["detalle"] });
+          setErrorCom(`El consentimiento de datos quedó registrado, pero falló solo el de comunicaciones: ${textoError(e.causa, "ciudadano") || textoError(e.causa, "alcance") || textoError(e.causa) || "intentá de nuevo desde la tarjeta de comunicaciones."} Cerrá este cuadro y registralo desde «Consentimiento de comunicaciones».`);
+          return;
+        }
+        toast.deError(e, "No se pudo registrar el consentimiento.");
+      },
     },
   );
 
@@ -275,8 +302,8 @@ export function ConsentimientoModal({ ciudadanoId, otorgar, referidoId, onClose,
       onClose={onClose}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancelar</Button>
-          <Button disabled={guardar.isPending || !valido} onClick={() => guardar.mutate()}>
+          <Button variant="secondary" onClick={onClose}>{errorCom ? "Cerrar" : "Cancelar"}</Button>
+          <Button disabled={guardar.isPending || !valido || !!errorCom} onClick={() => guardar.mutate()}>
             {guardar.isPending ? "Registrando..." : "Registrar"}
           </Button>
         </>
@@ -321,6 +348,17 @@ export function ConsentimientoModal({ ciudadanoId, otorgar, referidoId, onClose,
           hint="PDF o imagen JPEG, PNG o WebP, hasta 10 MiB.">
           <Input key={modo} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={(e) => setArchivo(e.target.files?.[0] || null)} />
         </Field>}
+        {otorgar && <fieldset className="flex flex-col gap-2.5 rounded-md border border-borde p-3">
+          <legend className="px-1 text-sm font-semibold text-texto-suave">Comunicaciones al paciente</legend>
+          <label className="flex items-start gap-2 text-sm text-texto-suave">
+            <input type="checkbox" checked={conComunicaciones} disabled={!documento || guardar.isPending || !!errorCom}
+              onChange={(e) => setConComunicaciones(e.target.checked)} className="mt-0.5 accent-accent" />
+            <span>También registrar el consentimiento de comunicaciones (turnos, llamados y resultados), con el mismo método. Se guarda como un registro aparte.</span>
+          </label>
+          {!documento && <p className="text-xs text-texto-debil">Paciente sin documento (NN): no puede tener consentimiento de comunicaciones.</p>}
+          {conComunicaciones && <AlcanceChecks alcance={alcanceCom} onChange={setAlcanceCom} disabled={guardar.isPending || !!errorCom} />}
+        </fieldset>}
+        {errorCom && <p role="alert" className="text-sm text-badge-error-fg">{errorCom}</p>}
         {!archivoValido && <p role="alert" className="text-sm text-badge-error-fg">El archivo supera los 10 MiB permitidos.</p>}
       </div>
     </Modal>

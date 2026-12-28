@@ -5,7 +5,7 @@ import { join } from "node:path";
 // Puerto y artefactos propios: otros worktrees también prueban la UI en 5187.
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: ["issue111-ui.spec.js", "inicio-ui.spec.js", "autorizaciones-ui.spec.js", "pacientes-ui.spec.js", "landing-ui.spec.js", "simulacion-ui.spec.js"],
+  testMatch: ["issue111-ui.spec.js", "inicio-ui.spec.js", "autorizaciones-ui.spec.js", "pacientes-ui.spec.js", "canal-paciente-ui.spec.js", "landing-ui.spec.js", "simulacion-ui.spec.js"],
   workers: 1, reporter: "list", timeout: 30000, expect: { timeout: 7000 },
   outputDir: join(tmpdir(), "plexo-issue111-ui"),
   use: { baseURL: "http://127.0.0.1:5199", trace: "retain-on-failure", screenshot: "only-on-failure", locale: "es-AR", timezoneId: "America/Argentina/Buenos_Aires" },

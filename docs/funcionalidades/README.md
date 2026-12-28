@@ -21,6 +21,7 @@ Cada ficha describe: proposito funcional, actores, alcance actual, reglas de neg
 - [Agenda y turnos programados](agenda-turnos/README.md)
 - [Internacion y camas](internacion-camas/README.md)
 - [Registros clinicos, padron e historia clinica](registros-clinicos/README.md)
+- [Canal con el paciente: contacto y consentimiento de comunicaciones](canal-paciente/README.md)
 - [Red estatal y traslados](red-traslados/README.md)
 
 ### Recursos y dinero

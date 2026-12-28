@@ -339,8 +339,14 @@ def _carnet_niv(fila):
 
 
 def _identidad_ostel(fila):
-    """CODEMP, CARNET y NIV de la fila que se guardan en el padrón; vacío no borra."""
+    """Datos OSTEL persistidos de la fila; vacío o TIPO inválido no borra."""
     valores = {k: _valor(fila["original"], c) for k, c in (("codemp", "CODEMP"), ("carnet", "CARNET"), ("niv", "NIV"))}
+    categoria = {
+        "A": Afiliado.CategoriaOstel.ACTIVO,
+        "P": Afiliado.CategoriaOstel.PASIVO,
+    }.get(_valor(fila["original"], "TIPO").upper())
+    if categoria:
+        valores["categoria_ostel"] = categoria
     return {k: v for k, v in valores.items() if v}
 
 
@@ -793,7 +799,8 @@ def aplicar(*, importacion, usuario, grupos=None, motivo=None, confirmar_bajas=F
                     padron.registrar_historial(obj, usuario,
                         {"numero_interno": {"anterior": anterior, "nuevo": obj.numero_interno}},
                         motivo or "Identificación interna OSTEL", "importacion", lote)
-                # CODEMP, CARNET y NIV de la fila (#320): un valor vacío no borra el dato.
+                # Datos de la fila de padrón confirmada (#320, #375). Las bajas
+                # salieron antes: no se usan como fuente de la categoría TIPO.
                 identidad = {k: v for k, v in _identidad_ostel(fila).items() if getattr(obj, k) != v}
                 if identidad:
                     delta = {k: {"anterior": getattr(obj, k), "nuevo": v} for k, v in identidad.items()}

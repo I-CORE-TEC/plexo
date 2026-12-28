@@ -4,7 +4,8 @@
     "evidence": [
       "docs/funcionalidades/financiadores-cobertura/README.md",
       "backend/apps/financiadores/test_clinica.py",
-      "backend/apps/financiadores/test_cobertura.py"
+      "backend/apps/financiadores/test_cobertura.py",
+      "frontend/e2e/financiadores-ui.spec.js"
     ],
     "paths": [
       "backend/apps/financiadores/api_clinica.py",
@@ -27,10 +28,23 @@
     "evidence": [
       "docs/funcionalidades/financiadores-cobertura/README.md",
       "backend/apps/financiadores/test_autorizaciones.py",
-      "backend/apps/financiadores/test_autorizaciones_manuales.py"
+      "backend/apps/financiadores/test_autorizaciones_manuales.py",
+      "backend/apps/financiadores/test_autorizaciones_ticket.py",
+      "backend/apps/financiadores/test_circuito_autorizaciones.py",
+      "backend/apps/financiadores/test_prestador_comprobante.py",
+      "backend/apps/financiadores/test_internaciones.py",
+      "docs/funcionalidades/financiadores-cobertura/autorizaciones-prestador-comprobante.md",
+      "docs/funcionalidades/financiadores-cobertura/autorizaciones-etapas.md",
+      "backend/apps/financiadores/test_compras.py",
+      "backend/apps/financiadores/test_entrega_compra.py",
+      "backend/apps/financiadores/test_factura_compra.py",
+      "backend/apps/financiadores/test_recupero_surge.py",
+      "backend/apps/portal/tests_cobertura.py"
     ],
     "paths": [
       "backend/apps/financiadores/*autorizacion*.py",
+      "backend/apps/financiadores/*internacion*.py",
+      "frontend/src/pages/financiadores/InternacionesFinanciador.jsx",
       "backend/apps/financiadores/models.py",
       "backend/apps/financiadores/migrations/*",
       "backend/apps/financiadores/esperas.py",

@@ -2,17 +2,32 @@
 Ticketera: mesa de entradas digital de una organización (#345).
 
 Cada área, motivo, contador y ticket pertenece a UNA organización: un
-financiador o una institución, exactamente uno de los dos. La API de este
-corte resuelve solo el financiador; la institución queda admitida por el
-modelo para que la variante hospitalaria no requiera migrar datos.
+financiador o una institución, exactamente uno de los dos. La API resuelve
+los dos tipos (#367); `organizacion.py` concentra lo que cambia entre ellos.
 
-Ningún código fuera de `motor.py` cambia `estado`, `area` ni `prioridad` de un
-ticket. El historial (`EventoTicket`) y los comentarios no se editan ni se
+Lo carga un usuario del sistema o, desde el portal del paciente (#358), la
+cuenta del afiliado: cada autoría (ticket, comentario, adjunto, evento) guarda
+exactamente uno de los dos.
+
+Ningún código fuera de `motor.py` cambia `estado`, `area`, `prioridad`, `tomado_*`,
+`en_area_desde` ni `alerta_sin_tomar_en` de un ticket. El historial (`EventoTicket`) y los comentarios no se editan ni se
 borran: el modelo lo rechaza.
 """
 from django.conf import settings
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Now
+from django.utils import timezone
+
+
+def _una_autoria(usuario, paciente, nombre):
+    """Exactamente uno: un usuario del sistema o una cuenta del portal del paciente (#358)."""
+    return models.CheckConstraint(
+        condition=(Q(**{f"{usuario}__isnull": False, f"{paciente}__isnull": True})
+                   | Q(**{f"{usuario}__isnull": True, f"{paciente}__isnull": False})),
+        name=nombre,
+    )
 
 
 class TipoSolicitante(models.Model):
@@ -97,12 +112,36 @@ class AreaTicketera(DeOrganizacion):
         return self.nombre
 
 
+class RolArea(models.Model):
+    """Rol genérico del área (NN1, NN2, Coordinación…): una etiqueta de datos, sin permisos.
+
+    Ningún ticket ni evento lo referencia: cambiar quién lo ocupa no toca el historial.
+    """
+
+    area = models.ForeignKey(AreaTicketera, on_delete=models.CASCADE, related_name="roles")
+    nombre = models.CharField(max_length=60)
+    coordinador = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-coordinador", "nombre", "id"]
+        verbose_name = "rol de área"
+        verbose_name_plural = "roles de área"
+        constraints = [
+            models.UniqueConstraint(fields=["area", "nombre"], name="ticketera_rol_nombre"),
+            models.UniqueConstraint(fields=["area"], condition=Q(coordinador=True), name="ticketera_rol_coordinador"),
+        ]
+
+    def __str__(self):
+        return self.nombre
+
+
 class IntegranteArea(models.Model):
     """Persona asignada a un área; el referente además marca prioridad."""
 
     area = models.ForeignKey(AreaTicketera, on_delete=models.CASCADE, related_name="integrantes")
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="areas_ticketera")
     referente = models.BooleanField(default=False)
+    rol = models.ForeignKey(RolArea, null=True, blank=True, on_delete=models.SET_NULL, related_name="integrantes")
 
     class Meta:
         ordering = ["area_id", "id"]
@@ -156,6 +195,22 @@ class ContadorTicket(DeOrganizacion):
         ]
 
 
+class ConfiguracionTicketera(DeOrganizacion):
+    """Parámetros de la ticketera de una organización (uno por organización)."""
+
+    dias_alerta_sin_tomar = models.PositiveSmallIntegerField(
+        default=5, db_default=5, validators=[MaxValueValidator(365)],
+    )
+
+    class Meta:
+        verbose_name = "configuración de ticketera"
+        verbose_name_plural = "configuraciones de ticketera"
+        constraints = [
+            *DeOrganizacion.Meta.constraints,
+            *_unico_por_dueno([], "ticketera_configuracion"),
+        ]
+
+
 class Ticket(DeOrganizacion):
     class Estado(models.TextChoices):
         RECIBIDO = "recibido", "Recibido"
@@ -172,6 +227,7 @@ class Ticket(DeOrganizacion):
         PAPEL = "papel", "Papel"
         MAIL = "mail", "Mail"
         TELEFONO = "telefono", "Teléfono"
+        PORTAL = "portal", "Portal del paciente"
 
     numero = models.PositiveIntegerField()
     tipo_solicitante = models.ForeignKey(TipoSolicitante, on_delete=models.PROTECT, related_name="+")
@@ -184,10 +240,24 @@ class Ticket(DeOrganizacion):
     solicitante_identificacion = models.CharField(max_length=60, blank=True)
     solicitante_contacto = models.CharField(max_length=160, blank=True)
     canal = models.CharField(max_length=10, choices=Canal.choices, default=Canal.WEB)
-    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="tickets_cargados")
+    # Quién lo cargó: un usuario del sistema o, desde el portal, la cuenta del afiliado (#358).
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="tickets_cargados",
+    )
+    cuenta_paciente = models.ForeignKey(
+        "portal.CuentaPaciente", null=True, blank=True, on_delete=models.PROTECT, related_name="tickets",
+    )
     creado = models.DateTimeField(auto_now_add=True)
     actualizado = models.DateTimeField(auto_now=True)
     cerrado = models.DateTimeField(null=True, blank=True)
+    # Quién lo tomó del área y cuándo; vacío hasta que alguien lo toma (#380).
+    tomado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="tickets_tomados",
+    )
+    tomado_en = models.DateTimeField(null=True, blank=True)
+    # Llegada al área actual (alta o última derivación) y aviso de «sin tomar».
+    en_area_desde = models.DateTimeField(default=timezone.now, db_default=Now())
+    alerta_sin_tomar_en = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-creado", "-id"]
@@ -196,9 +266,11 @@ class Ticket(DeOrganizacion):
         constraints = [
             *DeOrganizacion.Meta.constraints,
             *_unico_por_dueno(["numero"], "ticketera_ticket_numero"),
+            _una_autoria("creado_por", "cuenta_paciente", "ticketera_ticket_una_autoria"),
         ]
         indexes = [
             models.Index(fields=["financiador", "area", "estado"], name="ticketera_ticket_bandeja"),
+            models.Index(fields=["institucion", "area", "estado"], name="ticketera_ticket_bandeja_inst"),
         ]
 
     def __str__(self):
@@ -239,7 +311,10 @@ class _SoloAltaQuerySet(models.QuerySet):
 
 class ComentarioTicket(_SoloAlta):
     ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="comentarios")
-    autor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    autor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    autor_paciente = models.ForeignKey(
+        "portal.CuentaPaciente", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
     texto = models.TextField()
     interno = models.BooleanField(default=False)
     es_pedido_dato = models.BooleanField(default=False)
@@ -251,6 +326,7 @@ class ComentarioTicket(_SoloAlta):
         ordering = ["creado", "id"]
         verbose_name = "comentario de ticket"
         verbose_name_plural = "comentarios de ticket"
+        constraints = [_una_autoria("autor", "autor_paciente", "ticketera_comentario_una_autoria")]
 
 
 class AdjuntoTicket(models.Model):
@@ -265,13 +341,18 @@ class AdjuntoTicket(models.Model):
     content_type = models.CharField(max_length=80)
     tamano = models.PositiveIntegerField()
     sha256 = models.CharField(max_length=64)
-    subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="+")
+    subido_por_paciente = models.ForeignKey(
+        "portal.CuentaPaciente", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["creado", "id"]
         verbose_name = "adjunto de ticket"
         verbose_name_plural = "adjuntos de ticket"
+        constraints = [_una_autoria("subido_por", "subido_por_paciente", "ticketera_adjunto_una_autoria")]
 
     def __str__(self):
         return self.nombre
@@ -290,7 +371,10 @@ class EventoTicket(_SoloAlta):
 
     ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="eventos")
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
-    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    actor_paciente = models.ForeignKey(
+        "portal.CuentaPaciente", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
     creado = models.DateTimeField(auto_now_add=True)
     estado_anterior = models.CharField(max_length=20, blank=True)
     estado_nuevo = models.CharField(max_length=20, blank=True)
@@ -315,3 +399,4 @@ class EventoTicket(_SoloAlta):
         ordering = ["creado", "id"]
         verbose_name = "evento de ticket"
         verbose_name_plural = "eventos de ticket"
+        constraints = [_una_autoria("actor", "actor_paciente", "ticketera_evento_una_autoria")]

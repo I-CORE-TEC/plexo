@@ -27,7 +27,7 @@ from apps.auditoria.models import AccesoClinico
 from apps.casos.models import ItemFila
 from apps.casos.views import VIGENCIA_LLAMADO_H
 from apps.common import institucion_de_archivo, partes_de_ruta_clinica, respuesta_de_archivo
-from apps.financiadores.models import ReservaCobertura, SolicitudAutorizacion, VinculoCiudadano
+from apps.financiadores.models import AutorizacionEntregaCompra, CasoCompra, ReservaCobertura, SolicitudAutorizacion, VinculoCiudadano
 from apps.financiadores.vigencias import afiliados_vigentes
 from apps.registros.adjuntos import pertenece_al_estudio
 from apps.registros.models import ArchivoClinico, Estudio
@@ -329,10 +329,53 @@ def _autorizaciones_y_copagos(afiliados, persona):
     for s in solicitudes:
         if len(autorizaciones[s.afiliado_id]) < LIMITE_COBERTURA and mio(s.ciudadano_id, s.caso.ciudadano_id if s.caso_id else None):
             autorizaciones[s.afiliado_id].append(_autorizacion(s))
+    visibles = {a["id"]: a for grupo in autorizaciones.values() for a in grupo}
+    if visibles:
+        entregas = AutorizacionEntregaCompra.objects.filter(
+            orden__caso__pedido__solicitud_id__in=visibles,
+            orden__caso__estado=CasoCompra.Estado.PARA_RETIRAR,
+            aviso_publicado_en__isnull=False, cerrada_en__isnull=True,
+            orden__anulada_en__isnull=True, vence__gte=timezone.localdate(),
+        ).select_related("orden__caso__pedido").order_by("retiro_desde", "pk")
+        for entrega in entregas:
+            solicitud_id = entrega.orden.caso.pedido.solicitud_id
+            visibles[solicitud_id].setdefault("retiros", []).append({
+                "producto": entrega.datos_emitidos["producto"],
+                "lugar": entrega.datos_emitidos["lugar"],
+                "desde": entrega.retiro_desde,
+                "hasta": entrega.vence,
+            })
     for r in reservas:
         if len(copagos[r.afiliado_id]) < LIMITE_COBERTURA and mio(r.caso.ciudadano_id) and _con_copago(r):
             copagos[r.afiliado_id].append(_copago(r))
     return autorizaciones, copagos
+
+
+def afiliaciones_de(cuenta, persona=None):
+    """Afiliaciones vigentes que se le muestran a la cuenta y sus vínculos `{afiliado_id: {ciudadano_id}}`.
+
+    Coincide el documento validado, el plan está activo (o no hay plan) y
+    ningún vínculo apunta a un registro descartado por fecha de nacimiento.
+    Es la misma regla para «Mi cobertura» y para saber en qué obra social el
+    afiliado carga tickets (#358).
+    """
+    patron = patron_documento(cuenta.documento)
+    if patron is None:
+        return [], {}
+    persona = persona if persona is not None else persona_de(cuenta)
+    afiliados = list(
+        afiliados_vigentes()
+        .filter(documento__regex=patron)
+        .filter(Q(plan__isnull=True) | Q(plan__activo=True))
+        .select_related("financiador", "plan")
+        .order_by("financiador__nombre", "id")
+    )
+    vinculos = {}
+    for afiliado_id, ciudadano_id in VinculoCiudadano.objects.filter(
+        afiliado__in=afiliados,
+    ).values_list("afiliado_id", "ciudadano_id"):
+        vinculos.setdefault(afiliado_id, set()).add(ciudadano_id)
+    return [a for a in afiliados if not vinculos.get(a.id, set()) & persona.descartados], vinculos
 
 
 class CoberturaView(_DelPaciente):
@@ -350,25 +393,9 @@ class CoberturaView(_DelPaciente):
           prestación, vigencia y, si se rechazó, el motivo; y el importe reservado
           y el aceptado. Los últimos 20 de cada uno, los más nuevos primero.
         """
-        cuenta = request.user
-        persona = persona_de(cuenta)
-        patron = patron_documento(cuenta.documento)
-        if patron is None:
-            return Response({"coberturas": []})
-        afiliados = list(
-            afiliados_vigentes()
-            .filter(documento__regex=patron)
-            .filter(Q(plan__isnull=True) | Q(plan__activo=True))
-            .select_related("financiador", "plan")
-            .order_by("financiador__nombre", "id")
-        )
-        vinculos = {}
-        for afiliado_id, ciudadano_id in VinculoCiudadano.objects.filter(
-            afiliado__in=afiliados,
-        ).values_list("afiliado_id", "ciudadano_id"):
-            vinculos.setdefault(afiliado_id, set()).add(ciudadano_id)
+        persona = persona_de(request.user)
+        mostradas, vinculos = afiliaciones_de(request.user, persona)
         propios = set(persona.ids)
-        mostradas = [a for a in afiliados if not vinculos.get(a.id, set()) & persona.descartados]
         autorizaciones, copagos = _autorizaciones_y_copagos(mostradas, persona)
         coberturas = []
         for a in mostradas:

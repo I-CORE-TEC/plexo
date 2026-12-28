@@ -33,7 +33,8 @@ class ContextoTests(ApiBase, TestCase):
         self.assertEqual(len(c["areas"]), 10)
         self.assertEqual(set(c["areas"][0]), {"id", "nombre", "es_mesa_entradas"})
         self.assertEqual(c["canales"], [{"valor": "web", "etiqueta": "Web"}, {"valor": "papel", "etiqueta": "Papel"},
-                                        {"valor": "mail", "etiqueta": "Mail"}, {"valor": "telefono", "etiqueta": "Teléfono"}])
+                                        {"valor": "mail", "etiqueta": "Mail"}, {"valor": "telefono", "etiqueta": "Teléfono"},
+                                        {"valor": "portal", "etiqueta": "Portal del paciente"}])
         self.assertEqual([e["valor"] for e in c["estados"]], ["recibido", "en_analisis", "esperando_dato", "solucionado"])
         self.assertEqual(c["estados"][2]["etiqueta"], "Esperando un dato tuyo")
         self.assertEqual(c["prioridades"], [{"valor": "normal", "etiqueta": "Normal"}, {"valor": "alta", "etiqueta": "Alta"}])
@@ -123,7 +124,7 @@ class AreasTests(ApiBase, TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(len(r.data), 10)
         soporte = next(a for a in r.data if a["nombre"] == "Soporte PLEXO")
-        self.assertEqual(set(soporte), {"id", "nombre", "activa", "es_mesa_entradas", "integrantes"})
+        self.assertEqual(set(soporte), {"id", "nombre", "activa", "es_mesa_entradas", "roles", "integrantes"})
         self.assertEqual(
             [(i["usuario"], i["nombre"], i["email"], i["rol"], i["referente"]) for i in soporte["integrantes"]],
             [(self.usuarios["auditor"].pk, "Auditor", "auditor@example.test", "auditor", False),

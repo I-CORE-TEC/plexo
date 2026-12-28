@@ -5,6 +5,7 @@
 1. Su registro tiene la cobertura habilitada.
 2. Su afiliación no está finalizada, o está finalizada pero todavía dentro de su
    **fin prestacional** calculado ([fin de cobertura](fin-de-cobertura.md)).
+   Un familiar, además, no pasa del fin prestacional calculado de su titular.
 3. Su fecha de alta (`desde`) ya llegó.
 4. Su financiador está activo.
 
@@ -25,7 +26,7 @@ propias condiciones, por ejemplo el convenio vigente o el plan activo.
 |---|---|
 | `vigente` | Tiene cobertura. |
 | `sin_cobertura` | Es un registro sólo administrativo: la cobertura no está habilitada. |
-| `finalizada` | La afiliación se finalizó y la fecha es posterior al fin prestacional (o el financiador no tiene reglas de fin de cobertura, y no hay fin prestacional). |
+| `finalizada` | La afiliación se finalizó y la fecha es posterior al fin prestacional (o el financiador no tiene reglas de fin de cobertura, y no hay fin prestacional), o es un familiar y la fecha es posterior al fin prestacional calculado de su titular. |
 | `futura` | La fecha de alta todavía no llegó. |
 | `financiador_inactivo` | El financiador está desactivado. |
 

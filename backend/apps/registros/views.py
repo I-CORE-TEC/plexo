@@ -25,12 +25,15 @@ from apps.simulacion.contexto import usuario_real
 
 from . import adjuntos, integridad, reglas
 from .models import (
-    Ciudadano, ConsentimientoDatos, EntradaHistoria, Estudio, HistoriaClinica, Receta,
+    Ciudadano, ConsentimientoComunicaciones, ConsentimientoDatos, ContactoCiudadano,
+    EntradaHistoria, Estudio, HistoriaClinica, Receta, es_nn,
 )
 from .serializers import (
     CiudadanoSerializer,
     CiudadanoListadoSerializer,
+    ConsentimientoComunicacionesSerializer,
     ConsentimientoDatosSerializer,
+    ContactoCiudadanoSerializer,
     EntradaHistoriaSerializer,
     EstudioSerializer,
     HistoriaClinicaSerializer,
@@ -74,6 +77,10 @@ class CiudadanoViewSet(AuditaLecturaClinica, BaseModelViewSet):
             # precarga, así que el «último consentimiento» tiene que ser el
             # primero de esta lista.
             queryset=ConsentimientoDatos.objects.order_by("-momento", "-id"),
+        ))
+        .prefetch_related(Prefetch(
+            "consentimientos_comunicaciones",
+            queryset=ConsentimientoComunicaciones.objects.order_by("-momento", "-id"),
         ))
         .annotate(
             _entradas=_conteo(EntradaHistoria),
@@ -704,3 +711,104 @@ class ConsentimientoDatosViewSet(AuditaLecturaClinica, BaseModelViewSet):
                                  filename=meta.nombre_original)
         respuesta["Cache-Control"] = "private, no-store"
         return respuesta
+
+
+class ContactoCiudadanoViewSet(AuditaLecturaClinica, BaseModelViewSet):
+    """
+    Contactos del paciente (celular, correo) para el canal de comunicaciones.
+
+    Sin DELETE ni PUT: un contacto se desactiva, no se borra, y su valor no se
+    edita (un cambio de número es un contacto nuevo sin verificar). La lectura
+    queda en el registro de accesos como el resto de la ficha administrativa.
+    """
+
+    queryset = ContactoCiudadano.objects.select_related("ciudadano", "verificado_por")
+    serializer_class = ContactoCiudadanoSerializer
+    capacidad_requerida = "padron_admision"
+    protege_lectura = True
+    institucion_path = "ciudadano__institucion"
+    filter_fields = ("ciudadano", "tipo", "activo")
+    http_method_names = ["get", "head", "options", "post", "patch"]
+
+    @staticmethod
+    def _dejar_un_preferido(contacto):
+        """Un solo preferido por (ciudadano, tipo): el que se marca desplaza al anterior."""
+        if contacto.preferido:
+            ContactoCiudadano.objects.filter(
+                ciudadano=contacto.ciudadano_id, tipo=contacto.tipo, preferido=True,
+            ).exclude(pk=contacto.pk).update(preferido=False)
+
+    def perform_create(self, serializer):
+        with transaction.atomic():
+            Ciudadano.objects.select_for_update().get(pk=serializer.validated_data["ciudadano"].pk)
+            contacto = serializer.save()
+            self._dejar_un_preferido(contacto)
+
+    def perform_update(self, serializer):
+        with transaction.atomic():
+            Ciudadano.objects.select_for_update().get(pk=serializer.instance.ciudadano_id)
+            if serializer.validated_data.get("activo") is False:
+                # Un contacto dado de baja no puede quedar como el preferido.
+                serializer.validated_data["preferido"] = False
+            contacto = serializer.save()
+            self._dejar_un_preferido(contacto)
+
+    @extend_schema(
+        request={"application/json": {
+            "type": "object",
+            "properties": {"via": {"type": "string", "enum": ["mostrador"]}},
+            "required": ["via"],
+        }},
+        responses=ContactoCiudadanoSerializer,
+    )
+    @action(detail=True, methods=["post"])
+    def verificar(self, request, pk=None):
+        """
+        Marca el contacto como verificado en el mostrador (el paciente lo
+        confirmó en persona). Queda quién, cuándo y por qué vía. La vía por
+        código (E9) todavía no existe: sólo se acepta `mostrador`.
+        """
+        contacto = self.get_object()
+        if request.data.get("via") != ContactoCiudadano.Via.MOSTRADOR:
+            raise drf_serializers.ValidationError({"via": "Indicá la vía de verificación: «mostrador»."})
+        with transaction.atomic():
+            ciudadano = Ciudadano.objects.select_for_update().get(pk=contacto.ciudadano_id)
+            contacto = ContactoCiudadano.objects.select_for_update().get(pk=contacto.pk)
+            if not contacto.activo:
+                return Response({"detail": "El contacto está desactivado: no se puede verificar."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            if es_nn(ciudadano):
+                return Response(
+                    {"detail": "Un paciente sin documento (NN) no puede tener un contacto verificado: identificalo primero."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            contacto.verificado = True
+            contacto.verificado_at = timezone.now()
+            contacto.verificado_via = ContactoCiudadano.Via.MOSTRADOR
+            contacto.verificado_por = request.user
+            contacto.save(update_fields=["verificado", "verificado_at", "verificado_via", "verificado_por"])
+        return Response(self.get_serializer(contacto).data)
+
+
+class ConsentimientoComunicacionesViewSet(AuditaLecturaClinica, BaseModelViewSet):
+    """
+    Consentimiento del paciente para ser contactado (turnos, llamados, resultados).
+
+    Sólo se agregan registros: cada cambio es uno nuevo y el vigente es el
+    último. Revocar (`otorgado=false`, `alcance=[]`) es inmediato y total.
+    """
+
+    queryset = ConsentimientoComunicaciones.objects.select_related("ciudadano", "tomado_por")
+    serializer_class = ConsentimientoComunicacionesSerializer
+    capacidad_requerida = "padron_admision"
+    protege_lectura = True
+    institucion_path = "ciudadano__institucion"
+    filter_fields = ("ciudadano", "otorgado")
+    http_method_names = ["get", "head", "options", "post"]
+
+    def perform_create(self, serializer):
+        # Quién lo tomó sale de la sesión, no del cuerpo, igual que el de datos.
+        with transaction.atomic():
+            ciudadano = serializer.validated_data["ciudadano"]
+            ciudadano = Ciudadano.objects.select_for_update().get(pk=ciudadano.pk)
+            serializer.save(tomado_por=self.request.user, institucion=ciudadano.institucion)

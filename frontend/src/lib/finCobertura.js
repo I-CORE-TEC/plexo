@@ -84,3 +84,59 @@ export function resumenFinPrestacional(afiliado) {
     aviso: origen === "defecto" ? AVISO_SIN_REGLA : origen === "titular" ? AVISO_TITULAR : null,
   };
 }
+
+// Fin de cobertura calculado (#216): `fin_cobertura` llega en el padrón, el detalle y la ficha.
+export const MOTIVO_NOTIFICADO = "20";
+
+function textoMotivo(codigo, descripcion, notificado) {
+  if (!codigo) return "";
+  if (codigo === MOTIVO_NOTIFICADO && notificado) return `Motivo ${codigo} · motivo notificado ${notificado}`;
+  return descripcion ? `Motivo ${codigo} · ${descripcion}` : `Motivo ${codigo}`;
+}
+
+export function resumenFinCobertura(persona) {
+  const fin = persona?.fin_cobertura;
+  if (!fin?.fecha) return null;
+  const heredado = fin.origen === "grupo_familiar" || fin.origen === "titular";
+  const fecha = fechaLocal(fin.fecha);
+  return {
+    fecha,
+    titulo: `Cobertura hasta ${fecha}`,
+    motivo: textoMotivo(fin.motivo_baja_codigo, fin.motivo_descripcion, fin.motivo_notificado),
+    heredado,
+    origen: heredado ? `hereda el fin del titular${fin.titular?.nombre ? ` ${fin.titular.nombre}` : ""}` : "",
+    cubiertoHoy: fin.cubierto_hoy === true,
+  };
+}
+
+export function lineasHistorialAfiliacion(entrada) {
+  if (entrada?.tipo !== "finalizacion") return [`Afiliación desde ${fechaLocal(entrada?.desde)}`];
+  return [
+    `Baja del ${fechaLocal(entrada.desde)}`,
+    textoMotivo(entrada.motivo_baja_codigo, "", entrada.motivo_notificado),
+    entrada.fin_prestacional ? `Cobertura hasta ${fechaLocal(entrada.fin_prestacional)}` : "",
+  ].filter(Boolean);
+}
+
+export function opcionesMotivosBaja(motivos) {
+  return (Array.isArray(motivos) ? motivos : []).map((m) => ({ id: m.codigo, nombre: m.descripcion ? `${m.codigo} · ${m.descripcion}` : m.codigo }));
+}
+
+export function cuerpoFinalizacion(form) {
+  const texto = (valor) => String(valor ?? "").trim();
+  const codigo = texto(form.motivo_baja_codigo);
+  const notificado = texto(form.motivo_notificado);
+  return {
+    afiliado: form.afiliado,
+    motivo: texto(form.motivo),
+    ...(texto(form.fecha) ? { fecha: texto(form.fecha) } : {}),
+    ...(codigo ? { motivo_baja_codigo: codigo } : {}),
+    ...(codigo === MOTIVO_NOTIFICADO && notificado ? { motivo_notificado: notificado } : {}),
+  };
+}
+
+export function textoSinReglas(cantidadReglas) {
+  return cantidadReglas > 0
+    ? "Una baja con un motivo que no tiene regla termina la cobertura el último día del mes de la baja, con aviso «motivo sin regla configurada»."
+    : "Todavía no hay reglas: una baja termina la cobertura de inmediato. Cargá reglas para extenderla según el motivo.";
+}

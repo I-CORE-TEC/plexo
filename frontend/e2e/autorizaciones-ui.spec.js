@@ -462,3 +462,30 @@ test("tras resolver avanza a la siguiente solicitud resoluble de la bandeja", as
   await expect(page.getByRole("dialog", { name: "Solicitud de autorización 93" })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Solicitud actualizada" })).toBeVisible();
 });
+
+test("Auditoría indica recupero y matrícula al aprobar una compra de medicamento", async ({ page }) => {
+  const { escrituras } = await escenario(page, { solicitud: {
+    tipo_producto_compra: "medicamento", puede_preparar_compra: true,
+  } });
+  await page.goto("/financiadores/autorizaciones?financiador=21");
+  await revisar(page).click();
+  await page.getByRole("button", { name: "Resolver solicitud", exact: true }).click();
+  await elegirOpcion(page.getByRole("combobox", { name: "Decisión", exact: true }), "aprobar");
+  await page.getByLabel("Motivo de la decisión").fill("Validado por Auditoría");
+  await page.getByLabel("Evidencia de la decisión").fill("Orden ficticia verificada");
+  await page.getByLabel("Válida desde").fill("2027-01-01");
+  await page.getByLabel("Válida hasta").fill("2027-03-31");
+  await page.getByLabel("Droga", { exact: true }).fill("Droga ficticia");
+  await page.getByLabel("Nombre comercial").fill("Medicamento ficticio");
+  await page.getByLabel("CUIR de la receta electrónica").fill("CUIR-FICTICIO");
+  await page.getByLabel("Matrícula del prescriptor").fill("1234");
+  const registrar = page.getByRole("button", { name: "Registrar decisión" });
+  await expect(registrar).toBeDisabled();
+  await elegirOpcion(page.getByRole("combobox", { name: "¿Tiene recupero SURGE?" }), "si");
+  await page.getByLabel("Resolución aplicada").fill("Resolución ficticia");
+  await registrar.click();
+  await expect.poll(() => escrituras.find((e) => e.path.endsWith("/resolver/"))?.body.compra).toMatchObject({
+    tipo_producto: "medicamento", droga: "Droga ficticia", nombre_comercial: "Medicamento ficticio",
+    tiene_recupero: true, cuir: "CUIR-FICTICIO", matricula_numero: "1234",
+  });
+});

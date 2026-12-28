@@ -40,6 +40,10 @@ jobs:
       - name: Contratos y estado del padrón
         run: node --test src/lib/padronEdicion.test.mjs src/lib/padronNavigation.test.mjs src/lib/importacionRespuesta.test.mjs src/components/financiadores/padronCampos.test.mjs src/components/financiadores/padronTabla.test.mjs src/components/financiadores/issue184_presentacion.test.mjs scripts/auditar-clases.test.mjs
 
+      - name: Cabeceras de seguridad de la web (#339)
+        working-directory: .
+        run: sh frontend/scripts/verificar-nginx.sh
+
       - name: Seguridad de descargas y credenciales
         run: node --experimental-vm-modules --test src/api/client.test.mjs src/auth/credencialesInstitucionales.test.mjs
 
@@ -53,10 +57,16 @@ jobs:
         run: node --test src/clientes/perfiles.test.mjs src/clientes/indexHtml.test.mjs src/clientes/ostel/ostel-dial.test.mjs
 
       - name: Armazón y componentes compartidos (auditoría #325)
-        run: node --test src/lib/tituloDocumento.test.mjs src/lib/paginacion.test.mjs src/pages/financiadores/menuFinanciador.test.js src/lib/plazoAutorizacion.test.mjs src/lib/altaAfiliado.test.mjs
+        run: node --test src/lib/tituloDocumento.test.mjs src/lib/paginacion.test.mjs src/pages/financiadores/menuFinanciador.test.js src/pages/financiadores/parametrosAuditoria.test.mjs src/lib/plazoAutorizacion.test.mjs src/lib/altaAfiliado.test.mjs
 
       - name: Ticketera (#345)
         run: node --test src/pages/ticketera/logicaTicketera.test.mjs src/pages/ticketera/configuracion.test.mjs
+
+      - name: Circuito de autorizaciones entre áreas (#383)
+        run: node --test src/pages/financiadores/circuito/circuito.test.mjs
+
+      - name: Reintegros al afiliado (#508)
+        run: node --test src/pages/portal/reintegros.test.mjs src/pages/financiadores/reintegros/reintegros.test.mjs
 
       - name: Auditor de clases
         # Tailwind escanea el código como texto: una clase mal escrita no rompe el

@@ -149,6 +149,16 @@ class SupervisionTests(APITestCase):
         self.assertIsNone(b1.ocupado_por_id)
         self.assertEqual(b2.ocupado_por_id, self.med.id)
 
+    def test_notificacion_enlace_es_de_solo_lectura(self):
+        from apps.casos.models import Notificacion
+        n = Notificacion.objects.create(usuario=self.med, titulo="aviso", enlace="/financiadores/tickets/1")
+        self.client.force_authenticate(self.med)
+        r = self.client.patch(f"/api/notificaciones/{n.pk}/", {"enlace": "https://evil.example", "leida": True})
+        self.assertEqual(r.status_code, 200)
+        n.refresh_from_db()
+        self.assertEqual(n.enlace, "/financiadores/tickets/1")
+        self.assertTrue(n.leida)
+
     def test_notificaciones_son_privadas(self):
         # Una notificación de un usuario no la ve otro.
         from apps.casos.models import Notificacion

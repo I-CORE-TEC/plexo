@@ -64,6 +64,9 @@ class FinanciadorSerializer(serializers.ModelSerializer):
     carga_solicitudes_manuales = serializers.SerializerMethodField()
     consulta_historia_clinica = serializers.SerializerMethodField()
     consulta_prescripciones = serializers.SerializerMethodField()
+    audita_surge = serializers.SerializerMethodField()
+    configura_apelaciones_surge = serializers.SerializerMethodField()
+    areas_reintegros = serializers.SerializerMethodField()
     acceso_padron_salud = serializers.SerializerMethodField()
     acceso_padron_cobranza = serializers.SerializerMethodField()
     gestiona_permisos_padron = serializers.SerializerMethodField()
@@ -72,7 +75,7 @@ class FinanciadorSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = models.Financiador
-        fields = ["id", "nombre", "tipo", "activo", "rol", "puede_designar_admin_inicial", "resuelve_autorizaciones", "carga_solicitudes_manuales", "consulta_historia_clinica", "consulta_prescripciones", "planes_activos", "convenios_vigentes", "acceso_padron_salud", "acceso_padron_cobranza", "gestiona_permisos_padron"]
+        fields = ["id", "nombre", "tipo", "activo", "rol", "puede_designar_admin_inicial", "resuelve_autorizaciones", "carga_solicitudes_manuales", "consulta_historia_clinica", "consulta_prescripciones", "audita_surge", "configura_apelaciones_surge", "areas_reintegros", "planes_activos", "convenios_vigentes", "acceso_padron_salud", "acceso_padron_cobranza", "gestiona_permisos_padron"]
 
     def get_puede_designar_admin_inicial(self, obj) -> bool:
         from .permisos import puede_designar_admin_inicial
@@ -89,6 +92,26 @@ class FinanciadorSerializer(serializers.ModelSerializer):
     def get_acceso_padron_cobranza(self, obj) -> bool:
         from .permisos import puede_padron_protegido
         return puede_padron_protegido(self.context["request"].user, obj.pk, "cobranza")
+
+    def get_audita_surge(self, obj) -> bool:
+        from apps.surge.permisos import puede_auditar_surge, puede_auditar_surge_segunda_instancia
+
+        request = self.context.get("request")
+        return bool(request and not getattr(request, "simulacion", None) and (
+            puede_auditar_surge(request.user, obj.pk) or puede_auditar_surge_segunda_instancia(request.user, obj.pk)
+        ))
+
+    def get_configura_apelaciones_surge(self, obj) -> bool:
+        from apps.surge.permisos import puede_configurar_apelaciones
+
+        request = self.context.get("request")
+        return bool(request and not getattr(request, "simulacion", None) and puede_configurar_apelaciones(request.user, obj.pk))
+
+    def get_areas_reintegros(self, obj) -> list[str]:
+        from apps.reintegros.permisos import areas_lectura
+
+        request = self.context.get("request")
+        return areas_lectura(request.user, obj.pk) if request and not getattr(request, "simulacion", None) else []
 
     def get_consulta_prescripciones(self, obj) -> bool:
         from .permisos import puede_consultar_prescripciones
@@ -131,13 +154,13 @@ class PlanSerializer(serializers.ModelSerializer):
 class CatalogoSerializer(serializers.ModelSerializer):
     class Meta:
         model = models.PrestacionComun
-        fields = ["id", "codigo", "nombre", "categoria", "activo"]
+        fields = ["id", "codigo", "nombre", "categoria", "activo", "tipo_producto_compra"]
 
 
 class ReglaSerializer(serializers.ModelSerializer):
     class Meta:
         model = models.ReglaCobertura
-        fields = ["id", "plan", "prestacion", "categoria", "porcentaje", "cupo", "periodo", "vigente_desde", "requiere_autorizacion"]
+        fields = ["id", "plan", "prestacion", "categoria", "porcentaje", "cupo", "periodo", "vigente_desde", "requiere_autorizacion", "sin_dictamen", "area_dictamen"]
 
 
 class AfiliadoSerializer(serializers.ModelSerializer):
@@ -205,6 +228,19 @@ class AfiliadoSerializer(serializers.ModelSerializer):
 
     fin_prestacional_aviso = serializers.SerializerMethodField()
     fin_prestacional_regla = serializers.SerializerMethodField()
+    fin_cobertura = serializers.SerializerMethodField()
+
+    def get_fin_cobertura(self, obj) -> dict | None:
+        from .vigencias import descripciones_motivos, fin_cobertura_visible
+        fin = fin_cobertura_visible(self._con_financiador(obj))
+        # Load the tabla 02 descriptions only when a row shows a motivo, once per financiador:
+        # listing affiliates without a coverage end must not add a query (#184).
+        if fin and fin["motivo_baja_codigo"]:
+            cache = self.__dict__.setdefault("_motivos_baja", {})
+            if obj.financiador_id not in cache:
+                cache[obj.financiador_id] = descripciones_motivos(obj.financiador_id)
+            fin["motivo_descripcion"] = cache[obj.financiador_id].get(fin["motivo_baja_codigo"], "")
+        return fin
 
     def get_fin_prestacional_aviso(self, obj) -> str:
         from .fin_cobertura import aviso
@@ -221,7 +257,7 @@ class AfiliadoSerializer(serializers.ModelSerializer):
         model = models.Afiliado
         from .padron import CAMPOS_GENERALES
         fields = ["id", "numero", "numero_interno", "titular_nombre", "documento", "nombre", "plan", "desde", "vigente", "derecho", "finalizado_en", "motivo_finalizacion", "revision", "estado_administrativo", "plan_tipo", "vencimiento_edad", "vence_cambio_titular", *CAMPOS_GENERALES, "geografia", "geografia_laboral",
-                  "fin_prestacional", "fin_prestacional_origen", "fin_prestacional_aviso", "fin_prestacional_regla", "motivo_baja_codigo", "motivo_notificado"]
+                  "fin_prestacional", "fin_prestacional_origen", "fin_prestacional_aviso", "fin_prestacional_regla", "motivo_baja_codigo", "motivo_notificado", "fin_cobertura"]
         # Calculados al registrar la baja; la ficha no los edita.
         read_only_fields = ["numero_interno", "vence_cambio_titular", "fin_prestacional", "fin_prestacional_origen", "motivo_baja_codigo", "motivo_notificado"]
 

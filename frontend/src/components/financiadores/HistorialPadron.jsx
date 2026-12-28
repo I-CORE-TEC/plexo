@@ -10,6 +10,12 @@ import { fechaHora } from "@/lib/format";
 import { BLOQUES_PADRON, CAMPOS_COBRANZA, CAMPOS_SALUD, CAMPOS_LEGAJO, CAMPOS_FAMILIA, valorCampoPadron } from "./padronCampos";
 
 const CAMPOS = [...BLOQUES_PADRON.flatMap((bloque) => bloque.campos), ...CAMPOS_FAMILIA, ...CAMPOS_LEGAJO, ...CAMPOS_SALUD, ...CAMPOS_COBRANZA];
+// Claves que escribe la finalización de la afiliación (#216). Sin catálogo propio: se rotulan acá.
+const CAMPOS_FIN_COBERTURA = {
+  motivo_baja_codigo: { name: "motivo_baja_codigo", label: "Motivo de baja (tabla 02)" },
+  motivo_notificado: { name: "motivo_notificado", label: "Motivo notificado" },
+  fin_prestacional: { name: "fin_prestacional", label: "Fin de cobertura calculado", type: "date" },
+};
 const TIPOS = { actualizacion: "Actualización", finalizacion: "Finalización", reactivacion: "Reactivación" };
 const ORIGENES = { manual: "Carga manual", importacion: "Importación de padrón", novedad: "Novedad del financiador" };
 const motivoVisible = (evento) => evento.lote && evento.origen === "importacion" && evento.motivo === "Importación v2 de padrón" ? "Importación de padrón" : evento.motivo;
@@ -17,7 +23,7 @@ const motivoVisible = (evento) => evento.lote && evento.origen === "importacion"
 // tachado al lado del nuevo obliga a buscar la diferencia a ojo: se listan sólo
 // los subcampos que cambiaron, cada uno en su fila.
 function filasCambio(name, cambio) {
-  const campo = CAMPOS.find((item) => item.name === name) || { name, label: name.startsWith("legajo:") ? `Presentación ${name.split(":")[1]}` : name };
+  const campo = CAMPOS_FIN_COBERTURA[name] || CAMPOS.find((item) => item.name === name) || { name, label: name.startsWith("legajo:") ? `Presentación ${name.split(":")[1]}` : name };
   const objeto = [cambio.anterior, cambio.nuevo].some((valor) => valor && typeof valor === "object");
   if (!objeto) return [{ key: name, label: campo.label, campo, anterior: cambio.anterior, nuevo: cambio.nuevo }];
   const antes = cambio.anterior || {};

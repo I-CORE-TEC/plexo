@@ -25,6 +25,10 @@ class Institucion(models.Model):
     direccion = models.CharField("dirección", max_length=255, blank=True)
     geografia = models.ForeignKey("geografia.Ubicacion", null=True, blank=True, on_delete=models.PROTECT)
     estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.ACTIVA)
+    # País (ISO 3166-1 alfa-2) con el que se interpretan los teléfonos que el
+    # paciente dicta sin prefijo internacional: «11 5555-1234» es Buenos Aires
+    # en AR y otra cosa en cualquier otro lado.
+    pais_telefono = models.CharField("país de los teléfonos", max_length=2, default="AR", db_default="AR")
     # Ubicación, para poder ordenar los destinos de un traslado por cercanía.
     #
     # Es media hora de ambulancia lo que separa dos opciones que en una lista

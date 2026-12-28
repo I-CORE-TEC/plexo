@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from django.core.exceptions import ValidationError as ErrorDeDjango
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -8,8 +9,10 @@ from apps.geografia.serializers import CampoGeografia, DomicilioSerializerMixin
 from apps.common import capacidades_de
 
 from . import reglas
+from .telefonos import normalizar_contacto
 from .models import (
-    Ciudadano, ConsentimientoDatos, EntradaHistoria, Estudio, HistoriaClinica, Receta,
+    ALCANCES_COMUNICACION, Ciudadano, ConsentimientoComunicaciones, ConsentimientoDatos,
+    ContactoCiudadano, EntradaHistoria, Estudio, HistoriaClinica, Receta, es_nn,
     normalizar_documento,
 )
 
@@ -200,6 +203,8 @@ class CiudadanoSerializer(DomicilioSerializerMixin, serializers.ModelSerializer)
     # un campo editable: lo que vale es el historial, y un booleano suelto no
     # puede contestar «¿cuándo lo dio?».
     consentimiento = serializers.SerializerMethodField()
+    # Último consentimiento de comunicaciones (canal con el paciente), o null.
+    consentimiento_comunicaciones = serializers.SerializerMethodField()
     cobertura_administrativa = serializers.SerializerMethodField()
 
     class Meta:
@@ -208,7 +213,7 @@ class CiudadanoSerializer(DomicilioSerializerMixin, serializers.ModelSerializer)
             "id", "institucion", "codigo", "nombre", "apellido", "documento",
             "fecha_nacimiento", "domicilio", "geografia", "creado",
             "condiciones", "alergias", "entradas", "estudios", "recetas_activas", "ultima",
-            "consentimiento", "cobertura_administrativa",
+            "consentimiento", "consentimiento_comunicaciones", "cobertura_administrativa",
         ]
         list_serializer_class = CiudadanoListSerializer
         read_only_fields = ["creado"]
@@ -300,6 +305,16 @@ class CiudadanoSerializer(DomicilioSerializerMixin, serializers.ModelSerializer)
             "modo": c.modo,
             "momento": c.momento,
             "alcance": c.alcance,
+        }
+
+    def get_consentimiento_comunicaciones(self, obj) -> dict | None:
+        # Igual que `get_consentimiento`: el orden y la precarga los pone el Prefetch.
+        c = next(iter(obj.consentimientos_comunicaciones.all()), None)
+        if c is None:
+            return None
+        return {
+            "id": c.id, "otorgado": c.otorgado, "modo": c.modo,
+            "alcance": c.alcance, "momento": c.momento,
         }
 
     def _puede_ver_historia(self, obj) -> bool:
@@ -446,3 +461,91 @@ class ConsentimientoDatosSerializer(serializers.ModelSerializer):
 
     def get_tomado_por_nombre(self, obj) -> str | None:
         return obj.tomado_por.nombre_completo if obj.tomado_por_id else None
+
+
+class ContactoCiudadanoSerializer(serializers.ModelSerializer):
+    """
+    Contacto del paciente. El valor se normaliza al guardar (E.164 / minúsculas).
+
+    Alta: `ciudadano`, `tipo`, `valor` y, opcionalmente, `preferido`. Siempre
+    nace sin verificar y activo: verificar es una acción aparte. Edición
+    (PATCH): sólo `preferido` y `activo`, y `activo` sólo pasa de true a false.
+    Para cambiar un número se agrega uno nuevo y se desactiva el viejo.
+    """
+
+    verificado_por_nombre = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ContactoCiudadano
+        fields = [
+            "id", "ciudadano", "tipo", "valor", "verificado", "verificado_at", "verificado_via",
+            "verificado_por_nombre", "preferido", "activo", "creado",
+        ]
+        read_only_fields = ["verificado", "verificado_at", "verificado_via", "creado"]
+
+    def get_verificado_por_nombre(self, obj) -> str | None:
+        return obj.verificado_por.nombre_completo if obj.verificado_por_id else None
+
+    def validate(self, attrs):
+        if self.instance is not None:
+            for campo in ("ciudadano", "tipo", "valor"):
+                if campo in attrs and attrs[campo] != getattr(self.instance, campo):
+                    raise serializers.ValidationError({
+                        campo: "No se puede cambiar. Agregá un contacto nuevo y desactivá el anterior."
+                    })
+            if attrs.get("activo") is True and not self.instance.activo:
+                raise serializers.ValidationError({"activo": "Un contacto desactivado no se reactiva: agregá uno nuevo."})
+            if attrs.get("preferido") and not attrs.get("activo", self.instance.activo):
+                raise serializers.ValidationError({"preferido": "Un contacto inactivo no puede ser el preferido."})
+            return attrs
+        tipo = attrs.get("tipo")
+        pais = attrs["ciudadano"].institucion.pais_telefono
+        try:
+            attrs["valor"] = normalizar_contacto(tipo, attrs.get("valor"), pais)
+        except ErrorDeDjango as e:
+            raise serializers.ValidationError({"valor": e.messages})
+        attrs["activo"] = True
+        return attrs
+
+
+class ConsentimientoComunicacionesSerializer(serializers.ModelSerializer):
+    """
+    Consentimiento de comunicaciones. Sólo alta: el vigente es el último.
+
+    Otorgar exige un `alcance` no vacío dentro de turnos/llamados/resultados.
+    Revocar es `otorgado=false` con `alcance=[]`. Un paciente sin documento (NN)
+    no puede dar consentimiento: no hay identidad que lo respalde.
+    """
+
+    otorgado = serializers.BooleanField(required=True)
+    modo = serializers.ChoiceField(choices=ConsentimientoDatos.Modo.choices, required=True)
+    alcance = serializers.ListField(
+        child=serializers.ChoiceField(choices=[(a, a) for a in ALCANCES_COMUNICACION]),
+        required=False, default=list,
+    )
+    tomado_por_nombre = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ConsentimientoComunicaciones
+        fields = [
+            "id", "ciudadano", "otorgado", "modo", "alcance", "tomado_por_nombre",
+            "institucion", "momento", "observaciones",
+        ]
+        read_only_fields = ["institucion", "momento"]
+
+    def get_tomado_por_nombre(self, obj) -> str | None:
+        return obj.tomado_por.nombre_completo if obj.tomado_por_id else None
+
+    def validate(self, attrs):
+        if es_nn(attrs["ciudadano"]):
+            raise serializers.ValidationError({
+                "ciudadano": "Un paciente sin documento (NN) no puede dar consentimiento de comunicaciones: "
+                             "identificalo primero."
+            })
+        alcance = list(dict.fromkeys(attrs.get("alcance") or []))
+        if attrs["otorgado"] and not alcance:
+            raise serializers.ValidationError({"alcance": "Indicá para qué acepta que lo contacten: turnos, llamados o resultados."})
+        if not attrs["otorgado"] and alcance:
+            raise serializers.ValidationError({"alcance": "Una revocación es total: no lleva alcance."})
+        attrs["alcance"] = alcance
+        return attrs

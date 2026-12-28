@@ -303,3 +303,142 @@ class EquivalenciaYVersionadoTests(FinCoberturaBase):
         nueva = fin_cobertura.guardar_regla(usuario=self.admin, financiador=self.org, motivo="12", regimen="", calculo="mismo_dia",
                                             meses=0, vigente_desde=D(2026, 6, 1), motivo_cambio="Sin solapar")
         self.assertEqual(nueva.vigente_desde, D(2026, 6, 1))
+
+
+class GrupoFamiliarDerivadoTests(FinCoberturaBase):
+    """#216 QA 14/12: el familiar nunca dado de baja mantiene la cobertura del titular sólo durante la extensión."""
+
+    def test_s9_familiar_sin_baja_cubierto_hasta_el_fin_del_titular(self):
+        titular = self.afiliado()
+        familiar = self.afiliado(regimen="", titular=titular)
+        self.baja(titular, D(2026, 3, 15), "04")
+        self.assertTrue(self.cubierto(familiar, D(2026, 3, 20)))
+        self.assertTrue(self.cubierto(familiar, D(2026, 6, 25)))
+        self.assertTrue(self.cubierto(familiar, D(2026, 6, 30)))
+        self.assertFalse(self.cubierto(familiar, D(2026, 7, 1)))
+        familiar = m.Afiliado.objects.select_related("financiador").get(pk=familiar.pk)
+        self.assertEqual(vigencias.tiene_cobertura(familiar, D(2026, 7, 1)), (False, "finalizada"))
+        self.assertEqual(vigencias.derecho_padron(familiar, D(2026, 7, 1)), "finalizadas")
+        self.assertIsNone(familiar.finalizado_en)
+
+    def test_s10_financiador_sin_reglas_el_familiar_no_cambia(self):
+        otro = m.Financiador.objects.create(nombre="Sin reglas", tipo="mutual")
+        m.MembresiaFinanciador.objects.create(financiador=otro, usuario=self.admin, rol="admin")
+        titular = self.afiliado(org=otro)
+        familiar = self.afiliado(regimen="", titular=titular, org=otro)
+        self.baja(titular, D(2026, 3, 15), "04")
+        self.assertFalse(self.cubierto(titular, D(2026, 3, 16)))
+        self.assertTrue(self.cubierto(familiar, D(2026, 3, 16)))
+        self.assertTrue(self.cubierto(familiar, D(2026, 7, 1)))
+
+    def test_s11_reactivar_al_titular_restaura_al_familiar(self):
+        titular = self.afiliado()
+        familiar = self.afiliado(regimen="", titular=titular)
+        titular = self.baja(titular, D(2026, 3, 15), "04")
+        self.assertFalse(self.cubierto(familiar, D(2026, 7, 1)))
+        vigencias.reactivar_afiliacion(usuario=self.admin, afiliado=titular, plan=None, motivo="Reingreso de prueba", desde=D(2026, 7, 10))
+        self.assertTrue(self.cubierto(familiar, D(2026, 7, 1)))
+
+    def test_familiar_con_baja_propia_conserva_su_propio_fin(self):
+        titular = self.afiliado()
+        familiar = self.afiliado(regimen="", titular=titular)
+        self.baja(titular, D(2026, 3, 15), "04")
+        self.baja(familiar, D(2026, 8, 1), "09")
+        self.assertFalse(self.cubierto(familiar, D(2026, 8, 1)))
+
+    def test_matriz_de_equivalencia_con_el_titular(self):
+        """Las cuatro formas coinciden también cuando el titular está finalizado con o sin fin calculado."""
+        from itertools import product
+        titulares = ("sin_titular", "activo", "finalizado_sin_fin", "finalizado_con_fin")
+        for estado, finalizado, fin, habil, fecha in product(
+                titulares, (False, True), (None, D(2026, 6, 30)), (True, False),
+                (D(2026, 6, 29), D(2026, 6, 30), D(2026, 7, 1))):
+            with self.subTest(titular=estado, finalizado=finalizado, fin=fin, habil=habil, fecha=fecha):
+                titular = None if estado == "sin_titular" else self.afiliado()
+                if titular is not None:
+                    m.Afiliado.objects.filter(pk=titular.pk).update(
+                        finalizado_en=timezone.now() if estado.startswith("finalizado") else None,
+                        fin_prestacional=D(2026, 6, 30) if estado == "finalizado_con_fin" else None)
+                a = self.afiliado(regimen="", titular=titular)
+                m.Afiliado.objects.filter(pk=a.pk).update(cobertura_habilitada=habil, finalizado_en=timezone.now() if finalizado else None, fin_prestacional=fin)
+                propio = habil and (not finalizado or (fin is not None and fecha <= fin))
+                cortado = estado == "finalizado_con_fin" and fecha > D(2026, 6, 30)
+                self.assertEqual(self.cubierto(a, fecha), propio and not cortado)
+
+
+class FinCoberturaVisibleApiTests(FinCoberturaBase):
+    """S2/S3/S8/S9: la ficha, el padrón y el historial muestran el fin calculado y el motivo aplicado."""
+
+    def setUp(self):
+        super().setUp()
+        m.CodigoFinanciador.objects.create(financiador=self.org, tabla="02", codigo="04", descripcion="Renuncia")
+        self.operador = Usuario.objects.create_user("operador-fin@example.invalid", "x", nombre="Operador")
+        m.MembresiaFinanciador.objects.create(financiador=self.org, usuario=self.operador, rol="operador")
+        self.client = APIClient()
+        self.client.force_authenticate(self.operador)
+        self.base = f"/api/financiadores/{self.org.pk}/"
+        self.titular = self.afiliado()
+        self.familiar = self.afiliado(regimen="", titular=self.titular)
+        r = self.client.post(self.base + "finalizar-afiliacion/", {"afiliado": self.titular.pk, "motivo": "Renuncia informada",
+                                                                   "fecha": "2026-03-15", "motivo_baja_codigo": "04"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+
+    def el(self, dia, url):
+        from unittest import mock
+        with mock.patch("django.utils.timezone.localdate", return_value=dia):
+            r = self.client.get(self.base + url)
+        self.assertEqual(r.status_code, 200, getattr(r, "data", r))
+        return r.data
+
+    def test_s8_la_ficha_muestra_cobertura_hasta_y_motivo(self):
+        ficha = self.el(D(2026, 6, 25), f"ficha-afiliado/?afiliado={self.titular.pk}")["afiliado"]
+        self.assertEqual(ficha["fin_cobertura"], {"fecha": "2026-06-30", "origen": "regla", "motivo_baja_codigo": "04", "motivo_notificado": "",
+                                                  "motivo_descripcion": "Renuncia", "cubierto_hoy": True, "titular": None})
+        self.assertEqual(ficha["derecho"], "vigentes")
+        despues = self.el(D(2026, 7, 1), f"padron/{self.titular.pk}/")
+        self.assertEqual((despues["derecho"], despues["fin_cobertura"]["fecha"], despues["fin_cobertura"]["cubierto_hoy"]), ("finalizadas", "2026-06-30", False))
+
+    def test_s9_el_familiar_muestra_el_fin_heredado_del_titular(self):
+        detalle = self.el(D(2026, 6, 25), f"padron/{self.familiar.pk}/")
+        self.assertEqual(detalle["fin_cobertura"], {"fecha": "2026-06-30", "origen": "grupo_familiar", "motivo_baja_codigo": "04", "motivo_notificado": "",
+                                                    "motivo_descripcion": "Renuncia", "cubierto_hoy": True,
+                                                    "titular": {"id": self.titular.pk, "nombre": self.titular.nombre}})
+        self.assertEqual(detalle["derecho"], "vigentes")
+        fila = next(x for x in self.el(D(2026, 7, 1), "padron/")["results"] if x["id"] == self.familiar.pk)
+        self.assertEqual((fila["derecho"], fila["vigente"], fila["fin_cobertura"]["origen"]), ("finalizadas", False, "grupo_familiar"))
+
+    def test_sin_baja_ni_titular_finalizado_no_hay_fin_de_cobertura(self):
+        otro = self.afiliado()
+        self.assertIsNone(self.el(D(2026, 6, 25), f"padron/{otro.pk}/")["fin_cobertura"])
+        self.assertIsNone(self.el(D(2026, 6, 25), f"ficha-afiliado/?afiliado={otro.pk}")["afiliado"]["fin_cobertura"])
+
+    def test_s3_el_historial_registra_la_baja_con_el_motivo_y_el_fin(self):
+        historial = self.el(D(2026, 6, 25), f"ficha-afiliado/?afiliado={self.titular.pk}")["historial"]
+        baja = next(h for h in historial if h["tipo"] == "finalizacion")
+        self.assertEqual((str(baja["desde"]), baja["motivo"], baja["motivo_baja_codigo"], baja["motivo_notificado"], baja["fin_prestacional"]),
+                         ("2026-03-15", "Renuncia informada", "04", "", "2026-06-30"))
+        padron = self.el(D(2026, 6, 25), f"padron/{self.titular.pk}/historial/")
+        cambios = next(h for h in padron["results"] if h["tipo"] == "finalizacion")["cambios"]
+        self.assertEqual(cambios, {"motivo_baja_codigo": {"anterior": "", "nuevo": "04"}, "fin_prestacional": {"anterior": None, "nuevo": "2026-06-30"}})
+
+    def test_prefijo_afiliado_tambien_bajo_negacion(self):
+        """q_cobertura(prefijo="afiliado__") — the form autorizaciones and acceso use — cuts the familiar and keeps the unrelated one."""
+        titular = self.afiliado()
+        familiar = self.afiliado(regimen="", titular=titular)
+        solo = self.afiliado()
+        self.baja(titular, D(2026, 3, 15), "04")
+        historial = m.HistorialAfiliacion.objects.filter(afiliado__in=(familiar, solo), tipo="actualizacion")
+        q = vigencias.q_cobertura(D(2026, 7, 1), "afiliado__")
+        self.assertEqual(set(historial.filter(q).values_list("afiliado_id", flat=True)), {solo.pk})
+        self.assertEqual(set(historial.exclude(q).values_list("afiliado_id", flat=True)), {familiar.pk})
+
+    def test_un_titular_de_otro_financiador_no_corta_la_cobertura(self):
+        otro = m.Financiador.objects.create(nombre="Otro", tipo="mutual")
+        m.MembresiaFinanciador.objects.create(financiador=otro, usuario=self.admin, rol="admin")
+        titular = self.afiliado()
+        familiar = self.afiliado(regimen="", org=otro)
+        m.Afiliado.objects.filter(pk=familiar.pk).update(titular=titular)
+        self.baja(titular, D(2026, 3, 15), "04")
+        self.assertTrue(self.cubierto(familiar, D(2026, 7, 1)))
+        self.assertIsNone(vigencias.fin_cobertura_visible(m.Afiliado.objects.get(pk=familiar.pk), D(2026, 7, 1)))
+

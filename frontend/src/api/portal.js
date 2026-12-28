@@ -99,13 +99,15 @@ function sesionVencida() {
  * la respuesta del endpoint (credenciales inválidas), no una sesión vencida.
  */
 async function pedir(method, path, body, { publico = false, renovado = false, sinRenovar = false, binario = false } = {}) {
-  const headers = { "Content-Type": "application/json" };
+  // Con FormData (adjuntos) el navegador arma el Content-Type con su boundary.
+  const multipart = typeof FormData !== "undefined" && body instanceof FormData;
+  const headers = multipart ? {} : { "Content-Type": "application/json" };
   const usado = publico ? null : sesionPortal.access;
   if (usado) headers.Authorization = `Bearer ${usado}`;
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers,
-    body: body != null ? JSON.stringify(body) : undefined,
+    body: body == null ? undefined : multipart ? body : JSON.stringify(body),
   });
 
   if (res.status === 401 && !publico && !sinRenovar) {
@@ -134,6 +136,8 @@ function nombreDeArchivo(res) {
 export const portal = {
   get: (path) => pedir("GET", path),
   post: (path, body) => pedir("POST", path, body),
+  /** Multipart (texto + archivos): no fija Content-Type, el navegador pone el boundary. */
+  enviar: (path, formData) => pedir("POST", path, formData),
   publico: (path, body) => pedir("POST", path, body, { publico: true }),
   /** Un archivo: `{blob, nombre}`. Pasa por la misma renovación que el resto. */
   archivo: (path) => pedir("GET", path, null, { binario: true }),
@@ -255,6 +259,65 @@ export function guardarArchivo(blob, nombre) {
   enlace.click();
   enlace.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Tickets del afiliado (#358): consultas y reclamos a su obra social.
+
+export const CLAVE_TICKETS = ["portal", "tickets"];
+
+export function useContextoTicketsPortal() {
+  return useQuery({ queryKey: [...CLAVE_TICKETS, "contexto"], queryFn: () => portal.get("/tickets/contexto/") });
+}
+
+export function useTicketsPortal() {
+  return useQuery({ queryKey: [...CLAVE_TICKETS, "lista"], queryFn: () => portal.get("/tickets/").then((d) => d.tickets) });
+}
+
+export function useTicketPortal(id) {
+  return useQuery({ queryKey: [...CLAVE_TICKETS, "detalle", String(id)], queryFn: () => portal.get(`/tickets/${id}/`) });
+}
+
+/** Alta (`financiador`, `motivo`, `descripcion`, `archivos`). Devuelve el detalle del ticket creado. */
+export function useCrearTicketPortal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ financiador, motivo, descripcion, archivos = [] }) => {
+      const datos = new FormData();
+      datos.append("financiador", financiador);
+      datos.append("motivo", motivo);
+      datos.append("descripcion", descripcion);
+      archivos.forEach((a) => datos.append("archivos", a));
+      return portal.enviar("/tickets/", datos);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: [...CLAVE_TICKETS, "lista"] }),
+  });
+}
+
+/** Responder en un ticket (`texto`, `archivos`). Devuelve el detalle actualizado. */
+export function useComentarTicketPortal(id) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ texto, archivos = [] }) => {
+      const datos = new FormData();
+      datos.append("texto", texto);
+      archivos.forEach((a) => datos.append("archivos", a));
+      return portal.enviar(`/tickets/${id}/comentarios/`, datos);
+    },
+    onSuccess: (detalle) => {
+      qc.setQueryData([...CLAVE_TICKETS, "detalle", String(id)], detalle);
+      qc.invalidateQueries({ queryKey: [...CLAVE_TICKETS, "lista"] });
+    },
+  });
+}
+
+/** Baja un adjunto de un ticket y lo entrega al navegador como descarga. */
+export function useDescargarAdjuntoTicket() {
+  return useMutation({
+    mutationFn: async (adjunto) => {
+      const { blob, nombre } = await portal.archivo(`/tickets/adjuntos/${adjunto.id}/`);
+      guardarArchivo(blob, nombre || adjunto.nombre || `adjunto-${adjunto.id}`);
+    },
+  });
 }
 
 /** Pedido público sin efectos en la cache: registro, reenvío, olvido, verificar, restablecer. */

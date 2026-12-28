@@ -92,3 +92,33 @@ test("Mesa de entradas la ven los tres roles, con el financiador en la ruta, y n
   assert.equal(menu({ rol: null }).some((entrada) => entrada.key === "tickets"), false);
   assert.equal(menu({ rol: null }, { plataforma: true }).some((entrada) => entrada.key === "tickets"), false);
 });
+
+test("Parámetros de auditoría sólo aparece para la administración del financiador", () => {
+  const visible = (organizacion, opciones) => menu(organizacion, opciones).some((item) => item.key === "parametros-auditoria");
+  assert.equal(visible({ rol: "admin" }), true);
+  assert.equal(visible({ rol: "operador" }), false);
+  assert.equal(visible({ rol: "auditor" }), false);
+  assert.equal(visible({ rol: null }, { plataforma: true }), false);
+});
+
+test("Autorizaciones emitidas está disponible para todo miembro, incluido el auditor", () => {
+  for (const rol of ["admin", "operador", "auditor"]) {
+    const item = menu({ rol }).find((x) => x.key === "autorizaciones-emitidas");
+    assert.equal(item?.to, "/financiadores/autorizaciones-emitidas?financiador=7");
+  }
+  assert.equal(menu({ rol: null }, { plataforma: true }).some((x) => x.key === "autorizaciones-emitidas"), false);
+});
+
+test("Auditoría SURGE exige la designación del financiador seleccionado", () => {
+  assert.equal(menu({ rol: "admin" }).some((item) => item.key === "auditoria-surge"), false);
+  const acceso = menu({ rol: "operador", audita_surge: true }).find((item) => item.key === "auditoria-surge");
+  assert.equal(acceso.to, "/financiadores/auditoria-surge?financiador=7");
+});
+
+test("Reintegros sólo aparece con un área designada en ese financiador", () => {
+  for (const areas of [undefined, null, [], "mesa"]) {
+    assert.equal(menu({ rol: "admin", areas_reintegros: areas }).some((item) => item.key === "reintegros"), false);
+  }
+  const claves = menu({ rol: "auditor", areas_reintegros: ["mesa"] }).map((item) => item.key);
+  assert.equal(claves[claves.indexOf("compras") + 1], "reintegros");
+});

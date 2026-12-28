@@ -14,6 +14,7 @@ const Login = lazy(() => import("./pages/Login"));
 const RecuperarAcceso = lazy(() => import("./pages/CredencialesInstitucionales").then((m) => ({ default: m.RecuperarAcceso })));
 const RestablecerAcceso = lazy(() => import("./pages/CredencialesInstitucionales").then((m) => ({ default: m.RestablecerAcceso })));
 const ConfirmarEmail = lazy(() => import("./pages/CredencialesInstitucionales").then((m) => ({ default: m.ConfirmarEmail })));
+const ConfiguracionSurge = lazy(() => import("./pages/surge/Configuracion"));
 const Atlas = lazy(() => import("./pages/Atlas"));
 const MiCuenta = lazy(() => import("./pages/CredencialesInstitucionales").then((m) => ({ default: m.MiCuenta })));
 const Presentacion = lazy(() => import("./pages/Presentacion"));
@@ -46,6 +47,7 @@ const PacienteDetalle = lazy(() => import("./pages/registros/PacienteDetalle"));
 const Legajo = lazy(() => import("./pages/registros/Legajo"));
 const Accesos = lazy(() => import("./pages/auditoria/Accesos"));
 const Finanzas = lazy(() => import("./pages/finanzas/Finanzas"));
+const MesaEntradasInstitucion = lazy(() => import("./pages/ticketera/MesaEntradasInstitucion"));
 const PortalFinanciadores = lazy(() => import("./pages/financiadores/PortalFinanciadores"));
 const FichaAfiliado = lazy(() => import("./pages/financiadores/FichaAfiliado"));
 const AltaAfiliado = lazy(() => import("./pages/financiadores/AltaAfiliado"));
@@ -259,6 +261,7 @@ export default function App() {
       <Route path="/pantalla/:token" element={<PantallaLlamados />} />
       <Route path="/directorio" element={<AuthOnly><Entrada /></AuthOnly>} />
       <Route path="/mi-cuenta" element={<EnArmazonDeCuenta><MiCuenta /></EnArmazonDeCuenta>} />
+      <Route path="/surge/configuracion" element={<AuthOnly><ConfiguracionSurge /></AuthOnly>} />
       <Route path="/atlas" element={<AuthOnly><Atlas /></AuthOnly>} />
       <Route path="/financiadores/padron/nuevo" element={<AuthOnly><AltaAfiliado /></AuthOnly>} />
       <Route path="/financiadores/padron/:afiliado" element={<AuthOnly><FichaAfiliado /></AuthOnly>} />
@@ -267,11 +270,14 @@ export default function App() {
 
       <Route path="/inicio" element={P(<InicioHome />)} />
       <Route path="/dashboard" element={P(<Dashboard />, "supervision")} />
-      <Route path="/notificaciones" element={P(<Notificaciones />)} />
+      {/* Avisos personales: también los recibe quien solo es miembro de un financiador (#380). */}
+      <Route path="/notificaciones" element={<EnArmazonDeCuenta><Notificaciones /></EnArmazonDeCuenta>} />
       <Route path="/puesto/:id" element={P(<PuestoDetalle />, "casos_operar")} />
 
       {/* TRABAJO */}
       <Route path="/supervision" element={P(<Supervision />, "supervision")} />
+      <Route path="/mesa-de-entradas" element={P(<MesaEntradasInstitucion />)} />
+      <Route path="/mesa-de-entradas/:ticket" element={P(<MesaEntradasInstitucion />)} />
       <Route path="/bandeja" element={P(<Bandejas />, "casos_operar")} />
       <Route path="/filas" element={P(<Fila />, "filas")} />
       <Route path="/internacion" element={P(<Internacion />, "internacion")} />

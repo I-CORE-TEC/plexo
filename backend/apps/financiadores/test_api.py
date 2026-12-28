@@ -194,7 +194,9 @@ class ApiFinanciadoresTests(CobrosSetup, APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("registrar_aceptacion", response.data["permisos"])
         self.assertEqual(response.data["casos"][0]["id"], self.caso.pk)
-        self.assertIn("comun", response.data["prestaciones"][0])
+        prestacion = next(p for p in response.data["prestaciones"] if p["id"] == self.prestacion.pk)
+        self.assertIn("comun", prestacion)
+        self.assertEqual(prestacion["version_id"], self.caso.version_id)
 
     def test_arancel_excepcional_valida_decimal_y_hospital(self):
         convenio = m.Convenio.objects.create(financiador=self.org, institucion=self.institucion, estado="activo", propuesto_por="plataforma", creado_por=self.admin)

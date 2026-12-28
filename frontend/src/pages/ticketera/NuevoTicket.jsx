@@ -4,11 +4,11 @@ import { Link } from "react-router-dom";
 import { claveTicketera, crearTicket } from "@/api/ticketera";
 import { Button, Field, Input, Modal, Select, Textarea } from "@/components/ui";
 import { SelectorArchivos } from "./componentes";
-import { motivosPara, validarAdjuntos } from "./logicaTicketera";
+import { consultaOrganizacion, motivosPara, validarAdjuntos } from "./logicaTicketera";
 
 const VACIO = { modo: "propio", tipo: "", motivo: "", descripcion: "", nombre: "", identificacion: "", contacto: "", canal: "" };
 
-export default function NuevoTicket({ financiadorId, usuarioId, contexto, base, onClose }) {
+export default function NuevoTicket({ organizacion, usuarioId, contexto, base, onClose }) {
   const qc = useQueryClient();
   const [form, setForm] = useState(VACIO);
   const [archivos, setArchivos] = useState([]);
@@ -25,13 +25,13 @@ export default function NuevoTicket({ financiadorId, usuarioId, contexto, base, 
   const completo = Boolean(tipoId && motivo && form.descripcion.trim() && (!tercero || (form.nombre.trim() && form.canal)));
 
   const crear = useMutation({
-    mutationFn: () => crearTicket(financiadorId, {
+    mutationFn: () => crearTicket(organizacion, {
       tipo_solicitante: tipoId, motivo: motivo.id, descripcion: form.descripcion.trim(),
       ...(tercero ? { solicitante_nombre: form.nombre.trim(), solicitante_identificacion: form.identificacion.trim(), solicitante_contacto: form.contacto.trim(), canal: form.canal } : {}),
     }, archivos),
     onSuccess: (ticket) => {
       setCreado(ticket);
-      qc.invalidateQueries({ queryKey: claveTicketera(usuarioId, financiadorId, "tickets") });
+      qc.invalidateQueries({ queryKey: claveTicketera(usuarioId, organizacion, "tickets") });
     },
   });
 
@@ -49,7 +49,7 @@ export default function NuevoTicket({ financiadorId, usuarioId, contexto, base, 
       <p role="status" className="font-mono text-xxl font-bold text-accent">{creado.codigo}</p>
       <p>Guardá este número para seguir tu ticket.</p>
       <div className="flex flex-wrap justify-center gap-3">
-        <Link to={`${base}/${creado.id}?financiador=${financiadorId}`} onClick={onClose} className="inline-flex h-10 items-center rounded-md px-4.5 text-md font-medium plexo-cta text-sobre-accent">Ver ticket</Link>
+        <Link to={`${base}/${creado.id}?${consultaOrganizacion(organizacion)}`} onClick={onClose} className="inline-flex h-10 items-center rounded-md px-4.5 text-md font-medium plexo-cta text-sobre-accent">Ver ticket</Link>
         <Button type="button" variant="secondary" onClick={reiniciar}>Crear otro ticket</Button>
       </div>
     </div>
@@ -67,7 +67,7 @@ export default function NuevoTicket({ financiadorId, usuarioId, contexto, base, 
           </div>
           {tercero && <div className="grid gap-4 pt-2 sm:grid-cols-2">
             <Field label="Tipo de solicitante"><Select value={form.tipo} onChange={campo("tipo")} required><option value="">Elegí un tipo</option>{contexto.tipos_solicitante.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}</Select></Field>
-            <Field label="Canal de ingreso"><Select value={form.canal} onChange={campo("canal")} required><option value="">Elegí un canal</option>{contexto.canales.filter((c) => c.valor !== "web").map((c) => <option key={c.valor} value={c.valor}>{c.etiqueta}</option>)}</Select></Field>
+            <Field label="Canal de ingreso"><Select value={form.canal} onChange={campo("canal")} required><option value="">Elegí un canal</option>{contexto.canales.filter((c) => c.valor !== "web" && c.valor !== "portal").map((c) => <option key={c.valor} value={c.valor}>{c.etiqueta}</option>)}</Select></Field>
             <Field label="Nombre y apellido del solicitante"><Input value={form.nombre} onChange={campo("nombre")} maxLength={160} required /></Field>
             <Field label="Identificación"><Input value={form.identificacion} onChange={campo("identificacion")} maxLength={40} placeholder="DNI o CUIT (opcional)" /></Field>
             <div className="sm:col-span-2"><Field label="Contacto"><Input value={form.contacto} onChange={campo("contacto")} maxLength={160} placeholder="Teléfono o correo (opcional)" /></Field></div>

@@ -370,6 +370,8 @@ export const api = {
   put: (path, body) => request("PUT", path, body),
   del: (path) => request("DELETE", path),
   multipart: (path, body) => request("POST", path, body, false, { multipart: true }),
+  /** El archivo en memoria, para verlo en pantalla. Quien lo pide revoca la URL que cree. */
+  blob: (path) => request("GET", path, null, false, { blob: true }).then((r) => r.blob),
   async download(path, nombre = "archivo", vigente = () => true) {
     const { blob, disposition } = await request("GET", path, null, false, { blob: true });
     // Una descarga de una vista desmontada o de otra consulta no se entrega.

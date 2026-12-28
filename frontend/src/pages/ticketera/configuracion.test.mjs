@@ -8,10 +8,14 @@ import {
   formularioArea,
   formularioMotivo,
   idUsuario,
+  marcarCoordinador,
   miembrosDisponibles,
   puedeDesactivarArea,
   puedeEditarActivoMotivo,
+  quitarRol,
+  renombrarRol,
   validarArea,
+  validarDiasAlerta,
   validarMotivo,
 } from "./configuracion.js";
 
@@ -45,15 +49,62 @@ test("cuerpoArea recorta el nombre y envía el conjunto completo de integrantes"
   assert.deepEqual(cuerpo, {
     nombre: "Tesorería",
     activa: true,
+    roles: [],
     integrantes: [
-      { usuario: 11, referente: true },
-      { usuario: 12, referente: false },
+      { usuario: 11, referente: true, rol_area: null },
+      { usuario: 12, referente: false, rol_area: null },
     ],
   });
 });
 
+test("un área sin roles (contrato anterior) sigue mapeando integrantes con referente", () => {
+  const f = formularioArea({ id: 1, nombre: "Mesa", activa: true, integrantes: [{ usuario: 5, nombre: "Ana", email: "a@x", referente: true }] });
+  assert.deepEqual(f.roles, []);
+  assert.deepEqual(cuerpoArea(f).integrantes, [{ usuario: 5, referente: true, rol_area: null }]);
+});
+
+test("roles e integrantes con rol viajan al cuerpo por nombre", () => {
+  const f = formularioArea({
+    id: 1, nombre: "Compras", activa: true,
+    roles: [{ id: 1, nombre: "NN1", coordinador: false }, { id: 2, nombre: "Coord", coordinador: true }],
+    integrantes: [{ usuario: 5, nombre: "Ana", referente: false, rol_area: "Coord" }, { usuario: 6, nombre: "Beto", referente: false, rol_area: null }],
+  });
+  assert.deepEqual(cuerpoArea({ ...f, roles: [{ nombre: " NN1 ", coordinador: false }, f.roles[1]] }), {
+    nombre: "Compras", activa: true,
+    roles: [{ nombre: "NN1", coordinador: false }, { nombre: "Coord", coordinador: true }],
+    integrantes: [{ usuario: 5, referente: false, rol_area: "Coord" }, { usuario: 6, referente: false, rol_area: null }],
+  });
+});
+
+test("validarArea: roles con nombre, únicos, un solo coordinador y rol de integrante existente", () => {
+  const base = { nombre: "A", integrantes: [] };
+  assert.deepEqual(validarArea({ ...base, roles: [{ nombre: " ", coordinador: false }] }), { roles: "Cada rol necesita un nombre." });
+  assert.deepEqual(validarArea({ ...base, roles: [{ nombre: "NN1" }, { nombre: "nn1" }] }), { roles: "Los nombres de los roles no se pueden repetir." });
+  assert.deepEqual(validarArea({ ...base, roles: [{ nombre: "A", coordinador: true }, { nombre: "B", coordinador: true }] }), { roles: "Solo un rol puede ser el coordinador." });
+  assert.deepEqual(validarArea({ ...base, roles: [{ nombre: "A" }], integrantes: [{ usuario: 1, rolArea: "Z" }] }), { integrantes: "Hay integrantes con un rol que ya no existe en el área." });
+  assert.deepEqual(validarArea({ ...base, roles: [{ nombre: "A" }], integrantes: [{ usuario: 1, rolArea: "A" }, { usuario: 2, rolArea: "" }] }), {});
+});
+
+test("marcarCoordinador deja un único coordinador; renombrar y quitar arrastran a los integrantes", () => {
+  const roles = [{ nombre: "A", coordinador: true }, { nombre: "B", coordinador: false }];
+  assert.deepEqual(marcarCoordinador(roles, 1, true).map((r) => r.coordinador), [false, true]);
+  assert.deepEqual(marcarCoordinador(roles, 0, false).map((r) => r.coordinador), [false, false]);
+  const f = { roles, integrantes: [{ usuario: 1, rolArea: "A" }, { usuario: 2, rolArea: "B" }] };
+  const r = renombrarRol(f, 0, "Jefe");
+  assert.deepEqual(r.integrantes.map((i) => i.rolArea), ["Jefe", "B"]);
+  const q = quitarRol(f, 1);
+  assert.deepEqual(q.roles.map((x) => x.nombre), ["A"]);
+  assert.deepEqual(q.integrantes.map((i) => i.rolArea), ["A", ""]);
+});
+
+test("validarDiasAlerta acepta enteros 0..365", () => {
+  assert.deepEqual(validarDiasAlerta("0"), { dias: 0 });
+  assert.deepEqual(validarDiasAlerta(" 365 "), { dias: 365 });
+  for (const malo of ["", "-1", "366", "2,5", "1.5", "abc", null]) assert.ok(validarDiasAlerta(malo).error, String(malo));
+});
+
 test("formularioArea copia el área y formularioArea() sin área parte vacío y activo", () => {
-  assert.deepEqual(formularioArea(), { nombre: "", activa: true, integrantes: [] });
+  assert.deepEqual(formularioArea(), { nombre: "", activa: true, integrantes: [], roles: [] });
   const f = formularioArea({
     id: 3, nombre: "Mesa", activa: true, es_mesa_entradas: true,
     integrantes: [{ usuario: 11, nombre: "Zoe", email: "z@x", rol: "admin", referente: 1 }],

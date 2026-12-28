@@ -44,7 +44,7 @@ test("issue184: cambios de filtro conservan columnas y consulta reproducible de 
   const configurada = cambiarColumnasPadron(origen, ["localidad", "estado_administrativo"]);
   const filtrada = cambiarConsultaPadron(configurada, { flt_localidad: "Ficticia", estado_administrativo: "en_tramite" });
   const consulta = parametrosConsultaPadron(new URLSearchParams(filtrada.toString()));
-  assert.deepEqual(obtenerColumnasPadron(consulta), ["nombre", "numero", "estado_administrativo", "localidad"]);
+  assert.deepEqual(obtenerColumnasPadron(consulta), ["nombre", "numero", "localidad", "estado_administrativo"]);
   assert.equal(consulta.get("estado"), "todos");
   assert.equal(consulta.get("ordering"), "-numero");
   assert.equal(consulta.get("flt_localidad"), "Ficticia");

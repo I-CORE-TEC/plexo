@@ -171,6 +171,7 @@ export function DataTable({
   vacio = {},
   tabla,
   barra,
+  barraAcciones,
   subbarra,
   onExportar,
   exportando,
@@ -190,10 +191,11 @@ export function DataTable({
   return (
     <div className={cn("overflow-hidden rounded-lg border border-borde bg-superficie", adaptable && "finance-table")}>
       {/* La barra existe siempre: aunque no haya filtros, aloja la densidad. */}
-      <div className={cn("flex flex-wrap items-center justify-between gap-md border-b border-division px-5 py-2.5", barraUnaLinea && "lg:flex-nowrap")}>
+      <div className={cn(barraAcciones ? "flex flex-wrap items-center gap-2 border-b border-division px-5 py-2.5" : "flex flex-wrap items-center justify-between gap-md border-b border-division px-5 py-2.5", barraUnaLinea && "lg:flex-nowrap")}>
         {/* Ocupa el ancho libre: si envuelve, envuelve adentro y la densidad no cae sola a otro renglón. */}
-        <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-md", barraUnaLinea && "lg:flex-nowrap")}>{barra}</div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className={cn(barraAcciones ? "flex w-fit max-w-full min-w-0 flex-none flex-wrap items-center gap-2" : "flex min-w-0 flex-1 flex-wrap items-center gap-md", barraUnaLinea && "lg:flex-nowrap")}>{barra}</div>
+        <div className={cn("flex items-center gap-1", barraAcciones ? "w-fit max-w-full min-w-0 flex-none flex-wrap" : "shrink-0")}>
+        {barraAcciones}
         {onExportar && (
           <button
             type="button"

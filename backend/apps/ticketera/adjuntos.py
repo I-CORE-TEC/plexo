@@ -1,7 +1,8 @@
 """
 Adjuntos de la ticketera: validación y almacenamiento privado (#354).
 
-Se guardan bajo `uploads/ticketera/<financiador>/`: `config/urls.py` ya bloquea
+Se guardan bajo `uploads/ticketera/<carpeta>/` (`<id>` del financiador o
+`institucion-<id>`, ver `Organizacion.carpeta`): `config/urls.py` ya bloquea
 esa carpeta en `/media/` y `DescargarArchivoView` la rechaza (su segundo
 segmento no es una institución). La única descarga es la de la ticketera, que
 pasa por el permiso del ticket.
@@ -19,6 +20,7 @@ from django.core.files.storage import default_storage
 
 from apps.common import ARCHIVO_CLINICO_TIPOS, ErrorArchivo, _sha256_archivo, validar_archivo
 
+from . import organizacion as org
 from .motor import ErrorTicket
 
 logger = logging.getLogger(__name__)
@@ -64,7 +66,7 @@ def _validar(archivo, tipos, habilitadas):
     return nombre, ext, tamano
 
 
-def guardar(financiador_id, archivos):
+def guardar(organizacion, archivos):
     """Valida y guarda los archivos; devuelve `[{ruta, nombre, content_type, tamano, sha256}]`."""
     archivos = list(archivos or ())
     maximo = settings.TICKETERA_ADJUNTOS_POR_ENVIO
@@ -76,7 +78,7 @@ def guardar(financiador_id, archivos):
     descriptores = []
     try:
         for archivo, nombre, ext, tamano in validados:
-            ruta = default_storage.save(f"uploads/ticketera/{financiador_id}/{uuid.uuid4().hex}{ext}", archivo)
+            ruta = default_storage.save(f"uploads/ticketera/{org.de(organizacion).carpeta}/{uuid.uuid4().hex}{ext}", archivo)
             descriptores.append({
                 "ruta": ruta, "nombre": nombre[:255], "content_type": archivo.content_type.split(";")[0].strip().lower(),
                 "tamano": tamano, "sha256": _sha256_archivo(archivo),

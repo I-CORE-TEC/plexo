@@ -38,6 +38,7 @@ const TITULOS = {
   "/notificaciones": "Notificaciones",
   "/mi-cuenta": "Mi cuenta",
   "/bandeja": "Bandeja",
+  "/mesa-de-entradas": "Mesa de entradas",
   "/filas": "Filas de espera",
   "/internacion": "Internación",
   "/agenda": "Turnos",
@@ -60,6 +61,7 @@ const TITULOS = {
 // está — que es justamente para lo que sirve el título.
 const TITULOS_DETALLE = [
   ["/casos/", "Detalle del caso"],
+  ["/mesa-de-entradas/", "Mesa de entradas"],
   ["/pacientes/", "Paciente"],
   ["/flujos/", "Diseñador de flujos"],
   ["/puesto/", "Detalle del paso"],
@@ -97,7 +99,8 @@ function Campana() {
   async function abrir(n) {
     setAbierto(false);
     if (!n.leida) await api.post("/notificaciones/leer/", { ids: [n.id] });
-    if (n.caso) navigate(`/casos/${n.caso}`);
+    if (typeof n.enlace === "string" && n.enlace.startsWith("/") && !n.enlace.startsWith("//")) navigate(n.enlace);
+    else if (n.caso) navigate(`/casos/${n.caso}`);
     recargar();
   }
   async function marcarTodas() { await api.post("/notificaciones/leer/", {}); recargar(); }
@@ -255,7 +258,7 @@ function BotonTema() {
   );
 }
 
-function TopBar({ onAbrirMenu, titulo, contexto, hospital = true, plataforma = false, volverA = "/inicio" }) {
+function TopBar({ onAbrirMenu, titulo, contexto, hospital = true, campana = hospital, plataforma = false, volverA = "/inicio" }) {
   const { logout } = useAuth();
   const { refresco } = useRefresh();
   const location = useLocation();
@@ -292,7 +295,7 @@ function TopBar({ onAbrirMenu, titulo, contexto, hospital = true, plataforma = f
       <div className="flex flex-1 items-center justify-end gap-2.5 md:flex-none">
         {txtRefresco && <span className="hidden whitespace-nowrap text-sm text-texto-tenue lg:inline">{txtRefresco}</span>}
         <BotonTema />
-        {hospital && <Campana />}
+        {campana && <Campana />}
         <button
           onClick={() => { logout(); navigate("/login"); }}
           title="Cerrar sesión"
@@ -320,6 +323,7 @@ const GRUPOS = [
     label: "OPERACIÓN",
     items: [
       { to: "/inicio", label: "Inicio", icon: "home" },
+      { to: "/mesa-de-entradas", label: "Mesa de entradas", icon: "inbox" },
       { to: "/bandeja", label: "Bandeja", icon: "inbox", cap: "casos_operar" },
       { to: "/agenda", label: "Turnos", icon: "calendar", cap: "turnos" },
       { to: "/pacientes", label: "Pacientes", icon: "idCard", cap: "padron_admision" },
@@ -743,6 +747,7 @@ export function Shell({ children, financiador = null, plataforma = false, cargan
           titulo={tituloPagina}
           contexto={esPlataforma ? "Plataforma" : esFinanciador ? financiador.nombre : institucion?.nombre || "Institución"}
           hospital={!esFinanciador && !esPlataforma}
+          campana={!esPlataforma}
           plataforma={esPlataforma}
           volverA={esPlataforma ? "/directorio" : esFinanciador ? "/financiadores" : "/inicio"} />
         <div id="contenido-principal" tabIndex={-1} className="relative min-h-0 flex-1 overflow-auto">{children}</div>

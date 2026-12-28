@@ -291,8 +291,8 @@ class DerivacionTests(MotorBase):
         antes = EventoTicket.objects.filter(ticket=ticket).count()
         ticket = motor.derivar(ticket, self.agente, self.areas["Tesorería"], "Corresponde a tesorería")
         self.assertGreater(EventoTicket.objects.filter(ticket=ticket).count(), antes)
-        self.assertNotIn(ticket, permisos.tickets_visibles(permisos.alcance(self.agente, self.fin.pk), "bandeja"))
-        self.assertIn(ticket, permisos.tickets_visibles(permisos.alcance(self.de_tesoreria, self.fin.pk), "bandeja"))
+        self.assertNotIn(ticket, permisos.tickets_visibles(permisos.alcance(self.agente, self.fin), "bandeja"))
+        self.assertIn(ticket, permisos.tickets_visibles(permisos.alcance(self.de_tesoreria, self.fin), "bandeja"))
         with self.assertRaises(PermissionDenied):
             motor.tomar(ticket, self.agente)
         self.assertEqual(motor.tomar(ticket, self.de_tesoreria).estado, "en_analisis")
@@ -360,7 +360,7 @@ class ComentariosYPrioridadTests(MotorBase):
         with self.assertRaisesMessage(ErrorTicket, "Quien cargó el ticket no deja comentarios internos."):
             motor.comentar(ticket, self.mesa, "Nota", interno=True)
         motor.comentar(ticket, self.de_tesoreria, "Nota del área", interno=True)
-        alcance = permisos.alcance(self.mesa, self.fin.pk)
+        alcance = permisos.alcance(self.mesa, self.fin)
         self.assertFalse(permisos.comentarios_visibles(alcance, ticket).filter(interno=True).exists())
         self.assertFalse(motor.acciones(alcance, ticket)["comentar_interno"])
 
@@ -451,7 +451,7 @@ class QuienPuedeOperarTests(MotorBase):
 
 class AccionesTests(MotorBase):
     def acciones(self, ticket, usuario):
-        return motor.acciones(permisos.alcance(usuario, self.fin.pk), ticket)
+        return motor.acciones(permisos.alcance(usuario, self.fin), ticket)
 
     def test_agente_segun_el_estado(self):
         esperadas = {
@@ -483,7 +483,7 @@ class AccionesTests(MotorBase):
 
     def test_auditor_integrante_y_ajenos_no_actuan(self):
         ticket = self.propio()
-        nada = dict.fromkeys(motor.acciones(permisos.alcance(self.agente, self.fin.pk), ticket), False)
+        nada = dict.fromkeys(motor.acciones(permisos.alcance(self.agente, self.fin), ticket), False)
         for usuario in (self.auditor, self.de_tesoreria, self.mesa):
             with self.subTest(usuario=usuario.email):
                 self.assertEqual(self.acciones(ticket, usuario), nada)
@@ -501,6 +501,6 @@ class AccionesTests(MotorBase):
         tercero = self.de_tercero()
         for autor in (self.mesa, self.agente, self.admin):
             self.assertEqual(motor.lado(tercero, autor.pk), "area")
-        nombres = set(motor.motivos_para(self.fin.pk, self.tipos["personal_interno"]).values_list("nombre", flat=True))
+        nombres = set(motor.motivos_para(self.fin, self.tipos["personal_interno"]).values_list("nombre", flat=True))
         self.assertEqual(nombres, {"No puedo entrar / me falta un acceso en PLEXO", "Problema con el sistema PLEXO",
                                    "Otros"})

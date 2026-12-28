@@ -23,13 +23,15 @@ export default function Notificaciones() {
 
   function abrir(n) {
     if (!n.leida) leer.mutate([n.id]);
-    if (n.caso) navigate(`/casos/${n.caso}`);
+    // Solo rutas internas: un enlace externo o con `//` no se sigue.
+    if (n.enlace?.startsWith("/") && !n.enlace.startsWith("//")) navigate(n.enlace);
+    else if (n.caso) navigate(`/casos/${n.caso}`);
   }
 
   return (
     <>
       <PageHeader
-        subtitle="Tus avisos: estudios que volvieron, reasignaciones, casos urgentes y cancelaciones."
+        subtitle="Tus avisos: estudios que volvieron, reasignaciones, casos urgentes, cancelaciones y tickets sin tomar."
         right={
           hayNoLeidas && (
             <Button variant="secondary" disabled={leer.isPending} onClick={() => leer.mutate(undefined)}>

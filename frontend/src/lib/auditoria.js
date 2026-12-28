@@ -25,6 +25,8 @@ export const RECURSO = {
   estudio: "estudios",
   receta: "recetas",
   consentimientodatos: "consentimiento",
+  contactociudadano: "contactos del paciente",
+  consentimientocomunicaciones: "consentimiento de comunicaciones",
   AfiliacionCaso: "cobertura del caso",
   "financiadores-actividad": "actividad hospitalaria del afiliado",
 };

@@ -188,6 +188,8 @@ INSTALLED_APPS = [
     "apps.farmacia",
     "apps.finanzas",
     "apps.financiadores",
+    "apps.surge",
+    "apps.reintegros",
     "apps.red",
     "apps.auditoria",
     "apps.fhir",
@@ -305,6 +307,12 @@ REST_FRAMEWORK = {
             "portal_renovar_ip": "600/hour",
             "portal_identidad_ip": "20/hour",
             "portal_cuenta": "20/hour",
+            "portal_surge_ingreso_ip": "30/hour",
+            "portal_surge_ingreso_cuenta": "10/hour",
+            "portal_surge_formulario_ip": "90/hour",
+            "portal_surge_formulario_cuenta": "40/hour",
+            "portal_reintegros_ip": "90/hour",
+            "portal_reintegros_cuenta": "40/hour",
         }.items()
     },
     # Cuántos proxies propios hay delante de Django: el nginx del frontend en
@@ -374,6 +382,11 @@ devuelve el CapabilityStatement y se sirve sin credenciales.
         # Con dos conjuntos de `prioridad` (casos y tickets) hay que nombrar los dos.
         "PrioridadEnum": "apps.casos.models.Caso.Prioridad",
         "EstadoTicketEnum": "apps.ticketera.models.Ticket.Estado",
+        "EstadoCasoCompraEnum": "apps.financiadores.models.CasoCompra.Estado",
+        "ModalidadPagoCompraEnum": "apps.financiadores.models.Proveedor.Modalidad",
+        "DecisionFacturaProveedorEnum": "apps.financiadores.models.RevisionFacturaProveedorCompra.Decision",
+        "TipoProductoCompraEnum": "apps.financiadores.models.TipoProductoCompra",
+        "SistemaDiagnosticoSurgeEnum": ["CIE-10", "SNOMED CT"],
         "PrioridadTicketEnum": "apps.ticketera.models.Ticket.Prioridad",
         "CanalTicketEnum": "apps.ticketera.models.Ticket.Canal",
         "TipoEventoTicketEnum": "apps.ticketera.models.EventoTicket.Tipo",

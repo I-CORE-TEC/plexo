@@ -106,13 +106,16 @@ el paso exige la aceptación del copago antes de avanzar.
 Ciudadano ──> HistoriaClinica ──> EntradaHistoria
      │                        ├──> Estudio ──> ArchivoClinico
      │                        └──> Receta
-     └──> ConsentimientoDatos
+     ├──> ConsentimientoDatos
+     ├──> ContactoCiudadano
+     └──> ConsentimientoComunicaciones
 ```
 
 | Regla | |
 |---|---|
 | Documento único | No vacío, único por institución |
-| Dos permisos distintos | `Ciudadano` y `ConsentimientoDatos` se leen con `padron_admision`; el resto exige `historia_clinica` |
+| Dos permisos distintos | `Ciudadano`, `ConsentimientoDatos`, `ContactoCiudadano` y `ConsentimientoComunicaciones` se leen con `padron_admision`; el resto exige `historia_clinica` |
+| Canal con el paciente | `ContactoCiudadano` (celular en E.164 o correo; nace sin verificar; sin unicidad entre ciudadanos; un preferido por ciudadano y tipo; se desactiva, no se borra) y `ConsentimientoComunicaciones` (append-only; `alcance` JSON cerrado: `turnos`, `llamados`, `resultados`; revocar = `otorgado=false` con `alcance=[]`). `Institucion.pais_telefono` (ISO, por defecto `AR`) interpreta los números sin prefijo. Ver [`funcionalidades/canal-paciente`](funcionalidades/canal-paciente/README.md) |
 | Sello encadenado | Cada `EntradaHistoria` firmada lleva autor, matrícula y un sello que encadena con la anterior. Es lo que permite demostrar que la historia no se alteró |
 | Archivos | Los adjuntos clínicos **no se sirven por `/media`**: salen por un endpoint que valida permisos |
 
@@ -233,7 +236,8 @@ casos.Caso ──> AfiliacionCaso ──> ReservaCobertura ──> DistribucionC
 
 **No tiene modelos.** Es una fachada de sólo lectura que proyecta `Ciudadano`,
 `Caso`, `Institucion` y las afiliaciones vigentes como `Patient`, `Encounter`,
-`Organization` y `Coverage`.
+`Organization` y `Coverage`. `Patient.telecom` sale de los `ContactoCiudadano` activos
+(celular → `phone`/`mobile`, correo → `email`, `rank 1` para el preferido); sin contactos, se omite.
 
 ---
 
@@ -256,18 +260,19 @@ ContadorTicket                    │
 | Modelo | Campos clave y restricciones |
 |---|---|
 | `TipoSolicitante` | `codigo` único, `nombre`, `activo`, `orden`. Las cuatro filas las crea una migración de datos |
-| `AreaTicketera` | `nombre` único por dueño, `activa`, `es_mesa_entradas` (a lo sumo una por dueño). No es `instituciones.Area`: esa es el área del hospital |
+| `AreaTicketera` | `nombre` único por dueño, `activa`, `es_mesa_entradas` (a lo sumo una por dueño). No es `instituciones.Area` ni se vincula con ella: esa es el área asistencial del hospital (decisión de #367) |
 | `IntegranteArea` | `area`, `usuario`, `referente`. Único por (`area`, `usuario`) |
 | `MotivoTicket` | `nombre` único por dueño, `area_destino` (PROTECT), `tipos` (M2M a `TipoSolicitante`), `activo`, `es_otros` (a lo sumo uno por dueño), `orden` |
 | `ContadorTicket` | `ultimo`; uno por dueño. Se bloquea con `select_for_update` en cada alta |
-| `Ticket` | `numero` único por dueño (se muestra `T-00001`), `tipo_solicitante`, `motivo`, `area` actual, `estado`, `prioridad`, `descripcion`, `solicitante_nombre` / `_identificacion` / `_contacto`, `canal`, `creado_por`, `creado`, `actualizado`, `cerrado` |
-| `ComentarioTicket` | `autor`, `texto`, `interno`, `es_pedido_dato`. Sin edición |
-| `AdjuntoTicket` | `comentario` (nulo si es del alta), `ruta` única, `nombre`, `content_type`, `tamano`, `sha256`, `subido_por` |
-| `EventoTicket` | `tipo` (`alta`, `cambio_estado`, `derivacion`, `comentario`, `adjunto`, `prioridad`), `actor`, `estado_anterior` / `estado_nuevo`, `area_anterior` / `area_nueva`, `detalle`, `comentario`, `adjunto`, `interno` |
+| `Ticket` | `numero` único por dueño (se muestra `T-00001`), `tipo_solicitante`, `motivo`, `area` actual, `estado`, `prioridad`, `descripcion`, `solicitante_nombre` / `_identificacion` / `_contacto`, `canal` (`web`, `papel`, `mail`, `telefono`, `portal`), `creado_por` **o** `cuenta_paciente` (portal del paciente, #358), `creado`, `actualizado`, `cerrado` |
+| `ComentarioTicket` | `autor` **o** `autor_paciente`, `texto`, `interno`, `es_pedido_dato`. Sin edición |
+| `AdjuntoTicket` | `comentario` (nulo si es del alta), `ruta` única, `nombre`, `content_type`, `tamano`, `sha256`, `subido_por` **o** `subido_por_paciente` |
+| `EventoTicket` | `tipo` (`alta`, `cambio_estado`, `derivacion`, `comentario`, `adjunto`, `prioridad`), `actor` **o** `actor_paciente`, `estado_anterior` / `estado_nuevo`, `area_anterior` / `area_nueva`, `detalle`, `comentario`, `adjunto`, `interno` |
 
 | Invariante | |
 |---|---|
-| Dueño | `AreaTicketera`, `MotivoTicket`, `ContadorTicket` y `Ticket` cuelgan de **un** `Financiador` **o** una `Institucion`, nunca de ambos ni de ninguno (`CheckConstraint`). Hoy sólo se resuelve el financiador; la institución es la extensión prevista. Las unicidades por dueño existen para cada tipo de dueño |
+| Dueño | `AreaTicketera`, `MotivoTicket`, `ContadorTicket` y `Ticket` cuelgan de **un** `Financiador` **o** una `Institucion`, nunca de ambos ni de ninguno (`CheckConstraint`). La API resuelve los dos tipos de dueño (#367); un financiador y una institución con el mismo id son organizaciones distintas. Las unicidades por dueño existen para cada tipo de dueño, y la bandeja tiene un índice por cada uno (`ticketera_ticket_bandeja` y `ticketera_ticket_bandeja_inst`) |
+| Autoría | `Ticket`, `ComentarioTicket`, `AdjuntoTicket` y `EventoTicket` guardan exactamente uno: un `accounts.Usuario` o una `portal.CuentaPaciente` (`CheckConstraint`, migración `0006`) |
 | Número | Secuencial y único por organización; lo asigna `ContadorTicket` bloqueado dentro de la transacción del alta |
 | Estado, área y prioridad | Sólo `ticketera/motor.py` los cambia; ningún otro código hace `update` de esos campos |
 | Historial | `EventoTicket` y `ComentarioTicket` se crean y no se modifican ni se borran: `save` sobre un registro existente, `delete` y `QuerySet.update/delete` levantan error, y la API sólo expone lectura |

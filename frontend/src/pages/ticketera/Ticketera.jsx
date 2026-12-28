@@ -14,15 +14,15 @@ const ETIQUETAS = { mios: "Mis tickets", bandeja: "Bandeja", configuracion: "Con
 const AYUDA = "Registrá pedidos y consultas, seguí su estado y, si integrás un área, atendé los que llegan a tu bandeja. Cada ticket tiene un número de seguimiento y un historial que no se puede editar.";
 
 /**
- * Sección «Mesa de entradas». Recibe la organización por parámetros (`financiadorId`,
- * `base`) para poder montarse también en otras organizaciones. Qué se ve y qué se puede
+ * Sección «Mesa de entradas». Recibe la organización por parámetros (`organizacion` =
+ * `{ tipo, id }` y `base`) para poder montarse también en otras organizaciones. Qué se ve y qué se puede
  * hacer lo decide el servidor (`permisos` del contexto y `acciones` de cada ticket).
  */
-export default function Ticketera({ financiadorId, usuarioId, ticketId, base }) {
+export default function Ticketera({ organizacion, usuarioId, ticketId, base }) {
   const [parametros, setParametros] = useSearchParams();
   const consulta = useQuery({
-    queryKey: claveTicketera(usuarioId, financiadorId, "contexto"),
-    queryFn: () => obtenerContexto(financiadorId),
+    queryKey: claveTicketera(usuarioId, organizacion, "contexto"),
+    queryFn: () => obtenerContexto(organizacion),
     gcTime: 0,
   });
   const contexto = consulta.data;
@@ -33,7 +33,8 @@ export default function Ticketera({ financiadorId, usuarioId, ticketId, base }) 
 
   function cambiarVista(clave) {
     const siguiente = new URLSearchParams();
-    if (parametros.get("financiador")) siguiente.set("financiador", parametros.get("financiador"));
+    const { tipo } = organizacion;
+    if (parametros.get(tipo)) siguiente.set(tipo, parametros.get(tipo));
     siguiente.set("vista", clave);
     setParametros(siguiente);
   }
@@ -48,12 +49,12 @@ export default function Ticketera({ financiadorId, usuarioId, ticketId, base }) 
     </div>
     {consulta.isLoading ? <Spinner label="Cargando la mesa de entradas…" />
       : consulta.error ? <ErrorTicketera error={consulta.error} reintentar={consulta.refetch} />
-      : ticketId ? <DetalleTicket key={ticketId} ticketId={ticketId} financiadorId={financiadorId} usuarioId={usuarioId} contexto={contexto} base={base} />
+      : ticketId ? <DetalleTicket key={ticketId} ticketId={ticketId} organizacion={organizacion} usuarioId={usuarioId} contexto={contexto} base={base} />
       : <>
         <div className="overflow-x-auto whitespace-nowrap"><Tabs variant="underline" valor={vista} onChange={cambiarVista} tabs={pestanas.map((clave) => ({ key: clave, label: ETIQUETAS[clave] }))} /></div>
-        {vista === "configuracion" ? <ConfiguracionTicketera financiadorId={financiadorId} contexto={contexto} usuarioId={usuarioId} />
-          : <ListaTickets key={vista} vista={vista} financiadorId={financiadorId} usuarioId={usuarioId} contexto={contexto} base={base} />}
+        {vista === "configuracion" ? <ConfiguracionTicketera organizacion={organizacion} contexto={contexto} usuarioId={usuarioId} />
+          : <ListaTickets key={vista} vista={vista} organizacion={organizacion} usuarioId={usuarioId} contexto={contexto} base={base} />}
       </>}
-    {creando && contexto && <NuevoTicket financiadorId={financiadorId} usuarioId={usuarioId} contexto={contexto} base={base} onClose={() => setCreando(false)} />}
+    {creando && contexto && <NuevoTicket organizacion={organizacion} usuarioId={usuarioId} contexto={contexto} base={base} onClose={() => setCreando(false)} />}
   </div>;
 }

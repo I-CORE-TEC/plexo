@@ -145,6 +145,103 @@ class ConsentimientoDatos(models.Model):
         return f"{self.ciudadano} {estado} · {self.momento:%d/%m/%Y}"
 
 
+ALCANCES_COMUNICACION = ("turnos", "llamados", "resultados")
+
+
+def es_nn(ciudadano) -> bool:
+    """Persona sin documento: no tiene identidad con la que verificar un contacto."""
+    documento = (ciudadano.documento or "").strip()
+    return documento == "" or normalizar_documento(documento) in DOCUMENTOS_NN
+
+
+class ContactoCiudadano(models.Model):
+    """
+    Un medio por el que la institución puede comunicarse con el paciente.
+
+    No hay unicidad del valor entre ciudadanos: un teléfono de familia lo
+    comparten varias personas y cada una tiene su propia verificación. Nada se
+    borra: un cambio de número es un contacto nuevo (sin verificar) y el viejo
+    se desactiva.
+    """
+
+    class Tipo(models.TextChoices):
+        CELULAR = "celular", "Celular"
+        CORREO = "correo", "Correo electrónico"
+
+    class Via(models.TextChoices):
+        NINGUNA = "", "Sin verificar"
+        MOSTRADOR = "mostrador", "En mostrador"
+        CODIGO = "codigo", "Por código"
+
+    ciudadano = models.ForeignKey(
+        "registros.Ciudadano", on_delete=models.CASCADE, related_name="contactos"
+    )
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    valor = models.CharField(max_length=254, help_text="Celular en E.164 o correo en minúsculas.")
+    verificado = models.BooleanField(default=False)
+    verificado_at = models.DateTimeField(null=True, blank=True)
+    verificado_via = models.CharField(max_length=20, choices=Via.choices, blank=True, default="")
+    verificado_por = models.ForeignKey(
+        "accounts.Usuario", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="contactos_verificados",
+    )
+    preferido = models.BooleanField(default=False)
+    activo = models.BooleanField(default=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "contacto del ciudadano"
+        verbose_name_plural = "contactos de ciudadanos"
+        ordering = ["-preferido", "-activo", "-creado", "-id"]
+
+    def __str__(self):
+        return f"{self.ciudadano} · {self.valor}"
+
+
+class ConsentimientoComunicaciones(models.Model):
+    """
+    Para qué comunicaciones aceptó el paciente que lo contacten.
+
+    Igual que `ConsentimientoDatos`: cada otorgamiento y cada revocación es una
+    fila nueva y el vigente es la última. Una revocación (`otorgado=False`,
+    `alcance=[]`) es inmediata y total. El alcance es un conjunto cerrado
+    (`ALCANCES_COMUNICACION`); sin alcance no hay consentimiento válido.
+    """
+
+    ciudadano = models.ForeignKey(
+        "registros.Ciudadano", on_delete=models.CASCADE,
+        related_name="consentimientos_comunicaciones",
+    )
+    otorgado = models.BooleanField(default=True, help_text="False = revocación total.")
+    modo = models.CharField(
+        max_length=20, choices=ConsentimientoDatos.Modo.choices,
+        default=ConsentimientoDatos.Modo.ESCRITO,
+    )
+    alcance = models.JSONField(
+        default=list, blank=True,
+        help_text="Subconjunto de turnos, llamados, resultados. Vacío en una revocación.",
+    )
+    tomado_por = models.ForeignKey(
+        "accounts.Usuario", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="consentimientos_comunicaciones_tomados",
+    )
+    institucion = models.ForeignKey(
+        "instituciones.Institucion", on_delete=models.CASCADE,
+        related_name="consentimientos_comunicaciones", null=True, blank=True,
+    )
+    momento = models.DateTimeField(auto_now_add=True)
+    observaciones = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "consentimiento de comunicaciones"
+        verbose_name_plural = "consentimientos de comunicaciones"
+        ordering = ["-momento", "-id"]
+
+    def __str__(self):
+        estado = "otorga" if self.otorgado else "revoca"
+        return f"{self.ciudadano} {estado} comunicaciones · {self.momento:%d/%m/%Y}"
+
+
 class HistoriaClinica(models.Model):
     """Expediente clínico de un ciudadano dentro de una institución."""
 

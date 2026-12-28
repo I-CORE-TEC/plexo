@@ -272,13 +272,19 @@ test("bandeja: los filtros viajan al servidor, sobreviven al F5 y se limpian", a
   await page.goto("/financiadores/tickets?financiador=21&vista=bandeja");
   await expect(page.getByRole("link", { name: "T-00005" })).toBeVisible();
   await elegirOpcion(page.getByRole("combobox", { name: "Estado", exact: true }), "en_analisis");
+  const botonFiltros = page.getByRole("button", { name: /^Filtros/ });
+  await expect(botonFiltros).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("combobox", { name: "Área", exact: true })).toHaveCount(0);
+  await botonFiltros.click();
   await elegirOpcion(page.getByRole("combobox", { name: "Área", exact: true }), "2");
   await elegirOpcion(page.getByRole("combobox", { name: "Prioridad", exact: true }), "alta");
   await page.getByLabel("Desde", { exact: true }).fill("2026-03-01");
   await page.getByLabel("Hasta", { exact: true }).fill("2026-03-31");
   const esperado = { financiador: "21", vista: "bandeja", estado: "en_analisis", area: "2", prioridad: "alta", desde: "2026-03-01", hasta: "2026-03-31", page: "1", page_size: "10" };
   await expect.poll(() => store.listas.at(-1)).toEqual(esperado);
+  await expect(botonFiltros).toContainText("4");
   await page.reload();
+  await expect(page.getByRole("button", { name: /^Filtros/ })).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("combobox", { name: "Estado", exact: true })).toHaveAttribute("data-value", "en_analisis");
   await expect(page.getByLabel("Hasta", { exact: true })).toHaveValue("2026-03-31");
   await expect.poll(() => store.listas.at(-1)).toEqual(esperado);
@@ -365,7 +371,7 @@ test("agente comenta con marca interna y no puede cerrar con un comentario vací
   await page.getByLabel("Nuevo comentario").fill("Revisando.");
   await page.getByLabel("Comentario interno (no lo ve el solicitante)").check();
   await page.getByRole("button", { name: "Enviar comentario" }).click();
-  await expect(page.getByText("Revisando.")).toBeVisible();
+  await expect(page.getByRole("paragraph").filter({ hasText: /^Revisando\.$/ })).toBeVisible();
   expect(ultimoPost(store, "/comentarios/").body).toEqual({ texto: "Revisando.", interno: true });
   await page.getByRole("button", { name: "Solucionar", exact: true }).click();
   await page.getByLabel("Comentario de cierre").fill("   ");
@@ -383,7 +389,7 @@ test("solicitante: sólo comenta, no ve acciones ni comentarios internos", async
   await expect(page.getByText("Necesito ayuda")).toBeVisible();
   await page.getByLabel("Nuevo comentario").fill("Adjunto la constancia.");
   await page.getByRole("button", { name: "Enviar comentario" }).click();
-  await expect(page.getByText("Adjunto la constancia.")).toBeVisible();
+  await expect(page.getByRole("paragraph").filter({ hasText: /^Adjunto la constancia\.$/ })).toBeVisible();
   expect(ultimoPost(store, "/comentarios/").body).toEqual({ texto: "Adjunto la constancia." });
 });
 

@@ -48,7 +48,7 @@ from apps.auditoria.views import AccesoClinicoViewSet
 from apps.red.views import RedViewSet, TrasladoViewSet
 from apps.ticketera.views import (
     TicketeraAdjuntoViewSet, TicketeraAreaViewSet, TicketeraContextoViewSet, TicketeraMotivoViewSet,
-    TicketeraTicketViewSet, TicketeraUsuarioViewSet,
+    TicketeraParametrosViewSet, TicketeraTicketViewSet, TicketeraUsuarioViewSet,
 )
 from apps.farmacia.views import (
     DepositoViewSet, ExistenciaViewSet, InsumoViewSet, LoteViewSet,
@@ -62,7 +62,9 @@ from apps.instituciones.views import (
     InstitucionViewSet, SubareaViewSet,
 )
 from apps.registros.views import (
+    ConsentimientoComunicacionesViewSet,
     ConsentimientoDatosViewSet,
+    ContactoCiudadanoViewSet,
     CiudadanoViewSet,
     EntradaHistoriaViewSet,
     EstudioViewSet,
@@ -75,10 +77,12 @@ router = DefaultRouter()
 from apps.financiadores.views import FinanciadorViewSet
 from apps.financiadores.api_autorizaciones import AutorizacionCoberturaViewSet
 from apps.financiadores.api_hospital import CoberturaHospitalViewSet
+from apps.financiadores.api_internaciones import InternacionesFinanciadorViewSet
 from apps.finanzas.api_seguimiento_cobertura import SeguimientoCobrosViewSet
 
 router.register("financiadores", FinanciadorViewSet, basename="financiador")
 router.register("autorizaciones-cobertura", AutorizacionCoberturaViewSet, basename="autorizacion-cobertura")
+router.register("internaciones-financiador", InternacionesFinanciadorViewSet, basename="internacion-financiador")
 router.register("coberturas", CoberturaHospitalViewSet, basename="cobertura")
 router.register("seguimiento-cobros", SeguimientoCobrosViewSet, basename="seguimiento-cobros")
 
@@ -141,6 +145,10 @@ router.register("traslados", TrasladoViewSet, basename="traslado")
 # Auditoría de accesos a datos clínicos (Ley 26.529).
 router.register("accesos-clinicos", AccesoClinicoViewSet, basename="acceso-clinico")
 router.register("consentimientos", ConsentimientoDatosViewSet)
+# Canal con el paciente: contactos verificables y consentimiento de comunicaciones.
+router.register("contactos-ciudadano", ContactoCiudadanoViewSet, basename="contacto-ciudadano")
+router.register("consentimientos-comunicaciones", ConsentimientoComunicacionesViewSet,
+                basename="consentimiento-comunicaciones")
 
 # Finanzas: separado de la API clínica porque sus permisos son propios.
 router.register("obligaciones-financieras", ObligacionFinancieraViewSet, basename="obligacion-financiera")
@@ -178,3 +186,4 @@ router.register("ticketera/adjuntos", TicketeraAdjuntoViewSet, basename="tickete
 router.register("ticketera/areas", TicketeraAreaViewSet, basename="ticketera-area")
 router.register("ticketera/motivos", TicketeraMotivoViewSet, basename="ticketera-motivo")
 router.register("ticketera/usuarios", TicketeraUsuarioViewSet, basename="ticketera-usuario")
+router.register("ticketera/parametros", TicketeraParametrosViewSet, basename="ticketera-parametros")

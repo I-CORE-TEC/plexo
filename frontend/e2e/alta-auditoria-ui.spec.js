@@ -83,12 +83,13 @@ test("la ficha tiene un único h1 con el nombre del afiliado", async ({ page }) 
   await expect(page.locator("p", { hasText: /^Ficha del afiliado$/ })).toBeVisible();
 });
 
-test("el padrón arranca con las columnas acordadas (#184), encabezados en tipo oración y barra en una línea", async ({ page }) => {
+test("el padrón arranca con 10 columnas sin N.º individual (#184), encabezados en tipo oración y barra en una línea", async ({ page }) => {
   await escenario(page);
   await page.route("**/api/financiadores/21/padron/**", (route) => route.fulfill({ json: lista([{ id: 45, numero: "00025", numero_interno: "000001", documento: "00123456", nombre: "Persona Ficticia", plan: 31, desde: "2026-01-01", vigente: true, derecho: "vigentes" }]) }));
   await page.goto("/financiadores/padron?financiador=21");
   const encabezados = page.getByRole("columnheader");
-  await expect(encabezados.filter({ hasNotText: "Acciones" })).toHaveCount(11);
+  await expect(encabezados.filter({ hasNotText: "Acciones" })).toHaveCount(10);
+  await expect(page.getByRole("columnheader", { name: /N\.º individual/ })).toHaveCount(0);
   await expect(page.getByRole("columnheader", { name: /Ordenar por Afiliado/ })).toBeVisible();
   const mayusculas = await encabezados.first().evaluate((el) => getComputedStyle(el.querySelector("button") || el).textTransform);
   expect(mayusculas).toBe("none");

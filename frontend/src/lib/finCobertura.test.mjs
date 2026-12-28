@@ -78,3 +78,71 @@ test("reglas vigentes ordenadas por motivo y luego régimen", () => {
   ];
   assert.deepEqual(separarReglas(reglas).vigentes.map((r) => r.id), [1, 2, 3]);
 });
+
+import { cuerpoFinalizacion, opcionesMotivosBaja, resumenFinCobertura, lineasHistorialAfiliacion, textoSinReglas, MOTIVO_NOTIFICADO } from "./finCobertura.js";
+
+test("resumenFinCobertura: sin fin_cobertura no hay resumen", () => {
+  assert.equal(resumenFinCobertura({}), null);
+  assert.equal(resumenFinCobertura({ fin_cobertura: null }), null);
+});
+
+test("resumenFinCobertura: fecha, motivo y origen propio", () => {
+  const r = resumenFinCobertura({ fin_cobertura: { fecha: "2026-06-30", origen: "regla", motivo_baja_codigo: "04", motivo_descripcion: "Renuncia", motivo_notificado: "", cubierto_hoy: true, titular: null } });
+  assert.equal(r.fecha, "30/06/2026");
+  assert.equal(r.titulo, "Cobertura hasta 30/06/2026");
+  assert.equal(r.motivo, "Motivo 04 · Renuncia");
+  assert.equal(r.heredado, false);
+  assert.equal(r.cubiertoHoy, true);
+  assert.equal(r.origen, "");
+});
+
+test("resumenFinCobertura: motivo 20 agrega el notificado y sin descripción muestra sólo el código", () => {
+  const r = resumenFinCobertura({ fin_cobertura: { fecha: "2026-06-30", origen: "regla", motivo_baja_codigo: "20", motivo_descripcion: "", motivo_notificado: "03", cubierto_hoy: false, titular: null } });
+  assert.equal(r.motivo, "Motivo 20 · motivo notificado 03");
+});
+
+test("resumenFinCobertura: familiar hereda el fin del titular", () => {
+  const r = resumenFinCobertura({ fin_cobertura: { fecha: "2026-06-30", origen: "grupo_familiar", motivo_baja_codigo: "04", motivo_descripcion: "", motivo_notificado: "", cubierto_hoy: true, titular: { id: 53, nombre: "PRUEBA TITULAR" } } });
+  assert.equal(r.heredado, true);
+  assert.equal(r.origen, "hereda el fin del titular PRUEBA TITULAR");
+  const sin = resumenFinCobertura({ fin_cobertura: { fecha: "2026-06-30", origen: "titular", cubierto_hoy: false, titular: null } });
+  assert.equal(sin.origen, "hereda el fin del titular");
+  assert.equal(sin.motivo, "");
+});
+
+test("lineasHistorialAfiliacion: una finalización se lee como baja con motivo y fin", () => {
+  const l = lineasHistorialAfiliacion({ tipo: "finalizacion", desde: "2026-03-15", motivo_baja_codigo: "20", motivo_notificado: "03", fin_prestacional: "2026-06-30" });
+  assert.deepEqual(l, ["Baja del 15/03/2026", "Motivo 20 · motivo notificado 03", "Cobertura hasta 30/06/2026"]);
+  assert.deepEqual(lineasHistorialAfiliacion({ tipo: "finalizacion", desde: "2026-03-15", motivo_baja_codigo: "", fin_prestacional: null }), ["Baja del 15/03/2026"]);
+});
+
+test("lineasHistorialAfiliacion: otras entradas conservan «Afiliación desde»", () => {
+  assert.deepEqual(lineasHistorialAfiliacion({ tipo: "actualizacion", desde: "2026-03-15" }), ["Afiliación desde 15/03/2026"]);
+});
+
+test("opcionesMotivosBaja: código · descripción, y vacío sin catálogo", () => {
+  assert.deepEqual(opcionesMotivosBaja([{ codigo: "04", descripcion: "Renuncia" }, { codigo: "07" }]), [{ id: "04", nombre: "04 · Renuncia" }, { id: "07", nombre: "07" }]);
+  assert.deepEqual(opcionesMotivosBaja(undefined), []);
+});
+
+test("cuerpoFinalizacion: omite vacíos y el notificado salvo motivo 20", () => {
+  const base = { afiliado: 5, motivo: " baja ", fecha: "", motivo_baja_codigo: "", motivo_notificado: "" };
+  assert.deepEqual(cuerpoFinalizacion(base), { afiliado: 5, motivo: "baja" });
+  assert.deepEqual(cuerpoFinalizacion({ ...base, fecha: "2026-03-15", motivo_baja_codigo: "04", motivo_notificado: "03" }), { afiliado: 5, motivo: "baja", fecha: "2026-03-15", motivo_baja_codigo: "04" });
+  assert.deepEqual(cuerpoFinalizacion({ ...base, motivo_baja_codigo: "20", motivo_notificado: "03" }), { afiliado: 5, motivo: "baja", motivo_baja_codigo: "20", motivo_notificado: "03" });
+  assert.equal(MOTIVO_NOTIFICADO, "20");
+});
+
+test("textoSinReglas: un solo texto coherente según haya reglas", () => {
+  assert.match(textoSinReglas(0), /termina la cobertura de inmediato/);
+  assert.doesNotMatch(textoSinReglas(0), /último día del mes/);
+  assert.match(textoSinReglas(3), /último día del mes/);
+  assert.match(textoSinReglas(3), /motivo sin regla configurada/);
+  assert.doesNotMatch(textoSinReglas(3), /de inmediato/);
+});
+
+test("resumenFinPrestacional conserva sus salidas previas", () => {
+  assert.equal(resumenFinPrestacional({}), null);
+  assert.deepEqual(resumenFinPrestacional({ fin_prestacional: "2026-06-30", fin_prestacional_origen: "defecto" }), { fecha: "30/06/2026", regla: "Fin de mes (por defecto)", aviso: "motivo sin regla configurada" });
+  assert.deepEqual(resumenFinPrestacional({ fin_prestacional: "2026-06-30", fin_prestacional_origen: "titular", fin_prestacional_regla: { calculo: "fin_de_mes_mas_n", meses: 3, motivo: "04", motivo_descripcion: "Renuncia" } }), { fecha: "30/06/2026", regla: "Fin de mes + 3 meses (04 · Renuncia)", aviso: "Heredado del titular" });
+});

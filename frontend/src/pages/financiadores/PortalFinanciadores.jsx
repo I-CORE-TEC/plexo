@@ -1,6 +1,9 @@
+import RequisitosSurge from "@/pages/surge/Requisitos";
+import CircuitoApelaciones from "@/pages/surge/CircuitoApelaciones";
+import AuditoriaSurge from "@/pages/surge/Auditoria";
 import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { errorFinanciador, filasDe, opcionesFinanciador, rutaFinanciador } from "@/api/financiadores";
 import { useAuth } from "@/auth/AuthContext";
@@ -17,12 +20,23 @@ import { parametrosConsultaPadron, obtenerColumnasPadron, estadoDerechoPadron } 
 import { ROLES, SECCIONES, accesoFinanciador, itemsFinanciador, puedeAccederSeccionOculta } from "./menuFinanciador";
 import ExportarPadron from "@/components/financiadores/ExportarPadron";
 import { ADMINISTRATIVOS, TIPOS_PLAN } from "@/components/financiadores/padronCampos";
+import { resumenFinCobertura } from "@/lib/finCobertura";
 import { parametrosFicha } from "@/lib/padronNavigation";
+import { aplicarVistaPadron, crearVistaPadron, tieneCriteriosExplicitos } from "@/lib/padronVista";
 import { redirectRetiredNoveltyUrl } from "@/lib/derechosNavigation";
 import Ticketera from "../ticketera/Ticketera";
+import Proveedores from "./Proveedores";
+import Compras from "./Compras";
+import Reintegros from "./reintegros/Reintegros";
+import SeguimientoSurge from "./SeguimientoSurge";
+import { TIPOS_COMPRA } from "./DatosPedidoCompra";
 import ActividadFinanciador from "./ActividadFinanciador";
+import FinalizarAfiliacion from "./FinalizarAfiliacion";
 import FinCoberturaFinanciador from "./FinCoberturaFinanciador";
+import ParametrosAuditoria from "./ParametrosAuditoria.jsx";
+import { AREAS_DICTAMEN, etiquetaDictamen } from "./parametrosAuditoria.js";
 import AutorizacionesFinanciador from "./AutorizacionesFinanciador";
+import AutorizacionesEmitidas from "./AutorizacionesEmitidas.jsx";
 import FacturasFinanciador from "./FacturasFinanciador";
 import DerechosFinanciador from "./DerechosFinanciador";
 import { POR_PAGINA } from "@/api/queries";
@@ -85,7 +99,7 @@ export default function PortalFinanciadores() {
     {organizaciones.isLoading ? <Spinner label="Consultando financiadores…" /> : organizaciones.error ? <ErrorPortal error={organizaciones.error} reintentar={organizaciones.refetch} /> : plataforma && seccion === "catalogo" ? <CatalogoGlobal usuarioId={user.id} /> : organizacion ? seccion === "derechos" ? <DerechosFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : seccion === "usuarios" && organizacion.rol !== "admin" && organizacion.puede_designar_admin_inicial === true && plataforma ? <AdminInicial key={organizacion.id} organizacion={organizacion} onGuardado={async (resultado) => {
       setActivacionInicial(resultado.activacion || null);
       await qc.invalidateQueries({ queryKey: ["financiadores", user.id, "organizaciones"] });
-    }} /> : seccion === "fin-cobertura" ? <><div className="mb-6"><div className="flex items-center gap-2"><h1 className="text-cifra font-bold">Fin de cobertura</h1><Ayuda etiqueta="Ayuda sobre Fin de cobertura">{DESCRIPCIONES["fin-cobertura"]}</Ayuda></div><p className="mt-1 text-sm text-texto-suave">{RESUMENES_SECCION["fin-cobertura"]}</p></div><FinCoberturaFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} scope={["financiadores", user.id, organizacion.id]} /></> : seccion === "tickets" ? <Ticketera key={`${user.id}:${organizacion.id}`} financiadorId={organizacion.id} usuarioId={user.id} ticketId={ticket} base="/financiadores/tickets" /> : seccion === "facturas" ? <FacturasFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : <EspacioFinanciador key={`${user.id}:${organizacion.id}:${seccion}`} organizacion={organizacion} usuarioId={user.id} plataforma={plataforma} tab={seccion} /> : <Card><EstadoVacio titulo={seleccion ? "No tenés acceso al financiador seleccionado" : "Todavía no tenés un financiador asignado"} detalle={seleccion && lista.length ? "Elegí un financiador disponible en el directorio." : "El administrador de tu organización puede habilitar tu acceso."} /></Card>}
+    }} /> : seccion === "fin-cobertura" ? <><div className="mb-6"><div className="flex items-center gap-2"><h1 className="text-cifra font-bold">Fin de cobertura</h1><Ayuda etiqueta="Ayuda sobre Fin de cobertura">{DESCRIPCIONES["fin-cobertura"]}</Ayuda></div><p className="mt-1 text-sm text-texto-suave">{RESUMENES_SECCION["fin-cobertura"]}</p></div><FinCoberturaFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} scope={["financiadores", user.id, organizacion.id]} /></> : seccion === "parametros-auditoria" ? <><div className="mb-6"><div className="flex items-center gap-2"><h1 className="text-cifra font-bold">Parámetros de auditoría</h1><Ayuda etiqueta="Ayuda sobre Parámetros de auditoría">{DESCRIPCIONES["parametros-auditoria"]}</Ayuda></div><p className="mt-1 text-sm text-texto-suave">{RESUMENES_SECCION["parametros-auditoria"]}</p></div><ParametrosAuditoria key={`${user.id}:${organizacion.id}`} organizacion={organizacion} scope={["financiadores", user.id, organizacion.id]} /></> : seccion === "tickets" ? <Ticketera key={`${user.id}:${organizacion.id}`} organizacion={{ tipo: "financiador", id: organizacion.id }} usuarioId={user.id} ticketId={ticket} base="/financiadores/tickets" /> : seccion === "requisitos-surge" ? <RequisitosSurge key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : seccion === "apelaciones-surge" ? <CircuitoApelaciones key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : seccion === "auditoria-surge" ? <AuditoriaSurge key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : seccion === "recuperos-surge" ? <SeguimientoSurge key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : seccion === "compras" ? <Compras key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : seccion === "reintegros" ? <Reintegros key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : seccion === "proveedores" ? <Proveedores key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : seccion === "facturas" ? <FacturasFinanciador key={`${user.id}:${organizacion.id}`} organizacion={organizacion} usuarioId={user.id} /> : <EspacioFinanciador key={`${user.id}:${organizacion.id}:${seccion}`} organizacion={organizacion} usuarioId={user.id} plataforma={plataforma} tab={seccion} /> : <Card><EstadoVacio titulo={seleccion ? "No tenés acceso al financiador seleccionado" : "Todavía no tenés un financiador asignado"} detalle={seleccion && lista.length ? "Elegí un financiador disponible en el directorio." : "El administrador de tu organización puede habilitar tu acceso."} /></Card>}
   </div>;
   if (plataforma) return <Shell plataforma>{cuerpo}</Shell>;
   return <Shell financiador={{
@@ -114,6 +128,10 @@ function AdminInicial({ organizacion, onGuardado }) {
 function CatalogoGlobal({ usuarioId }) {
   const [pagina, setPagina] = useState(1);
   const [crear, setCrear] = useState(false);
+  const [clasificar, setClasificar] = useState(null);
+  const opcionesTipo = Object.entries(TIPOS_COMPRA).map(([id, nombre]) => ({ id, nombre }));
+  const campoTipo = (valor = "") => ({ name: "tipo_producto_compra", label: "Producto de compra",
+    default: valor, options: opcionesTipo, empty: "Sin clasificar" });
   const consulta = useQuery({
     queryKey: ["catalogo-comun", usuarioId, pagina],
     queryFn: () => api.get(`/financiadores/catalogo-comun/?page=${pagina}`),
@@ -126,9 +144,14 @@ function CatalogoGlobal({ usuarioId }) {
   }, [consulta.error, consulta.isSuccess, pagina, total]);
   return <Card className="overflow-hidden">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-division p-4"><p className="text-sm text-texto-debil">Prestaciones compartidas por hospitales y financiadores.</p><Button onClick={() => setCrear(true)}>Nueva prestación común</Button></div>
-    {consulta.isLoading ? <Spinner label="Cargando catálogo…" /> : consulta.error ? <div className="p-4"><ErrorPortal error={consulta.error} reintentar={consulta.refetch} /></div> : filas.length === 0 ? <EstadoVacio titulo="El catálogo común todavía está vacío" detalle="Agregá una prestación para que los hospitales puedan vincularla." /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-superficie-2 text-texto-debil"><tr><th className="px-4 py-3" scope="col">Código</th><th className="px-4 py-3" scope="col">Prestación</th><th className="px-4 py-3" scope="col">Categoría</th></tr></thead><tbody>{filas.map((item) => <tr key={item.id} className="border-t border-division"><td className="px-4 py-3 font-mono">{item.codigo}</td><td className="px-4 py-3">{item.nombre}</td><td className="px-4 py-3">{item.categoria}</td></tr>)}</tbody></table></div>}
+    {consulta.isLoading ? <Spinner label="Cargando catálogo…" /> : consulta.error ? <div className="p-4"><ErrorPortal error={consulta.error} reintentar={consulta.refetch} /></div> : filas.length === 0 ? <EstadoVacio titulo="El catálogo común todavía está vacío" detalle="Agregá una prestación para que los hospitales puedan vincularla." /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-superficie-2 text-texto-debil"><tr><th className="px-4 py-3" scope="col">Código</th><th className="px-4 py-3" scope="col">Prestación</th><th className="px-4 py-3" scope="col">Categoría</th><th className="px-4 py-3" scope="col">Producto de compra</th></tr></thead><tbody>{filas.map((item) => <tr key={item.id} className="border-t border-division"><td className="px-4 py-3 font-mono">{item.codigo}</td><td className="px-4 py-3">{item.nombre}</td><td className="px-4 py-3">{item.categoria}</td><td className="px-4 py-3">
+      {TIPOS_COMPRA[item.tipo_producto_compra] || "Sin clasificar"} <Button size="sm" variant="ghost"
+        aria-label={`Clasificar ${item.nombre}`} onClick={() => setClasificar(item)}>Editar</Button></td></tr>)}</tbody></table></div>}
     {!consulta.error && !consulta.isLoading && <div className="flex items-center justify-between border-t border-division p-3 text-sm"><span>{plural(total, "prestación", "prestaciones")} · {total ? `Página ${pagina}` : "Sin páginas"}</span><div className="flex gap-2"><Button size="sm" variant="ghost" disabled={pagina === 1 || consulta.isFetching} onClick={() => setPagina(pagina - 1)}>Anterior</Button><Button size="sm" variant="ghost" disabled={!consulta.data?.next || consulta.isFetching} onClick={() => setPagina(pagina + 1)}>Siguiente</Button></div></div>}
-    {crear && <FormularioPortal titulo="Nueva prestación común" campos={[{ name: "codigo", label: "Código", maxLength: 60, required: true }, { name: "nombre", label: "Prestación", maxLength: 160, required: true }, { name: "categoria", label: "Categoría", maxLength: 80, required: true }]} guardar={(body) => api.post("/financiadores/catalogo-comun/", body)} onClose={() => setCrear(false)} onGuardado={async () => { await consulta.refetch(); setCrear(false); }} />}
+    {crear && <FormularioPortal titulo="Nueva prestación común" campos={[{ name: "codigo", label: "Código", maxLength: 60, required: true }, { name: "nombre", label: "Prestación", maxLength: 160, required: true }, { name: "categoria", label: "Categoría", maxLength: 80, required: true }, campoTipo()]} guardar={(body) => api.post("/financiadores/catalogo-comun/", body)} onClose={() => setCrear(false)} onGuardado={async () => { await consulta.refetch(); setCrear(false); }} />}
+    {clasificar && <FormularioPortal titulo={`Clasificar ${clasificar.nombre}`} campos={[campoTipo(clasificar.tipo_producto_compra)]}
+      guardar={(body) => api.patch(`/financiadores/catalogo-comun/${clasificar.id}/tipo-compra/`, { tipo_producto_compra: body.tipo_producto_compra || "" })}
+      onClose={() => setClasificar(null)} onGuardado={async () => { await consulta.refetch(); setClasificar(null); }} />}
   </Card>;
 }
 
@@ -144,7 +167,7 @@ function EspacioFinanciador({ organizacion, usuarioId, plataforma, tab }) {
   const planes = useQuery({ queryKey: [...scope, "opciones-planes"], queryFn: () => opcionesFinanciador(organizacion.id, "planes"), gcTime: 0 });
   const catalogo = useQuery({ queryKey: [...scope, "catalogo"], queryFn: () => opcionesFinanciador(organizacion.id, "catalogo"), gcTime: 0 });
   const resumen = useQuery({ queryKey: [...scope, "resumen"], queryFn: () => api.get(rutaFinanciador(organizacion.id, "resumen")), enabled: tab !== "inicio", gcTime: 0 });
-  const puedeCrear = tab === "catalogo" ? plataforma : !["inicio", "actividad", "aranceles", "autorizaciones", "fin-cobertura"].includes(tab) && (["padron", "consumos"].includes(tab) ? operador : admin);
+  const puedeCrear = tab === "catalogo" ? plataforma : !["inicio", "actividad", "aranceles", "autorizaciones", "autorizaciones-emitidas", "fin-cobertura"].includes(tab) && (["padron", "consumos"].includes(tab) ? operador : admin);
   const titulos = { planes: "Nuevo plan", reglas: "Nueva regla de cobertura", padron: "Registrar afiliación", consumos: "Registrar consumo externo", convenios: "Proponer convenio", usuarios: "Invitar usuario", catalogo: "Nueva prestación común" };
   async function actualizado(texto, resultado) {
     await Promise.all([qc.invalidateQueries({ queryKey: scope }), qc.invalidateQueries({ queryKey: ["financiador", usuarioId, organizacion.id] })]);
@@ -164,7 +187,7 @@ function EspacioFinanciador({ organizacion, usuarioId, plataforma, tab }) {
     <section aria-label={titulo}>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-2"><h1 className="text-cifra font-bold">{tituloVisual}</h1><Ayuda etiqueta={`Ayuda sobre ${titulo}`}>{DESCRIPCIONES[tab]}</Ayuda></div><p className="mt-1 text-sm text-texto-suave">{RESUMENES_SECCION[tab]}</p></div>{puedeCrear && <div className="flex flex-wrap gap-2">{["padron", "consumos"].includes(tab) && <Button variant="secondary" onClick={() => setModal("importar")}>Importar Excel</Button>}{tab === "padron" ? <Button onClick={() => navigate(`/financiadores/padron/nuevo?${parametrosFicha(parametros, organizacion.id, Number(parametros.get("page") || 1))}`)}>{titulos[tab]}</Button> : <Button onClick={() => setModal("crear")}>{titulos[tab]}</Button>}</div>}</div>
       {errorOpciones && <ErrorPortal error={errorOpciones} reintentar={() => { planes.refetch(); catalogo.refetch(); }} />}
-      {tab === "autorizaciones" ? <AutorizacionesFinanciador organizacion={organizacion} scope={scope} /> : tab === "actividad" ? <ActividadFinanciador organizacion={organizacion} scope={scope} /> : <ListaPortal key={tab} recurso={tab} organizacion={organizacion} scope={scope} admin={admin} operador={operador} plataforma={plataforma} planes={planes.data || []} catalogo={catalogo.data || []} actualizado={actualizado} />}
+      {tab === "autorizaciones" ? <AutorizacionesFinanciador organizacion={organizacion} scope={scope} /> : tab === "autorizaciones-emitidas" ? <AutorizacionesEmitidas organizacion={organizacion} scope={scope} /> : tab === "actividad" ? <ActividadFinanciador organizacion={organizacion} scope={scope} /> : <ListaPortal key={tab} recurso={tab} organizacion={organizacion} scope={scope} admin={admin} operador={operador} plataforma={plataforma} planes={planes.data || []} catalogo={catalogo.data || []} actualizado={actualizado} />}
     </section>
     {modal === "crear" && <CrearRegistro recurso={tab} organizacion={organizacion} scope={scope} planes={planes} catalogo={catalogo} titulo={titulos[tab]} onClose={() => setModal(null)} onGuardado={async (resultado) => { if (resultado?.activacion) setActivacion(resultado.activacion); await actualizado("Registro guardado."); }} />}
     {modal === "importar" && <ImportacionFinanciador usuarioId={usuarioId} organizacion={organizacion} tipo={tab} scope={scope} onClose={() => setModal(null)} onAplicado={() => Promise.all([qc.invalidateQueries({ queryKey: scope }), qc.invalidateQueries({ queryKey: ["financiador", usuarioId, organizacion.id] })])} />}
@@ -220,6 +243,7 @@ function InicioFinanciador({ organizacion, scope, plataforma }) {
 }
 
 const DESCRIPCIONES = {
+  "autorizaciones-emitidas": "Comprobantes de autorización emitidos al cerrar las solicitudes aprobadas. Permiten a Liquidaciones consultar número, prestador, prestaciones, cantidad y vigencia, y descargar el PDF.",
   autorizaciones: "Solicitudes enviadas por los hospitales. Resolver requiere un permiso explícito; aprobar habilita una prestación sin registrarla como realizada ni aceptar un copago.",
   planes: "Administrá los planes que asignás a tus afiliados. Cada plan conserva su código para las cargas masivas. Desactivar un plan impide nuevas asignaciones y conserva las existentes.",
   reglas: "Indicá el porcentaje cubierto y, cuando corresponda, el cupo mensual o anual. Las nuevas vigencias conservan el historial anterior.",
@@ -229,6 +253,7 @@ const DESCRIPCIONES = {
   actividad: `Reservas y prestaciones de tus afiliados registradas por hospitales de ${NOMBRE_SISTEMA}. Sin relación vigente, sólo se muestran operaciones históricas pendientes de resolución. Las discrepancias conservan las decisiones previas y requieren revisión administrativa.`,
   "fin-cobertura": "Define hasta cuándo sigue cubierto un afiliado dado de baja, según el motivo de baja (tabla 02) y su régimen. Cada cambio crea una versión nueva y conserva el historial; las bajas anteriores mantienen la regla que tenían. Sólo la administración del financiador puede editarla.",
   convenios: "Los convenios habilitan la relación con cada hospital. La contraparte debe aceptar la propuesta.",
+  "parametros-auditoria": "Plazos y vigencias del circuito de autorizaciones, listas de motivos, contratos capitados, zonas de prestadores y el nomenclador prestacional. Sólo la administración del financiador puede modificarlos; el resto del equipo los consulta.",
   usuarios: "Cada acceso pertenece a esta organización. El rol determina qué puede consultar o modificar la persona.",
   catalogo: "Catálogo compartido por todos los financiadores y hospitales. La plataforma administra su identidad; cada hospital conserva sus aranceles.",
 };
@@ -239,10 +264,12 @@ const RESUMENES_SECCION = {
   aranceles: "Precios de las prestaciones en hospitales con convenio vigente. El arancel acordado reemplaza al general.",
   padron: "Afiliaciones registradas. Las importaciones incrementales no dan de baja las afiliaciones omitidas.",
   consumos: "Prestaciones recibidas fuera de la red que se descuentan del cupo disponible.",
+  "autorizaciones-emitidas": "Comprobantes de autorización emitidos, para consulta de Liquidaciones.",
   autorizaciones: "Solicitudes de los hospitales para prestaciones que requieren autorización previa.",
   actividad: "Reservas, prestaciones realizadas y liberaciones en hospitales de la red.",
   "fin-cobertura": "Reglas que fijan hasta cuándo sigue cubierto un afiliado tras su baja, con historial de cambios.",
   convenios: "Acuerdos con hospitales de la red y su estado actual.",
+  "parametros-auditoria": "Configuración del circuito de autorización de este financiador.",
   usuarios: "Personas que operan en nombre de esta organización.",
   catalogo: "Prestaciones compartidas de la red.",
 };
@@ -270,6 +297,46 @@ function EnlaceActivacion({ ruta, onClose }) {
 
 function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma, planes, catalogo, actualizado }) {
   const [parametros, setParametros] = useSearchParams();
+  const location = useLocation();
+  const { simulacion } = useAuth();
+  const qc = useQueryClient();
+  const simulando = Boolean(simulacion);
+  const [estadoVista, setEstadoVista] = useState("");
+  const [guardandoVista, setGuardandoVista] = useState(false);
+  const guardandoVistaRef = useRef(false);
+  const inicioVista = useRef({ key: location.key, parametros: parametros.toString(), explicita: recurso === "padron" && tieneCriteriosExplicitos(parametros) });
+  const hidratacionAplicada = useRef(false);
+  const interaccionUsuario = useRef(inicioVista.current.explicita);
+  if (location.key !== inicioVista.current.key || parametros.toString() !== inicioVista.current.parametros) interaccionUsuario.current = true;
+  const preferenciaHabilitada = recurso === "padron" && !simulando && !interaccionUsuario.current;
+  const [vistaListaResuelta, setVistaListaResuelta] = useState(!preferenciaHabilitada);
+  const preferencia = useQuery({
+    queryKey: [...scope, "padron-vista", simulando ? "simulacion" : "real"],
+    queryFn: () => api.get(rutaFinanciador(organizacion.id, "padron/vista")),
+    enabled: preferenciaHabilitada,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const filtrosConfig = useQuery({
+    queryKey: [...scope, "padron-filtros", simulando ? "simulacion" : "real"],
+    queryFn: () => api.get(rutaFinanciador(organizacion.id, "padron/filtros")),
+    enabled: recurso === "padron",
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const restaurandoVista = preferenciaHabilitada && (!preferencia.isFetchedAfterMount || !vistaListaResuelta);
+  useEffect(() => {
+    if (!preferenciaHabilitada || interaccionUsuario.current) {
+      setVistaListaResuelta(true);
+      return;
+    }
+    if (!preferencia.isFetchedAfterMount || hidratacionAplicada.current) return;
+    hidratacionAplicada.current = true;
+    if (!preferencia.isError && preferencia.data?.columnas) setParametros(aplicarVistaPadron(parametros, preferencia.data), { replace: true });
+    setVistaListaResuelta(true);
+  }, [preferenciaHabilitada, preferencia.isFetchedAfterMount, preferencia.isError, preferencia.data, parametros, setParametros]);
   const filtrosIniciales = useRef(true);
   const planFiltro = ["reglas", "padron"].includes(recurso) ? parametros.get("plan") || "" : "";
   const estadoFiltro = recurso === "padron" ? estadoDerechoPadron(parametros) : "";
@@ -299,11 +366,16 @@ function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma
   const [vigencia, setVigencia] = useState(null);
   const [filtrosPendientes, setFiltrosPendientes] = useState(false);
   useEffect(() => { setFiltrosPendientes(false); }, [organizacion.id, recurso]);
+  function actualizarFiltrosPendientes(pendientes) {
+    // El borrador ya expresa una decisión aunque todavía no haya llegado a la URL.
+    if (pendientes) interaccionUsuario.current = true;
+    setFiltrosPendientes(pendientes);
+  }
   const query = recurso === "padron" ? parametrosConsultaPadron(parametros) : new URLSearchParams({ page, search: buscar, page_size: POR_PAGINA });
   if (planFiltro) query.set("plan", planFiltro);
   if (convenioFiltro) query.set("estado", convenioFiltro);
   if (recurso === "padron") query.set("columnas", obtenerColumnasPadron(parametros).join(","));
-  const consulta = useQuery({ queryKey: [...scope, recurso, query.toString()], queryFn: () => api.get(`${rutaFinanciador(organizacion.id, recurso)}?${query}`), gcTime: 0 });
+  const consulta = useQuery({ queryKey: [...scope, recurso, query.toString()], queryFn: () => api.get(`${rutaFinanciador(organizacion.id, recurso)}?${query}`), gcTime: 0, enabled: !restaurandoVista });
   const filas = filasDe(consulta.data);
   const total = consulta.data?.count ?? filas.length;
   const paginas = Math.max(1, Math.ceil(total / (Number(query.get("page_size")) || POR_PAGINA)));
@@ -343,24 +415,41 @@ function ListaPortal({ recurso, organizacion, scope, admin, operador, plataforma
   }
   return <>{recurso === "convenios" && <div aria-label="Estado de convenios" className="mb-4 flex flex-wrap gap-5 border-b border-division">{[["activo", "Vigentes"], ["propuesto", "Propuestos"], ["cerrado", "Cerrados"], ["todos", "Todos"]].map(([valor, etiqueta]) => <button key={valor} type="button" aria-pressed={convenioFiltro === valor} onClick={() => cambiarFiltro("estado", valor)} className={`border-b-2 pb-3 text-sm font-medium ${convenioFiltro === valor ? "border-accent text-accent" : "border-transparent text-texto-suave hover:text-texto"}`}>{etiqueta}</button>)}</div>}
     {["consumos", "aranceles", "catalogo"].includes(recurso) && <form className="mb-6 flex flex-wrap items-center gap-3" onSubmit={buscarRegistros}><div className="min-w-[14rem] flex-1"><Input aria-label={recurso === "aranceles" ? "Buscar por hospital o prestación" : recurso === "catalogo" ? "Buscar por nombre o código" : "Buscar consumo"} placeholder={recurso === "aranceles" ? "Buscar por hospital o prestación" : recurso === "catalogo" ? "Buscar por nombre o código" : "Buscar consumo"} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></div><Button variant="secondary" type="submit">Buscar</Button></form>}
-    {recurso === "padron" ? <PadronTabla key={organizacion.id} filas={filas} total={total} paginas={paginas} estado={{ cargando: consulta.isLoading, refrescando: consulta.isFetching, error: consulta.error, reintentar: consulta.refetch }} parametros={parametros} onParametrosChange={setParametros} onFiltrosPendientesChange={setFiltrosPendientes} planes={planes} fichaHref={(fila) => `/financiadores/padron/${fila.id}?${fichaQuery}`} renderAcciones={columnas.find((col) => col.key === "acciones")?.render} barra={<ExportarPadron key={organizacion.id} organizacion={organizacion} query={query} total={total} consultando={consulta.isFetching} filtrosPendientes={filtrosPendientes} errorConsulta={consulta.error} />} /> : <Card className="overflow-hidden">
+    {recurso === "padron" ? <PadronTabla key={organizacion.id} filas={filas} total={total} paginas={paginas} estado={{ cargando: restaurandoVista || consulta.isLoading, refrescando: consulta.isFetching, error: consulta.error, reintentar: consulta.refetch }} parametros={parametros} onParametrosChange={setParametros} onFiltrosPendientesChange={actualizarFiltrosPendientes} planes={planes} filtrosConfig={filtrosConfig.isError ? undefined : filtrosConfig.data} fichaHref={(fila) => `/financiadores/padron/${fila.id}?${fichaQuery}`} renderAcciones={columnas.find((col) => col.key === "acciones")?.render} guardarVista={async () => {
+      if (guardandoVistaRef.current || simulando || filtrosPendientes || restaurandoVista) return;
+      guardandoVistaRef.current = true;
+      setGuardandoVista(true);
+      setEstadoVista("");
+      try {
+        const vista = crearVistaPadron(parametros);
+        const resultado = await api.put(rutaFinanciador(organizacion.id, "padron/vista"), vista);
+        qc.setQueryData([...scope, "padron-vista", "real"], resultado || vista);
+        setEstadoVista("Vista guardada.");
+      } catch {
+        setEstadoVista("No se pudo guardar la vista. Intentá de nuevo.");
+      } finally {
+        guardandoVistaRef.current = false;
+        setGuardandoVista(false);
+      }
+    }} puedeGuardarVista={!simulando && !filtrosPendientes && !restaurandoVista && !guardandoVista} estadoVista={guardandoVista ? "Guardando vista…" : estadoVista} barra={<ExportarPadron key={organizacion.id} organizacion={organizacion} query={query} total={total} consultando={consulta.isFetching} filtrosPendientes={filtrosPendientes} errorConsulta={consulta.error} />} /> : <Card className="overflow-hidden">
     {recurso === "reglas" && <div className="border-b border-division p-4"><Field label="Plan"><Select value={planFiltro} onChange={(e) => cambiarFiltro("plan", e.target.value)}><option value="">Todos los planes</option>{planes.map((plan) => <option key={plan.id} value={plan.id}>{plan.nombre}</option>)}</Select></Field></div>}
     {error && <div className="p-4"><ErrorPortal error={error} /></div>}
     {consulta.isLoading ? <Spinner label="Cargando registros…" /> : consulta.error ? <div className="p-4"><ErrorPortal error={consulta.error} reintentar={consulta.refetch} /></div> : filas.length === 0 ? <EstadoVacio titulo={buscar ? "No hay resultados para esta búsqueda" : "Todavía no hay registros"} detalle={buscar ? (recurso === "aranceles" ? "Probá con otro hospital o prestación." : "Probá con otro documento, número o nombre.") : recurso === "aranceles" ? "Se mostrarán las prestaciones vinculadas de los hospitales con convenio activo." : VACIOS_PORTAL[recurso] || "Los registros de esta sección aparecerán acá."} /> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-division bg-superficie-2 text-texto-debil"><tr>{columnas.map((col) => <th key={col.key} scope="col" className="whitespace-nowrap px-4 py-3 font-semibold">{col.label}</th>)}</tr></thead><tbody>{filas.map((fila) => <tr key={recurso === "aranceles" ? `${fila.convenio}:${fila.id}` : fila.id} className="border-b border-division last:border-0">{columnas.map((col) => <td key={col.key} className="px-4 py-3 align-top">{col.render ? col.render(fila) : fila[col.key] ?? "—"}</td>)}</tr>)}</tbody></table></div>}
     {!consulta.error && !consulta.isLoading && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-division px-4 py-3"><span className="text-sm text-texto-debil">{plural(total, "registro", "registros")} · {total === 0 ? "Sin páginas" : `Página ${page} de ${paginas}`}</span><div className="flex gap-2"><Button size="sm" variant="ghost" disabled={total === 0 || page === 1 || consulta.isFetching} onClick={() => setPage((p) => p - 1)}>Anterior</Button><Button size="sm" variant="ghost" disabled={total === 0 || !consulta.data?.next || consulta.isFetching} onClick={() => setPage((p) => p + 1)}>Siguiente</Button></div></div>}
   </Card>}{correccion && <FormularioPortal titulo="Corregir consumo externo" descripcion={`La cantidad correcta reemplaza el efecto del consumo ${correccion.id}. El registro original y su motivo se conservan. Cero anula su cantidad consumida.`} campos={[{ name: "cantidad", label: "Cantidad correcta", type: "number", min: 0, max: 100000, step: 1, numeric: true, required: true }, { name: "motivo", label: "Motivo de corrección", maxLength: 255, required: true }]} guardar={(body) => api.post(rutaFinanciador(organizacion.id, "corregir-consumo"), { consumo: correccion.id, ...body })} onClose={() => setCorreccion(null)} onGuardado={async () => { setCorreccion(null); await actualizado("Corrección registrada. Se conservó el consumo original."); }} />}
   {identidad && <EditarFichaPadron key={`${organizacion.id}:${identidad.id}`} afiliado={identidad.id} organizacion={organizacion} usuarioId={scope[1]} parametros={parametros} plataforma={plataforma} onClose={() => setIdentidad(null)} />}
-  {usuario && <FormularioPortal titulo="Cambiar acceso al financiador" descripcion="El cambio se aplica sólo a esta organización. Se conserva la contraseña del usuario." campos={[{ name: "email", label: "Correo electrónico", default: usuario.email, readOnly: true, required: true }, { name: "nombre", label: "Nombre y apellido", default: usuario.nombre || "", required: true }, { name: "rol", label: "Rol", default: usuario.rol, options: Object.entries(ROLES).map(([id, nombre]) => ({ id, nombre })), required: true }, { name: "activo", boolean: true, default: usuario.activo !== false, render: (value, onChange) => <Checkbox label="Acceso activo a este financiador" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /> }, campoPermisoAutorizaciones(usuario.resuelve_autorizaciones), ...camposPermisosPadron(organizacion, usuario), ...camposAuditoriaMedica(organizacion, usuario)]} guardar={(body) => api.post(rutaFinanciador(organizacion.id, "usuarios"), body)} onClose={() => setUsuario(null)} onGuardado={async (resultado) => { setUsuario(null); await actualizado("Acceso actualizado.", resultado); }} />}
-  {vigencia && <EditarVigencia {...vigencia} planes={planes} guardar={(body) => api.post(rutaFinanciador(organizacion.id, vigencia.accion), body)} onClose={() => setVigencia(null)} onGuardado={async () => { setVigencia(null); await actualizado("Vigencia actualizada. Se conservaron los registros anteriores."); }} />}</>;
+  {usuario && <FormularioPortal titulo="Cambiar acceso al financiador" descripcion="El cambio se aplica sólo a esta organización. Se conserva la contraseña del usuario." campos={[{ name: "email", label: "Correo electrónico", default: usuario.email, readOnly: true, required: true }, { name: "nombre", label: "Nombre y apellido", default: usuario.nombre || "", required: true }, { name: "rol", label: "Rol", default: usuario.rol, options: Object.entries(ROLES).map(([id, nombre]) => ({ id, nombre })), required: true }, { name: "activo", boolean: true, default: usuario.activo !== false, render: (value, onChange) => <Checkbox label="Acceso activo a este financiador" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /> }, campoPermisoAutorizaciones(usuario.resuelve_autorizaciones), ...camposPermisosPadron(organizacion, usuario), ...camposAuditoriaMedica(organizacion, usuario), ...camposDesignacionesCircuito(organizacion, usuario), ...camposDesignacionesReintegros(organizacion, usuario), ...camposTesoreria(organizacion, usuario), ...camposPerfilCompras(organizacion, usuario)]} guardar={(body) => api.post(rutaFinanciador(organizacion.id, "usuarios"), organizacion.gestiona_permisos_padron && usuario.perfil_compras
+    ? { ...body, perfil_compras: body.perfil_compras || "" } : body)} onClose={() => setUsuario(null)} onGuardado={async (resultado) => { setUsuario(null); await actualizado("Acceso actualizado.", resultado); }} />}
+  {vigencia && <EditarVigencia {...vigencia} organizacion={organizacion} planes={planes} guardar={(body) => api.post(rutaFinanciador(organizacion.id, vigencia.accion), body)} onClose={() => setVigencia(null)} onGuardado={async () => { setVigencia(null); await actualizado("Vigencia actualizada. Se conservaron los registros anteriores."); }} />}</>;
 }
 
-export function EditarVigencia({ accion, fila, planes = [], guardar, onClose, onGuardado }) {
+export function EditarVigencia({ accion, fila, organizacion, planes = [], guardar, onClose, onGuardado }) {
   const activos = planes.filter((plan) => plan.activo !== false);
   const motivo = { name: "motivo", label: "Motivo", maxLength: 255, required: true };
+  if (accion === "finalizar-afiliacion") return <FinalizarAfiliacion fila={fila} organizacion={organizacion} guardar={guardar} onClose={onClose} onGuardado={onGuardado} />;
   const configuracion = {
     "plazo-autorizacion": { titulo: "Plazo de respuesta a autorizaciones", descripcion: "Se aplica a nuevas solicitudes de este convenio. Las solicitudes existentes conservan su vencimiento; dejarlo vacío no genera vencimientos automáticos.", campos: [{ name: "plazo_autorizacion_horas", label: "Plazo de respuesta (horas)", default: fila.plazo_autorizacion_horas ?? "", type: "number", numeric: true, min: 1, max: 8760, step: 1 }, motivo], id: { convenio: fila.id }, confirmacion: "Guardar plazo" },
     "editar-plan": { titulo: `Editar plan ${fila.codigo}`, descripcion: "El código se conserva. Un plan inactivo no puede asignarse a nuevas afiliaciones ni casos; las asignaciones existentes se mantienen.", campos: [campoTipoPlan(fila.tipo), { name: "nombre", label: "Nombre del plan", default: fila.nombre, maxLength: 160, required: true }, { name: "activo", boolean: true, default: fila.activo !== false, render: (value, onChange) => <Checkbox label="Plan activo para nuevas asignaciones" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} /> }, motivo], id: { plan: fila.id }, confirmacion: "Guardar plan" },
-    "finalizar-afiliacion": { titulo: "Finalizar afiliación", descripcion: `${fila.numero} · ${fila.nombre}. El fin prestacional se calcula con las reglas de fin de cobertura a partir de la fecha de baja; si no se indica, rige desde ahora. Se conservan identidad, cupos consumidos, reservas y cargos registrados. No genera deuda automática al paciente.`, campos: [{ name: "fecha", label: "Fecha de baja", type: "date", max: HOY(), omitirVacio: true }, { name: "motivo_baja_codigo", label: "Motivo de baja (tabla 02)", maxLength: 40, omitirVacio: true }, { name: "motivo_notificado", label: "Motivo notificado (sólo motivo 20)", maxLength: 40, omitirVacio: true }, motivo], id: { afiliado: fila.id }, confirmacion: "Confirmar finalización" },
     "reactivar-afiliacion": { titulo: "Reactivar afiliación", descripcion: `${fila.numero} · ${fila.nombre}. La afiliación volverá a estar vigente desde hoy. Se conservan la identidad y los consumos anteriores del período; el cupo no se reinicia. Elegí un plan activo o continuá sin plan.`, campos: [{ name: "plan", label: "Plan", options: activos, default: activos.some((p) => p.id === fila.plan) ? fila.plan : "", numeric: true, empty: "Sin plan" }, motivo], id: { afiliado: fila.id }, confirmacion: "Confirmar reactivación" },
     "cerrar-convenio": { titulo: "Cerrar convenio", descripcion: `${fila.institucion_nombre || fila.financiador_nombre || "Convenio"}. El cierre rige desde ahora: las nuevas evaluaciones quedan sin cobertura por este convenio. Se conservan reservas y cargos anteriores. No genera deuda automática al paciente. Se puede proponer un nuevo convenio posteriormente.`, campos: [motivo], id: { convenio: fila.id }, confirmacion: "Confirmar cierre" },
     "rechazar-convenio": { titulo: "Rechazar propuesta de convenio", descripcion: `${fila.institucion_nombre || fila.financiador_nombre || "Convenio"}. La propuesta no habilitará cobertura. Quedará registrada con el motivo del rechazo y se podrá proponer otro convenio.`, campos: [motivo], id: { convenio: fila.id }, confirmacion: "Confirmar rechazo" },
@@ -377,6 +466,38 @@ function camposAuditoriaMedica(organizacion, miembro = {}) {
   if (organizacion.gestiona_permisos_padron !== true) return [];
   return [{ name: "auditoria_medica", boolean: true, default: miembro.auditoria_medica === true,
     render: (checked, onChange) => <div className="flex items-center gap-2"><Checkbox label="Designar para Auditoría Médica de este financiador" checked={Boolean(checked)} onChange={(event) => onChange(event.target.checked)} /><Ayuda>Designación independiente del rol y de resolver autorizaciones. Configura el acceso a futuras prescripciones; este módulo todavía no permite consultarlas. No habilita historia clínica.</Ayuda></div> }];
+}
+
+const DESIGNACIONES_CIRCUITO = [["auditoria_administrativa", "Auditoría Administrativa"], ["auditoria_odontologica", "Auditoría Odontológica"], ["auditoria_servicio_social", "Servicio Social"], ["auditoria_gerencia", "Gerencia (autorizaciones)"]];
+
+// Áreas propias de Reintegros (#508); la auditoría reutiliza las del circuito.
+const DESIGNACIONES_REINTEGROS = [["reintegros_mesa", "Mesa de reintegros", "El módulo se habilita para los afiliados cuando alguien activo tiene esta designación."],
+  ["reintegros_autorizacion", "Autorización de reintegros", "Autoriza los reintegros ya auditados y genera el documento."],
+  ["reintegros_liquidacion", "Liquidación de reintegros", "Valoriza el reintegro y lo pasa a Tesorería."]];
+
+function camposDesignacionesReintegros(organizacion, miembro = {}) {
+  if (organizacion.gestiona_permisos_padron !== true) return [];
+  return DESIGNACIONES_REINTEGROS.map(([name, label, detalle]) => ({ name, boolean: true, default: miembro[name] === true,
+    render: (checked, onChange) => <div className="flex items-center gap-2"><Checkbox label={`Designar para ${label}`} checked={Boolean(checked)} onChange={(event) => onChange(event.target.checked)} /><Ayuda>{detalle} No necesita «Resuelve autorizaciones»: para actuar hace falta el rol Administración u Operación. Auditoría Administrativa, Médica y Gerencia se usan también en Reintegros y sí necesitan «Resuelve autorizaciones».</Ayuda></div> }));
+}
+
+function camposDesignacionesCircuito(organizacion, miembro = {}) {
+  if (organizacion.gestiona_permisos_padron !== true) return [];
+  return DESIGNACIONES_CIRCUITO.map(([name, label]) => ({ name, boolean: true, default: miembro[name] === true,
+    render: (checked, onChange) => <div className="flex items-center gap-2"><Checkbox label={`Designar para ${label}`} checked={Boolean(checked)} onChange={(event) => onChange(event.target.checked)} /><Ayuda>Designación independiente del rol. La lectura clínica de la prescripción aplica sólo a Médica, Odontológica y Servicio Social. Para actuar en cualquier área también hace falta «Resuelve autorizaciones».</Ayuda></div> }));
+}
+
+function camposTesoreria(organizacion, miembro = {}) {
+  if (organizacion.gestiona_permisos_padron !== true) return [];
+  return [{ name: "tesoreria_proveedores", boolean: true, default: miembro.tesoreria_proveedores === true,
+    render: (checked, onChange) => <Checkbox label="Designar para Tesorería de proveedores"
+      checked={Boolean(checked)} onChange={(e) => onChange(e.target.checked)} /> }];
+}
+
+function camposPerfilCompras(organizacion, miembro = {}) {
+  if (organizacion.gestiona_permisos_padron !== true) return [];
+  return [{ name: "perfil_compras", label: "Perfil de Compras", default: miembro.perfil_compras || "", empty: "Sin designar",
+    options: [{ id: "operador", nombre: "Operador de Compras" }, { id: "jefe", nombre: "Jefe de Compras" }, { id: "gerencia", nombre: "Gerencia" }] }];
 }
 
 function campoTipoPlan(valor = "") {
@@ -400,11 +521,11 @@ function columnasDe(recurso, planes, catalogo, financiadorId, fichaQuery) {
       { key: "arancel", label: "Se aplica", render: (r) => r.estado !== "vigente" ? <Badge tone="amber">{({ sin_cobro: "Sin cobro", arancel_pendiente: "Arancel pendiente", politica_pendiente: "Política pendiente" })[r.estado] || r.estado}</Badge> : <Badge tone={r.origen_arancel === "acordado_financiador" ? "info" : "gray"}>{r.origen_arancel === "acordado_financiador" ? "Acordado" : "General"}</Badge> },
     ],
     catalogo: [codigo, { key: "nombre", label: "Prestación" }, { key: "categoria", label: "Tipo" }],
-    reglas: [{ key: "prestacion", label: "Prestación", render: (r) => r.prestacion ? nombrePrestacion(r.prestacion) : r.categoria || "Cobertura general" }, { key: "plan", label: "Plan", render: (r) => nombrePlan(r.plan) }, { key: "porcentaje", label: "Cobertura", render: (r) => <>{Number(r.porcentaje).toLocaleString("es-AR")}%{r.requiere_autorizacion && <p className="mt-1 text-xs text-texto-debil">Autorización previa</p>}</> }, { key: "cupo", label: "Tope", render: (r) => r.cupo == null ? "Sin tope" : `${r.cupo} por ${r.periodo === "mes" ? "mes" : "año"} calendario` }, { key: "vigente_desde", label: "Desde", render: (r) => fecha(r.vigente_desde) }],
-    padron: [{ key: "nombre", label: "Afiliado", render: (r) => <><Link className="font-medium text-accent hover:underline" to={`/financiadores/padron/${r.id}?${fichaQuery}`}>{r.nombre}</Link><span className="mt-1 block text-xs text-texto-debil">DNI {documentoParcial(r.documento)}</span></> }, { key: "numero", label: "N.º de afiliado" }, { key: "plan", label: "Plan", render: (r) => r.plan ? nombrePlan(r.plan) : "Sin plan" }, { key: "vigente", label: "Estado", render: (r) => <><Badge tone={r.finalizado_en ? "gray" : r.vigente === false ? "amber" : "green"}>{r.finalizado_en ? "Finalizada" : r.vigente === false ? "Aún no vigente" : "Vigente"}</Badge><p className="mt-1 text-xs text-texto-debil">{r.finalizado_en ? `Finalizada el ${fechaHora(r.finalizado_en)}` : `Desde ${fecha(r.desde)}`}</p></> }],
+    reglas: [{ key: "prestacion", label: "Prestación", render: (r) => r.prestacion ? nombrePrestacion(r.prestacion) : r.categoria || "Cobertura general" }, { key: "plan", label: "Plan", render: (r) => nombrePlan(r.plan) }, { key: "porcentaje", label: "Cobertura", render: (r) => <>{Number(r.porcentaje).toLocaleString("es-AR")}%{r.requiere_autorizacion && <p className="mt-1 text-xs text-texto-debil">Autorización previa</p>}{etiquetaDictamen(r) && <p className="text-xs text-texto-debil">{etiquetaDictamen(r)}</p>}</> }, { key: "cupo", label: "Tope", render: (r) => r.cupo == null ? "Sin tope" : `${r.cupo} por ${r.periodo === "mes" ? "mes" : "año"} calendario` }, { key: "vigente_desde", label: "Desde", render: (r) => fecha(r.vigente_desde) }],
+    padron: [{ key: "nombre", label: "Afiliado", render: (r) => <><Link className="font-medium text-accent hover:underline" to={`/financiadores/padron/${r.id}?${fichaQuery}`}>{r.nombre}</Link><span className="mt-1 block text-xs text-texto-debil">DNI {documentoParcial(r.documento)}</span></> }, { key: "numero", label: "N.º de afiliado" }, { key: "plan", label: "Plan", render: (r) => r.plan ? nombrePlan(r.plan) : "Sin plan" }, { key: "vigente", label: "Estado", render: (r) => { const fin = resumenFinCobertura(r); const finalizada = r.finalizado_en && fin?.cubiertoHoy !== true; return <><Badge tone={finalizada ? "gray" : r.vigente === false ? "amber" : "green"}>{finalizada ? "Finalizada" : r.vigente === false ? "Aún no vigente" : "Vigente"}</Badge><p className="mt-1 text-xs text-texto-debil">{r.finalizado_en ? `Baja ${fecha(r.finalizado_en)}` : `Desde ${fecha(r.desde)}`}</p>{fin && <p className="text-xs text-texto-debil">{fin.titulo}{fin.heredado ? ` · ${fin.origen}` : ""}</p>}</> } }],
     consumos: [{ key: "afiliado", label: "Afiliado", render: (r) => <>{r.afiliado_nombre || `Afiliado ${r.afiliado}`}<p className="mt-1 text-xs text-texto-debil">N.º {r.afiliado_numero || "—"} · DNI {documentoParcial(r.afiliado_documento)}</p></> }, { key: "prestacion", label: "Prestación", render: (r) => nombrePrestacion(r.prestacion) }, { key: "fecha", label: "Fecha", render: (r) => fecha(r.fecha) }, { key: "cantidad", label: "Cantidad" }, { key: "referencia", label: "Referencia" }, { key: "correccion", label: "Estado", render: (r) => r.corrige ? <Badge tone="info">Corrección</Badge> : <Badge tone="green">Registrado</Badge> }],
     convenios: [{ key: "institucion_nombre", label: "Hospital" }, { key: "vigencia", label: "Vigencia", render: (r) => r.cerrado_en ? `Cerrado el ${fechaHora(r.cerrado_en)}` : r.aceptado_en ? `Desde ${fechaHora(r.aceptado_en)}` : "Pendiente de aceptación" }, { key: "plazo_autorizacion_horas", label: "Plazo de autorización", render: (r) => r.plazo_autorizacion_horas == null ? "Sin vencimiento automático" : `${r.plazo_autorizacion_horas} horas` }, { key: "estado", label: "Estado", render: (r) => <><Badge tone={r.estado === "activo" ? "green" : r.estado === "propuesto" ? "amber" : "gray"}>{ESTADOS_CONVENIO[r.estado] || r.estado}</Badge>{r.motivo_cierre && <p className="mt-1 text-xs text-texto-debil">{r.motivo_cierre}</p>}</> }],
-    usuarios: [{ key: "nombre", label: "Usuario", render: (r) => <><span className="font-medium text-texto">{r.nombre}</span><span className="mt-1 block text-xs text-texto-debil">{r.email}</span></> }, { key: "rol", label: "Permiso", render: (r) => <>{ROLES[r.rol] || r.rol}{r.auditoria_medica === true && <p className="mt-1 text-xs text-texto-debil">Designación de Auditoría Médica</p>}{r.resuelve_autorizaciones && <p className="mt-1 text-xs text-texto-debil">Resuelve autorizaciones</p>}{r.acceso_padron_salud && <p className="mt-1 text-xs text-texto-debil">Condiciones de salud del padrón</p>}{r.acceso_padron_cobranza && <p className="mt-1 text-xs text-texto-debil">Cobranza informada del padrón</p>}</> }, { key: "activo", label: "Estado", render: (r) => <Badge tone={r.activo === false ? "gray" : "green"}>{r.activo === false ? "Inactivo" : "Activo"}</Badge> }],
+    usuarios: [{ key: "nombre", label: "Usuario", render: (r) => <><span className="font-medium text-texto">{r.nombre}</span><span className="mt-1 block text-xs text-texto-debil">{r.email}</span></> }, { key: "rol", label: "Permiso", render: (r) => <>{ROLES[r.rol] || r.rol}{r.auditoria_medica === true && <p className="mt-1 text-xs text-texto-debil">Designación de Auditoría Médica</p>}{[...DESIGNACIONES_CIRCUITO, ...DESIGNACIONES_REINTEGROS].filter(([clave]) => r[clave] === true).map(([clave, nombre]) => <p key={clave} className="mt-1 text-xs text-texto-debil">Designación de {nombre}</p>)}{r.resuelve_autorizaciones && <p className="mt-1 text-xs text-texto-debil">Resuelve autorizaciones</p>}{r.acceso_padron_salud && <p className="mt-1 text-xs text-texto-debil">Condiciones de salud del padrón</p>}{r.acceso_padron_cobranza && <p className="mt-1 text-xs text-texto-debil">Cobranza informada del padrón</p>}</> }, { key: "activo", label: "Estado", render: (r) => <Badge tone={r.activo === false ? "gray" : "green"}>{r.activo === false ? "Inactivo" : "Activo"}</Badge> }],
   }[recurso];
 }
 
@@ -423,13 +544,13 @@ function CrearRegistro({ recurso, organizacion, scope, planes, catalogo, titulo,
     planes: [campoTipoPlan(), { name: "codigo", label: "Código del plan", required: true, maxLength: 50 }, { name: "nombre", label: "Nombre del plan", required: true, maxLength: 160 }],
     consumos: [{ name: "afiliado", numeric: true, render: (value, onChange) => <BuscarAfiliado scope={scope} organizacion={organizacion} value={value} onChange={onChange} /> }, { name: "prestacion", label: "Prestación", options: prestaciones, numeric: true, required: true }, { name: "fecha", label: "Fecha de la prestación", type: "date", max: HOY(), required: true }, { name: "cantidad", label: "Cantidad", type: "number", min: 1, step: 1, numeric: true, required: true }, { name: "referencia", label: "Referencia externa (opcional)", ayuda: "Usá la misma referencia para reconocer un registro ya enviado." }, { name: "motivo_duplicado", maxLength: 255, label: "Motivo para registrar un posible duplicado (opcional)", ayuda: "Completalo sólo si verificaste que otro registro similar corresponde a una prestación distinta." }],
     convenios: [{ name: "institucion", label: "Hospital", options: hospitales.data || [], numeric: true, required: true }],
-    usuarios: [campoPermisoAutorizaciones(), ...camposPermisosPadron(organizacion), ...camposAuditoriaMedica(organizacion), { name: "email", label: "Correo electrónico", type: "email", required: true }, { name: "nombre", label: "Nombre y apellido", required: true }, { name: "rol", label: "Rol", options: [{ id: "admin", nombre: "Administración: configura y gestiona accesos" }, { id: "operador", nombre: "Operación: padrón y consumos" }, { id: "auditor", nombre: "Auditoría: sólo lectura" }], required: true }],
+    usuarios: [campoPermisoAutorizaciones(), ...camposPermisosPadron(organizacion), ...camposAuditoriaMedica(organizacion), ...camposDesignacionesCircuito(organizacion), ...camposDesignacionesReintegros(organizacion), ...camposTesoreria(organizacion), ...camposPerfilCompras(organizacion), { name: "email", label: "Correo electrónico", type: "email", required: true }, { name: "nombre", label: "Nombre y apellido", required: true }, { name: "rol", label: "Rol", options: [{ id: "admin", nombre: "Administración: configura y gestiona accesos" }, { id: "operador", nombre: "Operación: padrón y consumos" }, { id: "auditor", nombre: "Auditoría: sólo lectura" }], required: true }],
   }[recurso];
   return <FormularioPortal titulo={titulo} campos={campos} onClose={onClose} onGuardado={onGuardado} descripcion={recurso === "usuarios" ? `El acceso se limita a este financiador. La credencial de una persona que ya usa ${NOMBRE_SISTEMA} se conserva.` : undefined} guardar={(body) => api.post(rutaFinanciador(organizacion.id, recurso), body)} />;
 }
 
 function FormularioRegla({ organizacion, planes, catalogo, onClose, onGuardado }) {
-  const [datos, setDatos] = useState({ plan: "", destino: "", porcentaje: "", limitar: false, cupo: "", periodo: "anio", vigente_desde: HOY(), requiere_autorizacion: false });
+  const [datos, setDatos] = useState({ plan: "", destino: "", porcentaje: "", limitar: false, cupo: "", periodo: "anio", vigente_desde: HOY(), requiere_autorizacion: false, sin_dictamen: false, area_dictamen: "medica" });
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const categorias = [...new Set(catalogo.map((item) => item.categoria).filter(Boolean))].sort();
@@ -456,6 +577,8 @@ function FormularioRegla({ organizacion, planes, catalogo, onClose, onGuardado }
         periodo: datos.periodo,
         vigente_desde: datos.vigente_desde,
         requiere_autorizacion: datos.requiere_autorizacion,
+        sin_dictamen: datos.requiere_autorizacion && datos.sin_dictamen,
+        area_dictamen: datos.requiere_autorizacion && !datos.sin_dictamen ? datos.area_dictamen : "",
       };
       const resultado = await api.post(rutaFinanciador(organizacion.id, "reglas"), body);
       await onGuardado(resultado);
@@ -478,6 +601,7 @@ function FormularioRegla({ organizacion, planes, catalogo, onClose, onGuardado }
           {datos.limitar && <div className="mt-4 grid gap-4 sm:grid-cols-2"><Field label="Cantidad máxima"><Input required type="number" min="1" step="1" value={datos.cupo} onChange={editar("cupo")} /></Field><Field label="Período" ayuda="El cupo se renueva al comenzar cada período calendario."><Select value={datos.periodo} onChange={editar("periodo")}><option value="anio">Año calendario</option><option value="mes">Mes calendario</option></Select></Field></div>}
         </div>
         <div className="grid gap-4 sm:grid-cols-2"><Field label="Vigente desde"><Input required type="date" min={HOY()} value={datos.vigente_desde} onChange={editar("vigente_desde")} /></Field><div className="flex items-end pb-2"><Checkbox label="Requiere autorización previa" checked={datos.requiere_autorizacion} onChange={(event) => setDatos((previo) => ({ ...previo, requiere_autorizacion: event.target.checked }))} /></div></div>
+        {datos.requiere_autorizacion && <div className="grid gap-4 sm:grid-cols-2"><div className="flex items-end pb-2"><Checkbox label="Sin dictamen profesional (resuelve Auditoría Administrativa)" checked={datos.sin_dictamen} onChange={(event) => setDatos((previo) => ({ ...previo, sin_dictamen: event.target.checked }))} /></div>{!datos.sin_dictamen && <Field label="Área de dictamen"><Select value={datos.area_dictamen} onChange={editar("area_dictamen")}>{AREAS_DICTAMEN.map((area) => <option key={area.valor} value={area.valor}>{area.etiqueta}</option>)}</Select></Field>}</div>}
       </fieldset>
       {nombreDestino && datos.porcentaje !== "" && porcentaje >= 0 && porcentaje <= 100 && <p className="rounded-lg border border-borde bg-superficie-2 p-3 text-sm text-texto-suave">Vista previa: {nombreDestino} tiene cobertura del {porcentaje.toLocaleString("es-AR")}% para {nombrePlan}{datos.limitar && datos.cupo ? `, hasta ${datos.cupo} por ${datos.periodo === "mes" ? "mes" : "año"} calendario` : ", sin cupo de cantidad"}. Las decisiones ya registradas se conservan.</p>}
       <div className="flex justify-end gap-2 border-t border-division pt-4"><Button type="button" variant="ghost" disabled={guardando} onClick={onClose}>Cancelar</Button><Button type="submit" disabled={guardando}>{guardando ? "Guardando…" : "Guardar regla"}</Button></div>

@@ -1,13 +1,16 @@
 import { useRef, useState } from "react";
 import { descargarAdjunto } from "@/api/ticketera";
-import { errorFinanciador } from "@/api/financiadores";
+import { mensajeError } from "@/api/client";
 import { Button, Field, Input } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { tamanoLegible } from "./logicaTicketera";
 
+// Mensaje de error neutro: la mesa de entradas sirve a financiadores e instituciones.
+export const errorTicketera = (error) => mensajeError(error, "No se pudo completar la operación. Podés volver a intentarlo.");
+
 export function ErrorTicketera({ error, reintentar, className = "" }) {
   return <div role="alert" className={`rounded-md border border-borde bg-badge-error-bg p-4 text-badge-error-fg ${className}`}>
-    <p>{errorFinanciador(error)}</p>
+    <p>{errorTicketera(error)}</p>
     {reintentar && <Button className="mt-3" size="sm" variant="secondary" onClick={reintentar}>Reintentar</Button>}
   </div>;
 }
@@ -27,7 +30,7 @@ export function BotonAdjunto({ adjunto }) {
       <span className="truncate">{adjunto.nombre}</span>
       <span className="text-texto-debil">({tamanoLegible(adjunto.tamano)})</span>
     </Button>
-    {error && <span role="alert" className="mt-1 text-sm text-badge-error-fg">{errorFinanciador(error)}</span>}
+    {error && <span role="alert" className="mt-1 text-sm text-badge-error-fg">{errorTicketera(error)}</span>}
   </span>;
 }
 
