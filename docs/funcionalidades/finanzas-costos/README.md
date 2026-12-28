@@ -477,8 +477,11 @@ acceso, no sólo el mes elegido.
   «Actualizando reparto», y cuántas atenciones tienen directos pendientes.
 - **Quién lo ve.** Quien tiene **ver costos**, con el mismo recorte por institución, área y
   sensibilidad del listado. Puede haber atenciones fuera de su acceso y la pantalla lo avisa.
+- **Consumos de un caso reservado.** Un consumo no tiene marca sensible propia. Sin permiso para
+  sensibles, no se muestran los consumos de un caso con alguna atención sensible, ni los de un caso
+  del que no se puede abrir ninguna atención: revelarían que existe.
 - **Qué no muestra.** Nombre, medicamentos, tipo de estudio, cobros ni pagos.
-- **Auditoría.** Cada consulta queda registrada a nombre de la persona. Por eso se pide con un
+- **Auditoría.** Cada consulta que devuelve datos queda registrada a nombre de la persona. Por eso se pide con un
   botón y no al escribir el número.
 
 `GET /api/hechos-costo/resumen/?caso=N` o `?ciudadano=N` (uno de los dos; `institucion` es

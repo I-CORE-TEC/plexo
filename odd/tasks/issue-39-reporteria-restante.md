@@ -13,7 +13,7 @@ Supuestos (reversibles):
 
 - S1: no hay proveedor estructurado. Se agrupa por el nombre registrado, sin unificar variantes de escritura. Sólo pagos: el pagador de un cobro no se infiere de texto libre.
 - S3: `valor_referencia` sigue siendo obligatorio en el pedido; `null` declara que no se conoce. Omitirlo es un error, no un desconocido.
-- S4: suma todos los meses. Directo, compartido y operativo se muestran separados, sin un total único, porque hay fuentes no integradas. No muestra nombre, insumos ni pagos.
+- S4: sin permiso para sensibles, los consumos heredan la reserva de su caso. Suma todos los meses. Directo, compartido y operativo se muestran separados, sin un total único, porque hay fuentes no integradas. No muestra nombre, insumos ni pagos.
 
 ## Tasks
 
@@ -30,3 +30,6 @@ Supuestos (reversibles):
 - L3 (2026-12-28): propuesta de avanzar con los cuatro pendientes en un PR aparte; respuesta: `si`
 - Corrección en el recorrido real: la referencia de la cuenta es el número de factura. Agrupar por ella partía a cada proveedor en una fila por factura; S1 agrupa sólo por nombre.
 - Ruta: todo inline. Las cuatro partes comparten archivos (`ReportesEjecutivos.jsx`, `ResumenFinanzas.jsx`, documentación); no hay superficies separadas.
+- Verificación independiente (ítems 1 y 2): S1, S2 y S3 correctos. S4 con un bloqueo: los consumos de un caso con atenciones reservadas se mostraban a quien no podía abrirlas. Corregido en `operativos_de_casos_en_alcance`, con prueba que falló antes. También `1.0` daba 500 (ahora 400) y una consulta sin resultados ya no se anota en la historia de esa persona.
+- Suite de contratos de interfaz: 46 fallas en esta rama, todas presentes también en `qa` sin este cambio. Las 4 pruebas nuevas pasan.
+- Reversión de la migración 0034: falla si ya hay donaciones sin valor; habría que valuarlas o quitarlas antes.

@@ -520,6 +520,9 @@ class FiltroCostoConocidoSerializer(serializers.Serializer):
     institucion = serializers.IntegerField(min_value=1, required=False)
 
     def validate(self, attrs):
+        # El listado filtra por el texto recibido: "1.0" no identifica un registro.
+        if any(not str(self.initial_data[campo]).isdecimal() for campo in attrs):
+            raise serializers.ValidationError("Indicá números enteros.")
         if ("caso" in attrs) == ("ciudadano" in attrs):
             raise serializers.ValidationError("Indicá un caso o un paciente, no ambos.")
         if {"area", "area_sin_asignar", "periodo_economico"} & set(self.initial_data):

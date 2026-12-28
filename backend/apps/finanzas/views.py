@@ -37,7 +37,7 @@ from .models import (
     TrabajoReparto,
     ValorComponente,
 )
-from .permisos import alcance_financiero_q, concesiones_financieras_de, hechos_en_alcance_financiero, tiene_concesion_financiera, tiene_accion_financiera, instituciones_admin_financiero, gastos_en_alcance_financiero
+from .permisos import alcance_financiero_q, concesiones_financieras_de, hechos_en_alcance_financiero, operativos_de_casos_en_alcance, tiene_concesion_financiera, tiene_accion_financiera, instituciones_admin_financiero, gastos_en_alcance_financiero
 from .auditoria import AuditaLecturaFinanciera
 from .filtros import filtrar_rangos
 from .calendario import gastos_de_control_mensual
@@ -1004,9 +1004,7 @@ class HechoAtencionCosteableViewSet(AuditaLecturaClinica, BaseModelViewSet):
         entrada = FiltroCostoConocidoSerializer(data=request.query_params)
         entrada.is_valid(raise_exception=True)
         filtros = entrada.validated_data
-        operativos = HechoCosteableOperativo.objects.filter(alcance_financiero_q(
-            request.user, ConcesionFinanciera.Accion.VER_COSTOS, area_path="area_origen_id", sensible_path=None,
-        ))
+        operativos = operativos_de_casos_en_alcance(HechoCosteableOperativo.objects.all(), request.user)
         if "institucion" in filtros:
             operativos = operativos.filter(institucion_id=filtros["institucion"])
         if "caso" in filtros:
@@ -1020,7 +1018,11 @@ class HechoAtencionCosteableViewSet(AuditaLecturaClinica, BaseModelViewSet):
         datos = resumir_costo_conocido(self.get_queryset(), operativos)
         datos.update(caso=filtros.get("caso"), ciudadano=filtros.get("ciudadano"))
         clave = "caso" if "caso" in filtros else "ciudadano"
-        self._anotar(AccesoClinico.Tipo.LISTADO, ciudadano=persona, detalle=f"resumen {clave}={filtros[clave]}", resultados=datos["atenciones"])
+        # Sin nada visible no hubo lectura: no se anota en la historia de esa persona.
+        self._anotar(
+            AccesoClinico.Tipo.LISTADO, ciudadano=persona if datos["casos"] else None, detalle=f"resumen {clave}={filtros[clave]}",
+            resultados=datos["atenciones"] + sum(f["hechos"] for f in datos["operativos"]),
+        )
         return Response(CostoConocidoSerializer(datos).data)
 
     @action(

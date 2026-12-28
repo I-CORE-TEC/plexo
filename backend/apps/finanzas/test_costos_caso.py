@@ -135,7 +135,7 @@ class CostoPorCasoTests(APITestCase):
         _, reservado, valor_reservado = self.prestacion("RES", "Reservada", sensible=True)
         self.costear(self.hecho(), componente, valor)
         self.costear(self.hecho(area=self.otra), componente, valor, "500.00")
-        self.costear(self.hecho(), reservado, valor_reservado, "700.00")
+        self.costear(self.hecho(caso=self.otro_caso), reservado, valor_reservado, "700.00")
         self.operativo("farmacia", "70.00")
         self.operativo("farmacia", "80.00", area=self.otra)
         self.limitar()
@@ -143,6 +143,47 @@ class CostoPorCasoTests(APITestCase):
             d = self.consultar(**filtro).data
             self.assertEqual((d["atenciones"], d["directo_conocido"]), (1, "100.00"))
             self.assertEqual({f["fuente"]: f["costo_conocido"] for f in d["operativos"]}["farmacia"], "70.00")
+
+    def test_consumos_de_un_caso_reservado_no_se_revelan(self):
+        """El consumo no tiene marca propia: hereda la reserva de su caso."""
+        _, comun, valor = self.prestacion()
+        _, reservado, valor_reservado = self.prestacion("RES", "Reservada", sensible=True)
+        solo_consumo = self.nuevo_caso()
+        # Un caso todo reservado, otro mixto y otro sin ninguna atención que abrir.
+        self.costear(self.hecho(), reservado, valor_reservado, "700.00")
+        self.costear(self.hecho(caso=self.otro_caso), comun, valor)
+        self.costear(self.hecho(caso=self.otro_caso), reservado, valor_reservado, "700.00")
+        for caso in (self.caso, self.otro_caso, solo_consumo):
+            self.operativo("farmacia", "70.00", caso=caso)
+        completo = self.consultar(ciudadano=self.ciudadano.pk).data
+        self.assertEqual((completo["casos"], completo["operativos"][0]["costo_conocido"]), (3, "210.00"))
+
+        self.limitar()
+        inexistente = dict(self.consultar(caso=999999).data, caso=None)
+        for caso in (self.caso, solo_consumo):
+            self.assertEqual(dict(self.consultar(caso=caso.pk).data, caso=None), inexistente)
+        for filtro in ({"caso": self.otro_caso.pk}, {"ciudadano": self.ciudadano.pk}):
+            d = self.consultar(**filtro).data
+            self.assertEqual((d["casos"], d["atenciones"], d["directo_conocido"], d["operativos"]), (1, 1, "100.00", []))
+
+    def test_gasto_compartido_sensible_tambien_reserva_los_consumos(self):
+        hecho = self.hecho()
+        self.costear(hecho, *self.prestacion()[1:])
+        gasto = self.gasto()
+        type(gasto).objects.filter(pk=gasto.pk).update(sensible=True)
+        self.atribuir(hecho, 3334, gasto=gasto)
+        self.operativo("farmacia", "70.00")
+        self.limitar()
+        d = self.consultar(caso=self.caso.pk).data
+        self.assertEqual((d["casos"], d["atenciones"], d["operativos"]), (0, 0, []))
+
+    def test_permiso_sensible_ve_los_consumos_de_su_area(self):
+        self.costear(self.hecho(), *self.prestacion("RES", "Reservada", sensible=True)[1:], "700.00")
+        self.operativo("farmacia", "70.00")
+        self.operativo("farmacia", "80.00", area=self.otra)
+        self.limitar(permite_sensibles=True)
+        d = self.consultar(caso=self.caso.pk).data
+        self.assertEqual((d["directo_conocido"], d["operativos"][0]["costo_conocido"]), ("700.00", "70.00"))
 
     def test_sin_ver_costos_no_accede(self):
         self.hecho()
@@ -162,9 +203,11 @@ class CostoPorCasoTests(APITestCase):
         self.assertEqual((existente.pop("caso"), inexistente.pop("caso")), (self.caso.pk, 999999))
         self.assertEqual(existente, inexistente)
         self.assertEqual(existente["atenciones"], 0)
+        # Sin nada que mostrar no hubo lectura de esa historia.
+        self.assertFalse(AccesoClinico.objects.filter(ciudadano=self.ciudadano).exists())
 
     def test_exige_un_caso_o_un_paciente(self):
-        for filtros in ({}, {"caso": self.caso.pk, "ciudadano": self.ciudadano.pk}, {"caso": "x"}, {"ciudadano": "0"}):
+        for filtros in ({}, {"caso": self.caso.pk, "ciudadano": self.ciudadano.pk}, {"caso": "x"}, {"ciudadano": "0"}, {"caso": "1.0"}, {"caso": self.caso.pk, "institucion": "1.0"}):
             self.assertEqual(self.consultar(**filtros).status_code, 400, filtros)
         # Reúne todos los meses y áreas: un recorte pedido no se ignora en silencio.
         for recorte in ({"area": self.area.pk}, {"periodo_economico": str(self.mes)}, {"area_sin_asignar": "true"}):
