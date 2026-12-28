@@ -1,3 +1,5 @@
 -r requirements.txt
 # Preserve traceback transport from Django's parallel test workers.
 tblib==3.2.2
+# Modelos FHIR R4 para validar la fachada contra el estándar (#514). Sólo pruebas.
+fhir.resources==8.4.0

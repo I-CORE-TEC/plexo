@@ -103,7 +103,10 @@ TOPE = 100
 
 # Los recursos que esta fachada expone de verdad. Se usa para no contestarle a un
 # cliente que Patient no existe cuando lo que pasó es que el id no tiene forma.
-IMPLEMENTADOS = ("Patient", "Encounter", "Organization", "Coverage")
+IMPLEMENTADOS = (
+    "Patient", "Encounter", "Organization", "Coverage", "Practitioner", "Condition", "ServiceRequest",
+    "Observation", "DiagnosticReport", "ImagingStudy",
+)
 
 # Hasta cuántas filas de una búsqueda por identificador se anotan como lectura
 # de ESAS personas. Una persona registrada en varias instituciones de la red
@@ -188,6 +191,15 @@ def _falta_capacidad(request, capacidad):
         f"Tu rol no tiene la capacidad «{capacidad}», que es la que habilita estos datos "
         f"en Salud. Es el mismo permiso que pide la API interna: la fachada FHIR no es "
         f"una puerta con otras reglas.",
+    )
+
+
+def _solo_lectura():
+    return _error(
+        405, "not-supported",
+        "Esta fachada es de sólo lectura. Escribir datos clínicos por fuera del "
+        "motor dejaría el episodio sin línea de tiempo ni sellado de integridad; "
+        "para escribir desde afuera se usa un nodo de integración del flujo.",
     )
 
 
@@ -281,7 +293,7 @@ def metadata(request):
     return _fhir({
         "resourceType": "CapabilityStatement",
         "status": "active",
-        "date": "2026-08-14",
+        "date": "2026-12-28",
         "kind": "instance",
         "software": {"name": "Salud"},
         "implementation": {"description": "Fachada FHIR de Salud", "url": base},
@@ -338,6 +350,31 @@ def metadata(request):
                     "searchParam": [{"name": "beneficiary", "type": "reference",
                                      "documentation": "Obligatorio: Patient/<id> o ID local del paciente."}],
                 },
+                {
+                    "type": "Practitioner",
+                    "interaction": [{"code": "read"}, {"code": "search-type"}],
+                    "documentation": "Profesionales activos con matrícula. Requiere config_institucional.",
+                    "searchParam": [
+                        {"name": "identifier", "type": "token",
+                         "documentation": f"Matrícula: {recursos.SISTEMA_LOCAL}:matricula|<número>, o el número solo."},
+                        {"name": "family", "type": "string"},
+                    ],
+                },
+                *({
+                    "type": tipo,
+                    "interaction": [{"code": "read"}, {"code": "search-type"}],
+                    "documentation": f"{que} Requiere historia_clinica.",
+                    "searchParam": [{"name": "patient", "type": "reference"}, *extra],
+                } for tipo, que, extra in (
+                    ("Condition", "Antecedentes en texto, sin codificar. Uno por historia clínica.", ()),
+                    ("ServiceRequest", "Estudios pedidos en PLEXO, sin codificar.",
+                     ({"name": "status", "type": "token", "documentation": "active o completed."},)),
+                    ("Observation", "Resultados de laboratorio. Con código LOINC sólo si alguien lo asignó. "
+                                    "Un valor corregido o anulado queda como entered-in-error.",
+                     ({"name": "code", "type": "token", "documentation": "http://loinc.org|<código>."},)),
+                    ("DiagnosticReport", "Informe de cada estudio con resultados de laboratorio.", ()),
+                    ("ImagingStudy", "Imágenes asociadas y confirmadas. No incluye cómo acceder a ellas.", ()),
+                )),
             ],
         }],
     })
@@ -634,12 +671,7 @@ def no_soportado(request, tipo=None, pk=None):
     revisar su cliente durante media hora buscando un error que no es suyo.
     """
     if request.method != "GET":
-        return _error(
-            405, "not-supported",
-            "Esta fachada es de sólo lectura. Escribir datos clínicos por fuera del "
-            "motor dejaría el episodio sin línea de tiempo ni sellado de integridad; "
-            "para escribir desde afuera se usa un nodo de integración del flujo.",
-        )
+        return _solo_lectura()
     # Un recurso que SÍ está implementado no puede salir por acá diciendo lo
     # contrario. Acá caen `Patient/abc`, `Patient/12/_history` y `Patient/_search`
     # —formas que un cliente FHIR arma sin pensarlo, porque el `id` del estándar
@@ -650,6 +682,6 @@ def no_soportado(request, tipo=None, pk=None):
         return _id_sin_forma(tipo, pk)
     return _error(
         404, "not-supported",
-        f"«{tipo}» no está implementado. Este servidor expone Patient, Encounter y "
-        f"Organization; el detalle está en /fhir/metadata.",
+        f"«{tipo}» no está implementado. Este servidor expone "
+        f"{', '.join(IMPLEMENTADOS)}; el detalle está en /fhir/metadata.",
     )
