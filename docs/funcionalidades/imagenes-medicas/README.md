@@ -61,6 +61,8 @@ sequenceDiagram
 
 **Recomendación:** Orthanc y OHIF. Orthanc corre como servicio separado y sin modificar; [su documentación](https://orthanc.uclouvain.be/book/faq/licensing.html) admite ese uso desde otro sistema. Asesoría legal debería confirmarlo antes de distribuirlo a un cliente. Mantenerlos implica actualizar dos imágenes y respaldar un volumen más.
 
+El visor muestra solo las series del estudio abierto: la pasarela rechaza la búsqueda de estudios anteriores del paciente. En local abrió una tomografía sintética de 300 cortes de 256 × 256.
+
 OHIF muestra un recorrido de ayuda en inglés la primera vez que se abre en cada navegador. No está habilitado como dispositivo de diagnóstico: su uso para informar estudios lo tiene que evaluar la institución.
 
 ### Almacenamiento

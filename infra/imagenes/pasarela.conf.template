@@ -64,11 +64,12 @@ server {
     }
 
     # 2. Búsqueda del estudio. Se reescribe entera: sólo viaja el UID validado, y
-    #    sin UID (lista de estudios, estudios previos) la respuesta es vacía.
+    #    sin UID (lista de estudios, estudios previos) se rechaza. Tiene que ser
+    #    un error: con una lista vacía, OHIF deja vacío el panel de series.
     location = /dicom-web/studies {
         limit_except GET { deny all; }
         default_type application/dicom+json;
-        if ($uid_buscado = "") { return 200 "[]"; }
+        if ($uid_buscado = "") { return 403; }
         set $uid $uid_buscado;
         auth_request /_permiso;
         proxy_pass $pacs/dicom-web/studies?StudyInstanceUID=$uid_buscado&includefield=StudyDescription&includefield=ModalitiesInStudy&includefield=NumberOfStudyRelatedInstances;
