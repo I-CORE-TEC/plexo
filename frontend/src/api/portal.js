@@ -15,6 +15,7 @@ import { ApiError, mensajeError, parse } from "./client";
 
 const BASE = `${import.meta.env.VITE_API_URL || "/api"}/mi`;
 const ACCESS_KEY = "plexo.portal.access";
+const SURGE_KEY = "plexo.portal.surge";
 const REFRESH_KEY = "plexo.portal.refresh";
 
 /** Se dispara cuando la sesión del portal venció y no se pudo renovar. */
@@ -26,6 +27,13 @@ export const VALIDACION_EN_CURSO = "Ya estamos validando tu identidad. Esperá u
 let epoch = 0;
 
 export const sesionPortal = {
+  get constanciaSurge() {
+    return sessionStorage.getItem(SURGE_KEY);
+  },
+  set constanciaSurge(valor) {
+    if (valor) sessionStorage.setItem(SURGE_KEY, valor);
+    else sessionStorage.removeItem(SURGE_KEY);
+  },
   get access() {
     return sessionStorage.getItem(ACCESS_KEY);
   },
@@ -38,6 +46,7 @@ export const sesionPortal = {
   },
   clear() {
     epoch += 1;
+    sessionStorage.removeItem(SURGE_KEY);
     sessionStorage.removeItem(ACCESS_KEY);
     sessionStorage.removeItem(REFRESH_KEY);
   },
@@ -331,6 +340,7 @@ export function useIngresar() {
     mutationFn: (cuerpo) => portal.publico("/cuenta/ingresar/", cuerpo),
     onSuccess: (data) => {
       qc.removeQueries({ queryKey: ["portal"] });
+      sesionPortal.clear();
       sesionPortal.set(data);
       qc.setQueryData(CLAVE_CUENTA, data.cuenta);
     },
@@ -347,6 +357,7 @@ export function useElegirClave() {
     mutationFn: (cuerpo) => portal.publico("/cuenta/verificar-email/", cuerpo),
     onSuccess: (data) => {
       qc.removeQueries({ queryKey: ["portal"] });
+      sesionPortal.clear();
       sesionPortal.set(data);
       qc.setQueryData(CLAVE_CUENTA, data.cuenta);
     },

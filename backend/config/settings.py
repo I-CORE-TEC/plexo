@@ -309,6 +309,8 @@ REST_FRAMEWORK = {
             "portal_cuenta": "20/hour",
             "portal_surge_ingreso_ip": "30/hour",
             "portal_surge_ingreso_cuenta": "10/hour",
+            "portal_surge_lectura_ip": "120/minute",
+            "portal_surge_lectura_cuenta": "60/minute",
             "portal_surge_formulario_ip": "90/hour",
             "portal_surge_formulario_cuenta": "40/hour",
             "portal_reintegros_ip": "90/hour",

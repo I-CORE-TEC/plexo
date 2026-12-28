@@ -1,7 +1,7 @@
 from django.urls import path
 
 from apps.reintegros import portal as reintegros
-from apps.surge.portal import AdjuntoSurgeView, DetalleSolicitudSurgeView, FormularioSurgeView, IngresoSurgeView, SolicitudesSurgeView
+from apps.surge.portal import AdjuntoSurgeView, DetalleSolicitudSurgeView, FormularioSurgeView, IngresoSurgeView, ObservacionesSurgeView, ReanudarSurgeView, SolicitudesSurgeView
 from apps.ticketera import views_portal as tickets
 
 from . import views, views_datos
@@ -25,9 +25,11 @@ urlpatterns = [
     path("llamado/", views_datos.LlamadoView.as_view(), name="portal_llamado"),
     path("resultados/", views_datos.ResultadosView.as_view(), name="portal_resultados"),
     path("resultados/<int:pk>/archivo/", views_datos.ArchivoResultadoView.as_view(), name="portal_resultado_archivo"),
+    path("surge/observaciones/", ObservacionesSurgeView.as_view(), name="portal_surge_observaciones"),
     path("surge/solicitudes/", SolicitudesSurgeView.as_view(), name="portal_surge_solicitudes"),
     path("surge/solicitudes/<int:solicitud_id>/", DetalleSolicitudSurgeView.as_view(), name="portal_surge_detalle"),
     path("surge/adjuntos/<int:adjunto_id>/", AdjuntoSurgeView.as_view(), name="portal_surge_adjunto"),
+    path("surge/reanudar/", ReanudarSurgeView.as_view(), name="portal_surge_reanudar"),
     path("surge/ingreso/", IngresoSurgeView.as_view(), name="portal_surge_ingreso"),
     path("surge/prestaciones/<int:prestacion_id>/", FormularioSurgeView.as_view(), name="portal_surge_formulario"),
     path("reintegros/", reintegros.ReintegrosView.as_view(), name="portal_reintegros"),

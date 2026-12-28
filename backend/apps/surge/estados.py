@@ -15,7 +15,7 @@ from apps.financiadores.auditoria_parametros import sumar_dias_habiles
 
 from .avisos import EVENTOS_ESTADO, programar_aviso
 from .configuracion import items_prestacion
-from .forms import formulario_campos
+from .forms import contexto_solicitud, formulario_campos
 from .models import CircuitoApelacionSurge, EventoSolicitudSurge, ParametrosSurge, SolicitudSurge
 from .permisos import integrantes_auditoria_2, puede_auditar_surge_segunda_instancia
 from .solicitudes import ConfiguracionIncompleta, ConflictoEnvio, archivos_privados, certificados_de, formatos_respuesta, validar_adjuntos_respuesta
@@ -323,10 +323,7 @@ def items_sesiones_extra(solicitud):
 
 def campos_del_auditor(solicitud):
     config = solicitud.requisitos or solicitud.version
-    previas = {
-        clave.removeprefix("campo_"): "" if valor is None else str(valor)
-        for clave, valor in solicitud.respuestas.items() if clave.startswith("campo_")
-    }
+    previas = contexto_solicitud(config, solicitud)
     formulario, _ = formulario_campos(config, responsable="auditor", respuestas_iniciales=previas)
     # La cantidad autorizada se registra por ítem en la decisión.
     formulario.fields.pop("campo_autorizado", None)

@@ -117,9 +117,11 @@ class ConfiguracionSurgeAPITests(TestCase):
         url = "/api/surge/configuracion/prestaciones/"
         self.assertEqual(cliente.get(url).status_code, 403)
 
+        self.assertFalse(cliente.get("/api/usuarios/me/").data["puede_configurar_surge"])
         permiso = Permission.objects.get(content_type__app_label="surge", codename="configurar_surge")
         usuario.user_permissions.add(permiso)
         cliente.force_authenticate(usuario_modelo.objects.get(pk=usuario.pk))
+        self.assertTrue(cliente.get("/api/usuarios/me/").data["puede_configurar_surge"])
         respuesta = cliente.post(
             url,
             {

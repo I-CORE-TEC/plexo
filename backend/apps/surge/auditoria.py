@@ -1,7 +1,8 @@
 """Bandeja clínica y acceso a adjuntos de solicitudes de un financiador."""
 
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Case, Count, F, OuterRef, Q, Subquery, Value, When
+from django.db.models.functions import Coalesce, Lower
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -21,10 +22,10 @@ from apps.financiadores.models import EmpadronamientoSurge, MembresiaFinanciador
 from apps.financiadores.permisos import plataforma
 from apps.financiadores.prescripciones_autorizacion import almacenamiento
 
-from .alertas import ETIQUETAS, alertas_por_solicitud, precargar_alertas
+from .alertas import ETIQUETAS, revision_por_solicitud, precargar_alertas
 from .avisos import historial_avisos
 from .estados import campos_del_auditor, cantidad_pedida, decidir_en_auditoria, historial, items_para_decidir, items_sesiones_extra, registrar_sesiones_extra
-from .models import AdjuntoSurge, CircuitoApelacionSurge, SolicitudSurge
+from .models import AdjuntoSurge, CircuitoApelacionSurge, EventoSolicitudSurge, SolicitudSurge
 from .renovaciones import vencimiento_empadronamiento
 from .permisos import puede_auditar_surge, puede_auditar_surge_segunda_instancia, puede_configurar_apelaciones
 
@@ -66,8 +67,44 @@ def _resumen(solicitud):
         "estado": solicitud.estado, "estado_etiqueta": solicitud.get_estado_display(),
         "segunda_instancia": solicitud.apela_en_segunda_instancia,
         "autorizada_desde": solicitud.autorizada_desde, "autorizada_hasta": solicitud.autorizada_hasta,
+        "creada_en": solicitud.creada_en,
         "plazo_auditoria": solicitud.plazo_auditoria, "plazo_afiliado": solicitud.plazo_afiliado,
     }
+
+
+def _orden_bandeja(solicitudes, orden, ultimo_evento):
+    estado = SolicitudSurge.Estado
+    activas = (estado.PENDIENTE, estado.APELACION)
+    solicitudes = solicitudes.alias(
+        vencimiento=Case(When(estado__in=activas, then=F("plazo_auditoria"))),
+    )
+    campo = orden.removeprefix("-")
+    if campo == "estado":
+        solicitudes = solicitudes.alias(nombre_estado=Case(
+            When(estado=estado.ACEPTADO, ultima_accion="confirmar", then=Value("Confirmada por el afiliado")),
+            *(When(estado=valor, then=Value(nombre)) for valor, nombre in estado.choices),
+        ))
+    columnas = {
+        "numero": F("pk"), "creada_en": F("creada_en"), "afiliado": Lower("afiliado__nombre"),
+        "prestacion": Lower("version__prestacion__nombre"), "estado": F("nombre_estado"),
+        "plazo_auditoria": F("vencimiento"),
+    }
+    if campo in columnas:
+        columna = columnas[campo]
+        criterio = columna.desc(nulls_last=True) if orden.startswith("-") else columna.asc(nulls_last=True)
+        return solicitudes.order_by(criterio, "pk")
+
+    return solicitudes.alias(
+        prioridad=Case(
+            When(estado__in=activas, then=Value(0)),
+            When(estado=estado.OBSERVADO, then=Value(1)),
+            When(estado=estado.CONFIRMACION, then=Value(2)),
+            default=Value(3),
+        ),
+        cierre=Case(When(estado__in=(estado.ACEPTADO, estado.RECHAZADO),
+                         then=Coalesce(Subquery(ultimo_evento.values("creado_en")[:1]), F("creada_en")))),
+        espera=Case(When(estado__in=(estado.OBSERVADO, estado.CONFIRMACION), then=F("plazo_afiliado"))),
+    ).order_by("prioridad", "vencimiento", F("espera").asc(nulls_last=True), "-cierre", "pk")
 
 
 class BandejaAuditoriaSurgeView(AuditoriaSurgeView):
@@ -88,8 +125,30 @@ class BandejaAuditoriaSurgeView(AuditoriaSurgeView):
                 estado__in=(estado.PENDIENTE, estado.APELACION), plazo_auditoria__date=hoy,
             )),
         )
+        orden = request.query_params.get("orden", "")
         estado_filtro = request.query_params.get("estado")
-        if estado_filtro in estado.values:
+        if estado_filtro == "mis_resoluciones":
+            if not self.es_segunda:
+                raise PermissionDenied()
+            eventos = EventoSolicitudSurge.objects.filter(
+                solicitud__afiliado__financiador_id=financiador_id, auditor=request.user,
+                estado_anterior=estado.APELACION,
+            )
+            columnas = {"numero": "solicitud_id", "fecha": "creado_en", "resultado": "estado_resultante"}
+            criterio = columnas.get(orden.removeprefix("-"))
+            if criterio and orden.startswith("-"):
+                criterio = "-" + criterio
+            eventos = eventos.order_by(criterio or "-creado_en", "-pk")
+            pagina = PageNumberPagination()
+            pagina.page_size = 25
+            return pagina.get_paginated_response([
+                {"id": e.pk, "numero": f"SUR-{e.solicitud_id}", "fecha": e.creado_en,
+                 "resultado": e.get_estado_resultante_display()}
+                for e in pagina.paginate_queryset(eventos, request, view=self)
+            ])
+        if estado_filtro == "resueltas":
+            solicitudes = solicitudes.filter(estado__in=[estado.ACEPTADO, estado.RECHAZADO])
+        elif estado_filtro in estado.values:
             solicitudes = solicitudes.filter(estado=estado_filtro)
         busqueda = request.query_params.get("buscar", "").strip()[:100]
         if busqueda:
@@ -99,26 +158,35 @@ class BandejaAuditoriaSurgeView(AuditoriaSurgeView):
                 | (Q(pk=int(busqueda[4:])) if busqueda.upper().startswith("SUR-") and busqueda[4:].isascii()
                    and busqueda[4:].isdigit() and len(busqueda) <= 18 else Q())
             )
-        solicitudes = precargar_alertas(
-            solicitudes.select_related("afiliado", "version__prestacion").order_by("plazo_auditoria", "pk")
-        )
+        # Las sesiones extra no cambian la fecha de cierre ni quién confirmó la autorización.
+        ultimo_evento = EventoSolicitudSurge.objects.filter(solicitud_id=OuterRef("pk")).exclude(
+            accion="sesiones_extra",
+        ).order_by("-creado_en", "-pk")
+        solicitudes = precargar_alertas(solicitudes.select_related("afiliado", "version__prestacion").annotate(
+            ultima_accion=Subquery(ultimo_evento.values("accion")[:1]),
+        ))
+        solicitudes = _orden_bandeja(solicitudes, orden, ultimo_evento)
         alerta = request.query_params.get("alerta")
-        if alerta in {*ETIQUETAS, "todas"}:
-            coincidencias = []
-            lote = []
-            for solicitud in solicitudes.iterator(chunk_size=100):
-                lote.append(solicitud)
-                if len(lote) == 100:
-                    coincidencias.extend(_ids_con_alerta(lote, alerta))
-                    lote.clear()
-            coincidencias.extend(_ids_con_alerta(lote, alerta))
-            solicitudes = solicitudes.filter(pk__in=coincidencias)
         pagina = PageNumberPagination()
         pagina.page_size = 25
-        resultados = pagina.paginate_queryset(solicitudes, request, view=self)
-        alertas = alertas_por_solicitud(resultados)
+        por_alertas = orden in ("alertas", "-alertas")
+        if alerta in {*ETIQUETAS, "todas"} or por_alertas:
+            conteos = _contar_alertas(solicitudes, alerta)
+            if por_alertas:
+                ids = sorted(conteos, key=conteos.get, reverse=orden.startswith("-"))
+                ids_pagina = pagina.paginate_queryset(ids, request, view=self)
+                filas = {s.pk: s for s in solicitudes.filter(pk__in=ids_pagina)}
+                resultados = [filas[pk] for pk in ids_pagina if pk in filas]
+            else:
+                resultados = pagina.paginate_queryset(solicitudes.filter(pk__in=list(conteos)), request, view=self)
+        else:
+            resultados = pagina.paginate_queryset(solicitudes, request, view=self)
+        revisiones = revision_por_solicitud(resultados)
         respuesta = pagina.get_paginated_response([
-            _resumen(solicitud) | {"alertas": alertas[solicitud.pk]}
+            _resumen(solicitud) | {
+                "alertas": revisiones[solicitud.pk]["alertas"],
+                "confirmada_por_afiliado": solicitud.estado == estado.ACEPTADO and solicitud.ultima_accion == "confirmar",
+            }
             for solicitud in resultados
         ])
         respuesta.data["contadores"] = contadores
@@ -126,11 +194,18 @@ class BandejaAuditoriaSurgeView(AuditoriaSurgeView):
         return respuesta
 
 
-def _ids_con_alerta(solicitudes, codigo):
-    return [
-        pk for pk, alertas in alertas_por_solicitud(solicitudes).items()
-        if any(codigo in (alerta["codigo"], "todas") for alerta in alertas)
-    ]
+def _contar_alertas(solicitudes, filtro):
+    from itertools import islice
+
+    conteos = {}
+    filas = solicitudes.iterator(chunk_size=100)
+    while lote := list(islice(filas, 100)):
+        revisiones = revision_por_solicitud(lote)
+        for solicitud in lote:
+            alertas = revisiones[solicitud.pk]["alertas"]
+            if filtro not in {*ETIQUETAS, "todas"} or any(filtro in (a["codigo"], "todas") for a in alertas):
+                conteos[solicitud.pk] = len(alertas)
+    return conteos
 
 
 class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
@@ -146,6 +221,12 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
         )
         config = solicitud.requisitos or solicitud.version
         campos = {f"campo_{campo['clave']}": campo for campo in config.campos}
+        for clave in solicitud.respuestas:
+            if clave.startswith("fila_"):
+                _, indice, original = clave.split("_", 2)
+                if original in campos:
+                    campo = campos[original]
+                    campos[clave] = {**campo, "etiqueta": f"{campo.get('etiqueta') or campo['clave']} · Fila {int(indice)+1}"}
         _, _, formulario_auditor = campos_del_auditor(solicitud)
         AccesoClinico.objects.create(
             usuario=request.user, tipo=AccesoClinico.Tipo.FINANCIADOR, recurso="surge-solicitudes",
@@ -157,7 +238,7 @@ class DetalleAuditoriaSurgeView(AuditoriaSurgeView):
         ).select_related("afiliado", "version__prestacion")[:25]
         return Response({
             **_resumen(solicitud),
-            "alertas": alertas_por_solicitud([solicitud])[solicitud.pk],
+            **revision_por_solicitud([solicitud])[solicitud.pk],
             "expedientes_vinculados": [
                 _resumen(relacionada) | {"es_anterior": relacionada.pk == solicitud.expediente_anterior_id}
                 for relacionada in vinculados
@@ -257,7 +338,7 @@ class DecisionAuditoriaSurgeView(AuditoriaSurgeView):
             alcance=self.solicitudes(), solicitud_id=solicitud_id,
             auditor=request.user, archivos=request.FILES, **datos.validated_data,
         )
-        return Response(_resumen(solicitud))
+        return Response(_resumen(solicitud) | {"volver_a_bandeja": not self.es_medica})
 
 
 class CircuitoApelacionSerializer(serializers.Serializer):
@@ -280,7 +361,7 @@ class CircuitoApelacionSurgeView(APIView):
     def integrantes_elegibles(self):
         return MembresiaFinanciador.objects.filter(
             financiador_id=self.financiador_id, activo=True, usuario__is_active=True, usuario__is_superuser=False,
-        ).select_related("usuario").order_by("usuario__apellido", "usuario__nombre", "usuario_id")
+        ).exclude(perfil_surge="medico").select_related("usuario").order_by("usuario__apellido", "usuario__nombre", "usuario_id")
 
     def datos(self, configuracion):
         return {

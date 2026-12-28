@@ -15,20 +15,20 @@ class Command(BaseCommand):
         exigir_entorno_de_prueba("seed_surge_demo")
         version = VersionPrestacionSurge
         ejemplos = (
-            ("medicamento", "Medicamento crónico", version.Categoria.MEDICAMENTO, 6),
-            ("protesis", "Prótesis de uso único", version.Categoria.TRATAMIENTO, None),
-            ("terapia", "Terapia de discapacidad", version.Categoria.DISCAPACIDAD, None),
+            ("medicamento", "Medicación para hipertensión arterial", "Medicamentos", version.Categoria.MEDICAMENTO, 6),
+            ("protesis", "Prótesis total de cadera", "Prótesis y ortesis", version.Categoria.TRATAMIENTO, None),
+            ("terapia", "Psicopedagogía", "Discapacidad", version.Categoria.DISCAPACIDAD, None),
         )
-        for codigo, nombre, categoria, meses in ejemplos:
+        for codigo, nombre, grupo, categoria, meses in ejemplos:
             prestacion, _ = PrestacionSurge.objects.get_or_create(
-                codigo=f"demo-{codigo}", defaults={"nombre": f"Demo SURGE · {nombre}"}
+                codigo=f"demo-{codigo}", defaults={"nombre": nombre}
             )
             if not prestacion.versiones.exists():
                 version.objects.create(
                     prestacion=prestacion,
                     categoria=categoria,
                     tipo=version.Tipo.CRONICA if meses else version.Tipo.USO_UNICO,
-                    grupo="Datos sintéticos",
+                    grupo=grupo,
                     vigente_desde=date(2026, 1, 1),
                     norma_origen="Ejemplo sin vigencia normativa",
                     meses_empadronamiento=meses,

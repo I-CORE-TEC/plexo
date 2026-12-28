@@ -179,6 +179,7 @@ class MigracionAuditoriaMedicaTests(TransactionTestCase):
             self.assertFalse(despues.pop("auditoria_medica"))
             self.assertFalse(despues.pop("tesoreria_proveedores"))
             self.assertEqual(despues.pop("perfil_compras"), "")
+            self.assertEqual(despues.pop("perfil_surge"), "")
             for campo in ("auditoria_administrativa", "auditoria_odontologica", "auditoria_servicio_social", "auditoria_gerencia",
                           "reintegros_mesa", "reintegros_autorizacion", "reintegros_liquidacion"):
                 self.assertFalse(despues.pop(campo))
@@ -189,6 +190,7 @@ class MigracionAuditoriaMedicaTests(TransactionTestCase):
             self.assertFalse(actual.auditoria_medica)
             self.assertFalse(actual.tesoreria_proveedores)
             self.assertEqual(actual.perfil_compras, "")
+            self.assertEqual(actual.perfil_surge, "")
             from .permisos import puede_consultar_prescripciones
             self.assertFalse(puede_consultar_prescripciones(usuario, org.pk))
             self.assertFalse(puede_consultar_prescripciones(otro, org.pk))

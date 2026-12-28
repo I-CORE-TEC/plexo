@@ -137,6 +137,7 @@ def niveles_de_miembros(organizacion, cuentas_activas=True):
         from apps.financiadores.models import MembresiaFinanciador
 
         return dict(MembresiaFinanciador.objects.filter(
+            perfil_surge="",
             financiador_id=organizacion.id, activo=True, **cuentas,
         ).values_list("usuario_id", "rol"))
     from apps.accounts.models import Membresia

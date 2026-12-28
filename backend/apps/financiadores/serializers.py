@@ -77,6 +77,21 @@ class FinanciadorSerializer(serializers.ModelSerializer):
         model = models.Financiador
         fields = ["id", "nombre", "tipo", "activo", "rol", "puede_designar_admin_inicial", "resuelve_autorizaciones", "carga_solicitudes_manuales", "consulta_historia_clinica", "consulta_prescripciones", "audita_surge", "configura_apelaciones_surge", "areas_reintegros", "planes_activos", "convenios_vigentes", "acceso_padron_salud", "acceso_padron_cobranza", "gestiona_permisos_padron"]
 
+    def to_representation(self, instance):
+        from .permisos import plataforma
+
+        request = self.context["request"]
+        if not plataforma(request.user):
+            perfil = models.MembresiaFinanciador.objects.filter(
+                usuario=request.user, financiador=instance, activo=True,
+            ).values_list("perfil_surge", flat=True).first()
+            if perfil:
+                return {
+                    "id": instance.pk, "nombre": instance.nombre, "tipo": instance.tipo, "activo": instance.activo,
+                    "rol": "auditor", "perfil_surge": perfil, "audita_surge": self.get_audita_surge(instance),
+                }
+        return super().to_representation(instance)
+
     def get_puede_designar_admin_inicial(self, obj) -> bool:
         from .permisos import puede_designar_admin_inicial
         return puede_designar_admin_inicial(self.context["request"].user, obj.pk)

@@ -1,5 +1,7 @@
 """Catálogo de prestaciones y versiones del formulario base de SURGE."""
 
+import unicodedata
+
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models, transaction
@@ -8,6 +10,39 @@ from django.utils import timezone
 
 from .configuracion import validar_campos, validar_documentos, validar_documentos_del_financiador, validar_visibilidad
 from .permisos import puede_configurar_apelaciones, puede_configurar_surge
+
+
+def clave_grupo(nombre):
+    texto = unicodedata.normalize("NFD", " ".join(nombre.split()).casefold())
+    return "".join(c for c in texto if not unicodedata.combining(c))
+
+
+class PreguntaSurge(models.Model):
+    """Plantilla independiente. Cada versión conserva su propia copia."""
+    clave = models.CharField(max_length=120, unique=True)
+    campo = models.JSONField()
+    activa = models.BooleanField(default=True)
+
+
+class GrupoSurge(models.Model):
+    nombre = models.CharField(max_length=100)
+    clave = models.CharField(max_length=300, unique=True, editable=False)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["nombre", "pk"]
+
+    def save(self, *args, **kwargs):
+        self.nombre = " ".join(self.nombre.split())
+        self.clave = clave_grupo(self.nombre)
+        if not self.clave:
+            raise ValidationError({"nombre": "Ingresá un nombre de grupo."})
+        if kwargs.get("update_fields") and "nombre" in kwargs["update_fields"]:
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"clave"}
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.nombre
 
 
 class PrestacionSurge(models.Model):
@@ -22,13 +57,7 @@ class PrestacionSurge(models.Model):
         return self.nombre
 
     def version_vigente(self, fecha=None):
-        fecha = fecha or timezone.localdate()
-        return (
-            self.versiones.filter(publicada_en__isnull=False, vigente_desde__lte=fecha)
-            .filter(Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gte=fecha))
-            .order_by("-numero")
-            .first()
-        )
+        return VersionPrestacionSurge.vigentes(fecha).filter(prestacion=self).first()
 
 
 class VersionPrestacionSurge(models.Model):
@@ -37,13 +66,22 @@ class VersionPrestacionSurge(models.Model):
         TRATAMIENTO = "tratamiento", "Tratamientos y sesiones"
         DISCAPACIDAD = "discapacidad", "Discapacidad"
 
+    class PeriodoTope(models.TextChoices):
+        MES = "mes", "Mes calendario"
+        ANIO = "anio", "Año calendario"
+        TRATAMIENTO = "tratamiento", "Tratamiento"
+
     class Tipo(models.TextChoices):
         CRONICA = "cronica", "Crónica"
         USO_UNICO = "uso_unico", "Uso único"
 
     prestacion = models.ForeignKey(PrestacionSurge, on_delete=models.PROTECT, related_name="versiones")
     numero = models.PositiveIntegerField(null=True, editable=False)
+    # El texto conserva el nombre al publicar. El vínculo identifica al grupo aunque se renombre.
     grupo = models.CharField(max_length=100)
+    grupo_catalogo = models.ForeignKey(
+        GrupoSurge, on_delete=models.PROTECT, related_name="versiones", blank=True,
+    )
     categoria = models.CharField(max_length=20, choices=Categoria.choices)
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
     vigente_desde = models.DateField()
@@ -85,26 +123,42 @@ class VersionPrestacionSurge(models.Model):
         if "items" not in errores:
             claves = [item.get("clave") for item in self.items]
             if any(not isinstance(clave, str) or not clave.strip() or len(clave) > 120 for clave in claves):
-                errores["items"] = "Ingresá una clave de hasta 120 caracteres para cada ítem."
+                errores["items"] = "Cada ítem necesita un identificador interno de hasta 120 caracteres."
             elif len(claves) != len(set(claves)):
-                errores["items"] = "Cada ítem requiere una clave distinta."
+                errores["items"] = "Hay ítems con el mismo identificador interno."
         if not isinstance(self.reglas, dict):
             errores["reglas"] = "Ingresá un objeto con las reglas de la prestación."
+        else:
+            tope = self.reglas.get("tope_por_afiliado")
+            periodo = self.reglas.get("periodo_tope")
+            if tope is not None and (type(tope) is not int or tope < 1):
+                errores["reglas"] = "El tope por afiliado debe ser una cantidad entera positiva."
+            elif periodo is not None and periodo not in self.PeriodoTope.values:
+                errores["reglas"] = "Elegí un período válido para el tope por afiliado."
+            elif tope is not None and self.publicada_en and not self.items and "campos" not in errores and not any(
+                campo.get("clave") == "pedido" and campo.get("tipo") == "numero" for campo in self.campos
+            ):
+                errores["reglas"] = "Para publicar con tope, agregá un ítem o una pregunta de tipo «Cantidad solicitada»."
         for campo, validar in (("campos", validar_campos), ("documentos", validar_documentos)):
             if campo not in errores:
                 try:
                     validar(getattr(self, campo))
                 except ValidationError as error:
                     errores[campo] = error.messages
-        if not ({"campos", "documentos"} & errores.keys()):
+        if not ({"campos", "documentos", "reglas", "items"} & errores.keys()):
             try:
-                validar_visibilidad(self.campos, self.documentos)
+                validar_visibilidad(self.campos, self.documentos, self.reglas.get("secciones", []), self.items)
             except ValidationError as error:
                 errores["campos"] = error.messages
         if errores:
             raise ValidationError(errores)
 
+    @transaction.atomic
     def save(self, *args, **kwargs):
+        if not self.grupo_catalogo_id:
+            self.grupo_catalogo, _ = GrupoSurge.objects.get_or_create(
+                clave=clave_grupo(self.grupo), defaults={"nombre": self.grupo},
+            )
         if self.pk:
             with transaction.atomic():
                 anterior = type(self).objects.select_for_update().get(pk=self.pk)
@@ -114,6 +168,18 @@ class VersionPrestacionSurge(models.Model):
         return super().save(*args, **kwargs)
 
     @classmethod
+    def vigentes(cls, fecha=None):
+        """Una versión posterior ya iniciada reemplaza a la anterior incluso si luego vence."""
+        fecha = fecha or timezone.localdate()
+        iniciadas = cls.objects.filter(publicada_en__isnull=False, vigente_desde__lte=fecha)
+        posteriores = iniciadas.filter(
+            prestacion_id=models.OuterRef("prestacion_id"), numero__gt=models.OuterRef("numero"),
+        )
+        return iniciadas.filter(
+            ~models.Exists(posteriores), Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gte=fecha),
+        )
+
+    @classmethod
     @transaction.atomic
     def publicar(cls, version_id, usuario):
         if not puede_configurar_surge(usuario):
@@ -121,12 +187,16 @@ class VersionPrestacionSurge(models.Model):
         version = cls.objects.select_for_update().get(pk=version_id)
         if version.publicada_en:
             return version
+        grupo = GrupoSurge.objects.select_for_update().get(pk=version.grupo_catalogo_id)
+        if not grupo.activo:
+            raise ValidationError({"grupo": "Seleccioná un grupo activo antes de publicar."})
+        version.grupo = grupo.nombre
         prestacion = PrestacionSurge.objects.select_for_update().get(pk=version.prestacion_id)
         version.numero = (prestacion.versiones.aggregate(ultimo=Max("numero"))["ultimo"] or 0) + 1
         version.publicada_en = timezone.now()
         version.publicada_por = usuario
         version.full_clean()
-        version.save(update_fields=["numero", "publicada_en", "publicada_por"])
+        version.save(update_fields=["grupo", "numero", "publicada_en", "publicada_por"])
         return version
 
 
@@ -245,15 +315,15 @@ class VersionRequisitosSurge(models.Model):
                 errores[campo_extra] = error.messages
                 continue
             if not isinstance(quitados, list) or not all(isinstance(clave, str) for clave in quitados):
-                errores[campo_quitado] = "Ingresá una lista de claves de la versión base."
+                errores[campo_quitado] = "Seleccioná los requisitos de la versión base que querés quitar."
                 continue
             if self.base_id and set(quitados) - {campo["clave"] for campo in getattr(self.base, tipo)}:
-                errores[campo_quitado] = "Solo se pueden quitar claves presentes en la versión base."
+                errores[campo_quitado] = "Solo podés quitar requisitos de la versión base."
             if set(quitados) & {extra["clave"] for extra in extras}:
-                errores[campo_quitado] = "Una clave no puede agregarse y quitarse en la misma versión."
+                errores[campo_quitado] = "No podés quitar y reemplazar el mismo requisito."
         if not errores and self.base_id:
             try:
-                validar_visibilidad(self.campos, self.documentos)
+                validar_visibilidad(self.campos, self.documentos, self.base.reglas.get("secciones", []), self.base.items)
             except ValidationError as error:
                 errores["campos_extra"] = error.messages
         if errores:

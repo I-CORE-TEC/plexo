@@ -76,6 +76,9 @@ class MembresiaFinanciador(models.Model):
     activo = models.BooleanField(default=True)
     creo_cuenta = models.BooleanField(default=False, editable=False)
     resuelve_autorizaciones = models.BooleanField(default=False)
+    # Perfiles exclusivos por financiador. No otorgan acceso clínico fuera de SURGE.
+    perfil_surge = models.CharField(max_length=7, blank=True, default="", db_default="",
+                                    choices=[("medico", "Auditoría SURGE"), ("externo", "Auditoría 2")])
     auditoria_medica = models.BooleanField(default=False, db_default=False)
     acceso_padron_salud = models.BooleanField(default=False, db_default=False)
     acceso_padron_cobranza = models.BooleanField(default=False, db_default=False)
@@ -96,7 +99,19 @@ class MembresiaFinanciador(models.Model):
 
     class Meta:
         base_manager_name = "objects_sin_corte"
-        constraints = [models.UniqueConstraint(fields=["financiador", "usuario"], name="fin_membresia_unica")]
+        constraints = [
+            models.UniqueConstraint(fields=["financiador", "usuario"], name="fin_membresia_unica"),
+            models.CheckConstraint(
+                name="fin_perfil_surge_exclusivo",
+                condition=Q(perfil_surge="") | Q(
+                    perfil_surge__in=["medico", "externo"], rol="auditor", auditoria_medica=False,
+                    resuelve_autorizaciones=False, acceso_padron_salud=False, acceso_padron_cobranza=False,
+                    tesoreria_proveedores=False, perfil_compras="", auditoria_administrativa=False,
+                    auditoria_odontologica=False, auditoria_servicio_social=False, auditoria_gerencia=False,
+                    reintegros_mesa=False, reintegros_autorizacion=False, reintegros_liquidacion=False,
+                ),
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         # Igual que `accounts.Membresia`: se compara contra la fila guardada.

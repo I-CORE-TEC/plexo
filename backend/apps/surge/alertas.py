@@ -9,9 +9,10 @@ from django.utils import timezone
 
 from .configuracion import items_prestacion
 from .estados import ACCIONES_DECISION, ITEM_UNICO
-from .models import EventoSolicitudSurge, SolicitudSurge
+from .models import EventoSolicitudSurge, SolicitudSurge, VersionPrestacionSurge
 from .solicitudes import certificados_de
 
+TOPE = "tope_afiliado"
 CANTIDAD = "cantidad_mayor"
 REPEDIDO = "autorizacion_vigente"
 PROFESIONAL = "profesional_duplicado"
@@ -20,6 +21,7 @@ VENCIDO = "certificado_vencido"
 VENCE_ANTES = "certificado_vence_antes"
 
 ETIQUETAS = {
+    TOPE: "Supera el tope por afiliado",
     CANTIDAD: "Cantidad pedida mayor que la autorizada",
     REPEDIDO: "Ya existe una autorización para el período",
     PROFESIONAL: "Profesional repetido",
@@ -33,8 +35,8 @@ def precargar_alertas(solicitudes):
     return solicitudes.select_related("version", "requisitos").prefetch_related(
         "adjuntos", "adjuntos_reutilizados",
         Prefetch(
-            "historial", queryset=EventoSolicitudSurge.objects.filter(accion__in=ACCIONES_DECISION),
-            to_attr="decisiones_alerta",
+            "historial", queryset=EventoSolicitudSurge.objects.filter(accion__in=(*ACCIONES_DECISION, "sesiones_extra")),
+            to_attr="movimientos_alerta",
         ),
     )
 
@@ -82,8 +84,12 @@ def _prestaciones_pedidas(solicitud):
     return [(ITEM_UNICO, _decimal(datos.get("campo_pedido")), _valor(datos.get("campo_profesional")), _valor(datos.get("campo_disciplina")))]
 
 
+def _ultima_decision(solicitud):
+    return next((e for e in reversed(solicitud.movimientos_alerta) if e.accion in ACCIONES_DECISION), None)
+
+
 def _autorizaciones(solicitud):
-    decision = solicitud.decisiones_alerta[-1] if solicitud.decisiones_alerta else None
+    decision = _ultima_decision(solicitud)
     datos = decision.cantidades if decision else {}
     if "items" in datos:
         return {item["clave"]: _decimal(item["autorizado"]) for item in datos["items"]}
@@ -92,7 +98,68 @@ def _autorizaciones(solicitud):
     return {}
 
 
-def _alertas(solicitud, aceptadas, hoy):
+def _raices_tratamiento(afiliados):
+    # También se atraviesan los expedientes reabiertos, sin contar sus cantidades.
+    raices = {}
+    if afiliados:
+        enlaces = dict(SolicitudSurge.objects.filter(afiliado_id__in=afiliados).order_by().values_list(
+            "pk", "expediente_anterior_id",
+        ))
+        for pk in enlaces:
+            rama = set()
+            while pk in enlaces and pk not in raices and pk not in rama:
+                rama.add(pk)
+                if not enlaces[pk]:
+                    break
+                pk = enlaces[pk]
+            raiz = raices.get(pk, pk)
+            for id_solicitud in rama:
+                raices[id_solicitud] = raiz
+    return raices
+
+
+def _tope(solicitud, aceptadas, pedidos, hoy, raices):
+    reglas = solicitud.version.reglas
+    limite = reglas.get("tope_por_afiliado")
+    if type(limite) is not int or limite < 1:
+        return None
+    periodos = VersionPrestacionSurge.PeriodoTope
+    periodo = reglas.get("periodo_tope") or periodos.ANIO
+    if periodo == periodos.MES:
+        desde, etiqueta = hoy.replace(day=1), hoy.strftime("%m/%Y")
+    elif periodo == periodos.ANIO:
+        desde, etiqueta = hoy.replace(month=1, day=1), str(hoy.year)
+    else:
+        desde, etiqueta = date.min, f"Tratamiento SUR-{raices[solicitud.pk]}"
+
+    usado = Decimal(0)
+    for anterior in aceptadas:
+        if anterior.version.prestacion_id != solicitud.version.prestacion_id:
+            continue
+        if periodo == periodos.TRATAMIENTO and raices[anterior.pk] != raices[solicitud.pk]:
+            continue
+        decision = _ultima_decision(anterior)
+        if not decision:
+            continue
+        fecha = anterior.autorizada_desde or timezone.localdate(decision.creado_en)
+        if desde <= fecha <= hoy:
+            usado += sum(_autorizaciones(anterior).values())
+        # Una nueva decisión después de reabrir reemplaza la autorización anterior.
+        for evento in reversed(anterior.movimientos_alerta):
+            if evento.pk == decision.pk:
+                break
+            if evento.accion == "sesiones_extra" and desde <= timezone.localdate(evento.creado_en) <= hoy:
+                usado += _decimal(evento.cantidades.get("extra"))
+    pedido = sum(cantidad for _, cantidad, _, _ in pedidos) if solicitud.estado in (
+        SolicitudSurge.Estado.PENDIENTE, SolicitudSurge.Estado.APELACION,
+    ) else 0
+    return {
+        "periodo": etiqueta, "limite": limite, "autorizado": str(usado), "pedido": str(pedido),
+        "superado": usado + pedido > limite,
+    }
+
+
+def _revision(solicitud, aceptadas, hoy, raices):
     alertas = {}
 
     def agregar(codigo, detalle=None):
@@ -101,6 +168,11 @@ def _alertas(solicitud, aceptadas, hoy):
 
     inicio, fin = _periodo(solicitud)
     pedidos = _prestaciones_pedidas(solicitud)
+    tope = _tope(solicitud, aceptadas, pedidos, hoy, raices)
+    if tope and tope["superado"] and solicitud.estado in (
+        SolicitudSurge.Estado.PENDIENTE, SolicitudSurge.Estado.APELACION, SolicitudSurge.Estado.ACEPTADO,
+    ):
+        agregar(TOPE, "Se supera el tope por afiliado. La alerta es informativa.")
     propias = _autorizaciones(solicitud)
     if any(clave in propias and cantidad > propias[clave] for clave, cantidad, _, _ in pedidos):
         agregar(CANTIDAD)
@@ -140,10 +212,10 @@ def _alertas(solicitud, aceptadas, hoy):
             agregar(VENCIDO, f"{tipo} vencido el {vencimiento:%d/%m/%Y}.")
         elif vencimiento < fin:
             agregar(VENCE_ANTES, f"{tipo} vence el {vencimiento:%d/%m/%Y}, antes del fin del período.")
-    return list(alertas.values())
+    return {"alertas": list(alertas.values()), "tope": tope}
 
 
-def alertas_por_solicitud(solicitudes):
+def revision_por_solicitud(solicitudes):
     if len(solicitudes) == 0:
         return {}
     aceptadas = defaultdict(list)
@@ -153,7 +225,10 @@ def alertas_por_solicitud(solicitudes):
     )):
         aceptadas[anterior.afiliado_id].append(anterior)
     hoy = timezone.localdate()
+    raices = _raices_tratamiento({
+        s.afiliado_id for s in solicitudes if s.version.reglas.get("periodo_tope") == "tratamiento"
+    })
     return {
-        solicitud.pk: _alertas(solicitud, aceptadas[solicitud.afiliado_id], hoy)
+        solicitud.pk: _revision(solicitud, aceptadas[solicitud.afiliado_id], hoy, raices)
         for solicitud in solicitudes
     }

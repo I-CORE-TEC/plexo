@@ -46,7 +46,7 @@ from apps.casos.views import MisTareasView, PantallaLlamadosView, PuestoDetalleV
 from apps.common import DescargarArchivoView, SubirArchivoView
 from config.api import router
 from config.atlas import AtlasView
-from apps.surge.api import AvisoSurgeView, AvisosSurgeView, ParametrosSurgeView, PrestacionesView, RequisitosFinanciadorView, VersionesView, VersionView
+from apps.surge.api import AvisoSurgeView, AvisosSurgeView, GruposView, GrupoView, PreguntasView, PreguntaView, ParametrosSurgeView, PrestacionesView, RequisitosFinanciadorView, VersionesView, VersionView
 from apps.surge.auditoria import AdjuntoAuditoriaSurgeView, BandejaAuditoriaSurgeView, CircuitoApelacionSurgeView, DecisionAuditoriaSurgeView, DetalleAuditoriaSurgeView, EmpadronamientoSolicitudView, SesionesExtraSurgeView
 from apps.geografia.api import LugaresView, EstadoCatalogoView
 
@@ -183,6 +183,10 @@ urlpatterns = [
     path("api/surge/configuracion/parametros/", ParametrosSurgeView.as_view()),
     path("api/surge/configuracion/avisos/", AvisosSurgeView.as_view()),
     path("api/surge/configuracion/avisos/<str:evento>/", AvisoSurgeView.as_view()),
+    path("api/surge/configuracion/preguntas/", PreguntasView.as_view()),
+    path("api/surge/configuracion/preguntas/<int:pregunta_id>/", PreguntaView.as_view()),
+    path("api/surge/configuracion/grupos/", GruposView.as_view()),
+    path("api/surge/configuracion/grupos/<int:grupo_id>/", GrupoView.as_view()),
     path("api/surge/configuracion/prestaciones/", PrestacionesView.as_view()),
     path("api/surge/configuracion/prestaciones/<int:prestacion_id>/versiones/", VersionesView.as_view()),
     path("api/surge/configuracion/versiones/<int:version_id>/", VersionView.as_view()),

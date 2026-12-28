@@ -67,10 +67,14 @@ export function Boton({ children, to, href, onClick, variante = "primario", chic
 }
 
 /** Título de pantalla con "atrás". El destino es explícito para que un link directo no deje a nadie sin salida. */
-export function Cabecera({ titulo, atras, children }) {
+export function Cabecera({ titulo, atras, volver, etiquetaVolver = "Volver", bloqueado, children }) {
+  const flecha = <Icon name="chevronLeft" size={20} />;
+  const clase = `flex size-10 flex-none items-center justify-center rounded-md text-texto hover:bg-accent-50 disabled:opacity-50 ${FOCO}`;
   return <div className="-mx-3 mb-3 flex items-center gap-1">
-    {atras && <Link to={atras} aria-label="Volver" className={`flex size-10 flex-none items-center justify-center rounded-md text-texto hover:bg-accent-50 ${FOCO}`}><Icon name="chevronLeft" size={20} /></Link>}
-    <h1 className={`min-w-0 flex-1 truncate ${atras ? "" : "pl-3"} ${TEXTO.cabecera}`}>{titulo}</h1>
+    {volver
+      ? <button type="button" aria-label={etiquetaVolver} title={etiquetaVolver} onClick={volver} disabled={bloqueado} className={clase}>{flecha}</button>
+      : atras && <Link to={atras} aria-label={etiquetaVolver} className={clase}>{flecha}</Link>}
+    <h1 className={`min-w-0 flex-1 ${volver ? "break-words pr-3" : "truncate"} ${atras || volver ? "" : "pl-3"} ${TEXTO.cabecera}`}>{titulo}</h1>
     {children}
   </div>;
 }

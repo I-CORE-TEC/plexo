@@ -38,13 +38,14 @@ export default function AltaAfiliado() {
   }, gcTime: 0 });
   const seleccion = parametros.get("financiador");
   const organizacion = seleccion ? organizaciones.data?.find((item) => String(item.id) === seleccion) : plataforma ? null : organizaciones.data?.[0];
-  const id = organizacion?.id;
+  const id = organizacion?.perfil_surge ? null : organizacion?.id;
   const volver = `/financiadores/padron?${parametrosListado(parametros, id || seleccion || "")}`;
   const menu = itemsFinanciador({ organizacion, plataforma, admin: plataforma || organizacion?.rol === "admin", sufijo: seleccion ? `?financiador=${encodeURIComponent(seleccion)}` : "" })
     .map((item) => item.key === "padron" ? { ...item, to: volver, end: false } : item);
   const puede = plataforma || ["admin", "operador"].includes(organizacion?.rol);
   const planes = useQuery({ queryKey: ["financiadores", user.id, id, "opciones-planes"], queryFn: () => opcionesFinanciador(id, "planes"), enabled: Boolean(id && puede), gcTime: 0 });
 
+  if (organizacion?.perfil_surge) return <Navigate to={menu[0].to} replace />;
   if (plataforma && !seleccion && !organizaciones.isLoading && !organizaciones.error) return <Navigate to="/directorio?vista=financiadores" replace />;
 
   return <Shell plataforma={plataforma} financiador={{ nombre: organizacion?.nombre || NOMBRE_SISTEMA, titulo: "Nueva afiliación", rol: ROLES[organizacion?.rol] || "Financiador", items: menu }}><div className="mx-auto max-w-[72rem] space-y-5 p-lg sm:p-[30px] xl:p-[40px]">
