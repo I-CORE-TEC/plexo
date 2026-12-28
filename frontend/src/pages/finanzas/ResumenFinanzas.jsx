@@ -2,8 +2,8 @@ import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, mensajeError } from "@/api/client";
 import { query } from "@/api/queries";
-import { importeARS } from "@/api/finanzas";
-import { Badge, Button, Card, Input, Select, Spinner } from "@/components/ui";
+import { cantidadDonaciones, importeARS, importeDonaciones } from "@/api/finanzas";
+import { Badge, Button, Card, Checkbox, Input, Select, Spinner } from "@/components/ui";
 import { EstadoError, EstadoVacio } from "@/components/ui/estados";
 import { fechaHora } from "@/lib/format";
 import TablaAgregadaFinanzas from "./TablaAgregadaFinanzas";
@@ -236,7 +236,7 @@ function BloqueCostos({ institucion, usuarioId, mes, area, onTab }) {
 }
 
 function FormularioDonacion({ institucion, mes, area, onListo }) {
-  const vacio = { valor_referencia: "", donante: "", descripcion: "" };
+  const vacio = { valor_referencia: "", sin_valor: false, donante: "", descripcion: "" };
   const [datos, setDatos] = useState(vacio);
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -244,18 +244,20 @@ function FormularioDonacion({ institucion, mes, area, onListo }) {
   const enviar = async (e) => {
     e.preventDefault();
     setGuardando(true); setError("");
+    const { sin_valor: sinValor, ...registro } = datos;
     try {
-      await api.post("/reportes-finanzas/donaciones/", { ...datos, institucion: institucion.id, periodo_economico: `${mes}-01`, area: area && area !== "null" ? Number(area) : null });
+      await api.post("/reportes-finanzas/donaciones/", { ...registro, valor_referencia: sinValor ? null : registro.valor_referencia, institucion: institucion.id, periodo_economico: `${mes}-01`, area: area && area !== "null" ? Number(area) : null });
       setDatos(vacio); onListo();
     } catch (fallo) {
       setError(mensajeError(fallo, "No se pudo registrar la donación. Revisá los datos e intentá de nuevo."));
     } finally { setGuardando(false); }
   };
   return <form onSubmit={enviar} aria-label="Registrar donación" className="mt-3 grid gap-2 sm:grid-cols-4">
-    <label className="flex flex-col gap-1 text-sm">Valor de referencia (ARS)<Input type="number" inputMode="decimal" min="0.01" step="0.01" required value={datos.valor_referencia} onChange={cambiar("valor_referencia")} /></label>
+    <label className="flex flex-col gap-1 text-sm">Valor de referencia (ARS)<Input type="number" inputMode="decimal" min="0.01" step="0.01" required={!datos.sin_valor} disabled={datos.sin_valor} value={datos.valor_referencia} onChange={cambiar("valor_referencia")} /></label>
     <label className="flex flex-col gap-1 text-sm">Donante<Input required maxLength={160} value={datos.donante} onChange={cambiar("donante")} /></label>
     <label className="flex flex-col gap-1 text-sm">Descripción<Input maxLength={255} value={datos.descripcion} onChange={cambiar("descripcion")} /></label>
     <div className="flex items-end"><Button type="submit" size="sm" disabled={guardando}>Registrar donación</Button></div>
+    <Checkbox className="sm:col-span-4" label="No se conoce el valor" checked={datos.sin_valor} onChange={(e) => setDatos((previo) => ({ ...previo, sin_valor: e.target.checked, valor_referencia: "" }))} />
     {error && <p role="alert" className="text-sm text-danger sm:col-span-4">{error}</p>}
     <p className="text-sm text-texto-debil sm:col-span-4">Se registra en el mes {mes}{area && area !== "null" ? " y el área elegida" : " sin área"}. Es un valor de referencia: no se aprueba, no es gasto y no se reparte.</p>
   </form>;
@@ -289,7 +291,7 @@ function BloqueGastos({ institucion, usuarioId, mes, area, permisos, onGastos, o
     {d.donaciones && <Card className="min-w-0 p-4" data-testid="donaciones-resumen">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm text-texto-debil">Donaciones (valor de referencia)</h3>
         {permisos?.permite?.("registrar_gastos", area && area !== "null" ? area : null) && <Button size="sm" variant="ghost" aria-expanded={registrando} onClick={() => setRegistrando((v) => !v)}>{registrando ? "Cerrar" : "Registrar donación"}</Button>}</div>
-      <p className="mt-2 break-all text-lg font-semibold tabular-nums">{importeARS(d.donaciones.total)} <span className="text-sm font-normal text-texto-debil">· {d.donaciones.cantidad} {d.donaciones.cantidad === 1 ? "donación" : "donaciones"}</span></p>
+      <p className="mt-2 break-all text-lg font-semibold tabular-nums">{importeDonaciones(d.donaciones)} <span className="text-sm font-normal text-texto-debil">· {cantidadDonaciones(d.donaciones)}</span></p>
       <p className="text-sm text-texto-debil">No es gasto: no integra Gastos aprobados, Por aprobar, repartos ni costos.</p>
       {registrando && <FormularioDonacion institucion={institucion} mes={mes} area={area} onListo={() => { setRegistrando(false); clienteConsultas.invalidateQueries({ queryKey: ["finanzas", usuarioId, institucion.id] }); }} />}
     </Card>}

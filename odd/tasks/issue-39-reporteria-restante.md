@@ -11,7 +11,7 @@ Verificación: `manage.py test apps.finanzas` en Docker (SQLite y PostgreSQL 16)
 
 Supuestos (reversibles):
 
-- S1: no hay proveedor estructurado. Se agrupa por el nombre y la referencia registrados, sin unificar variantes de escritura. Sólo pagos: el pagador de un cobro no se infiere de texto libre.
+- S1: no hay proveedor estructurado. Se agrupa por el nombre registrado, sin unificar variantes de escritura. Sólo pagos: el pagador de un cobro no se infiere de texto libre.
 - S3: `valor_referencia` sigue siendo obligatorio en el pedido; `null` declara que no se conoce. Omitirlo es un error, no un desconocido.
 - S4: suma todos los meses. Directo, compartido y operativo se muestran separados, sin un total único, porque hay fuentes no integradas. No muestra nombre, insumos ni pagos.
 
@@ -28,4 +28,5 @@ Supuestos (reversibles):
 - L1 (2026-12-28): `/issue-solver https://github.com/i-core-tec/plexo/issues/39`
 - L2 (2026-12-28): `confirmo el objetivo, pero el issue solo pedia esa optimizacion?`
 - L3 (2026-12-28): propuesta de avanzar con los cuatro pendientes en un PR aparte; respuesta: `si`
+- Corrección en el recorrido real: la referencia de la cuenta es el número de factura. Agrupar por ella partía a cada proveedor en una fila por factura; S1 agrupa sólo por nombre.
 - Ruta: todo inline. Las cuatro partes comparten archivos (`ReportesEjecutivos.jsx`, `ResumenFinanzas.jsx`, documentación); no hay superficies separadas.

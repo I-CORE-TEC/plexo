@@ -3,7 +3,7 @@ import { autoTable } from "jspdf-autotable";
 import { importeARS } from "@/api/finanzas";
 import { fechaHora } from "@/lib/format";
 import { NOMBRE_SISTEMA } from "@/lib/marca";
-import { gruposComparados } from "./reportes";
+import { DESGLOSES_DINERO, gruposComparados, importeInforme } from "./reportes";
 
 // Se importa sólo al descargar. No se envían datos a un servicio de conversión.
 const tinta = "#1D1930", tenue = "#5E5680", teal = "#007A70", lavanda = "#5E5680";
@@ -135,8 +135,8 @@ export async function descargarReportePdf(informe) {
   }
   function resumen(reporte, medidas) {
     tabla(["Indicador", reporte.anterior.periodo_economico.slice(0, 7), reporte.actual.periodo_economico.slice(0, 7), "Variación nominal"], medidas.map(([campo, nombre]) => [nombre,
-      disponible(reporte.anterior) ? importeARS(reporte.anterior[campo]) : "Sin registros",
-      disponible(reporte.actual) ? importeARS(reporte.actual[campo]) : "Sin registros",
+      disponible(reporte.anterior) ? importeInforme(reporte.anterior[campo]) : "Sin registros",
+      disponible(reporte.actual) ? importeInforme(reporte.actual[campo]) : "Sin registros",
       { variacion: reporte.variaciones[campo] },
     ]), [1, 2, 3]);
     parrafo(`Fuente consultada: ${fechaHora(reporte.calculado_en)}. ${reporte.alcance}`, { tamano: 8 });
@@ -155,7 +155,8 @@ export async function descargarReportePdf(informe) {
   if (informe.gastos) {
     const g = informe.gastos;
     titulo("Gastos · mes económico");
-    resumen(g, [["aprobados", "Gastos aprobados"], ["pendientes_aprobacion", "Gastos por aprobar"]]);
+    resumen(g, [["aprobados", "Gastos aprobados"], ["pendientes_aprobacion", "Gastos por aprobar"], ["disponibilidad", "Disponibilidad (sin actividad)"]]);
+    parrafo("Disponibilidad: parte del aprobado cuya área no tuvo atenciones en el mes. Ya está incluida en el aprobado y no es dinero en caja.", { tamano: 8 });
     for (const fila of [g.actual, g.anterior]) {
       parrafo(`${fila.periodo_economico.slice(0, 7)}: ${fila.mes_abierto ? "mes abierto" : "mes finalizado"}. ${!fila.controles ? "Sin controles configurados" : `${fila.controles_sin_completar} controles de carga pendientes de ${fila.controles}`}.`, { tamano: 8 });
     }
@@ -190,7 +191,7 @@ export async function descargarReportePdf(informe) {
     await grafico("tendencia_dinero", "Pagos y cobros · evolución mensual en ARS", [["Cobros netos", teal], ["Pagos netos", lavanda]], informe.dinero.serie.some(disponible));
     parrafo("Puntos huecos: mes abierto. Huecos en la serie: sin movimientos aprobados.", { tamano: 8 });
     detalle("reporte_serie_dinero");
-    detalle(`reporte_grupos_${informe.tipo}`, `Tipo: ${informe.tipo === "cobrar" ? "Cobros por financiador" : "Pagos por concepto"}${informe.busqueda ? ` · Búsqueda: ${informe.busqueda}` : ""}`);
+    detalle(`reporte_grupos_${informe.tipo}`, `Tipo: ${DESGLOSES_DINERO[informe.tipo]}${informe.busqueda ? ` · Búsqueda: ${informe.busqueda}` : ""}`);
   }
   const paginas = doc.getNumberOfPages();
   for (let i = 1; i <= paginas; i++) {

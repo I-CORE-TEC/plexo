@@ -92,7 +92,7 @@ async function escenarioEjecutivo(page, { permisos = [...acciones, "ver_dinero"]
     const grupos = vacio ? [] : nombres.map((nombre, i) => ({ area: i < 2 ? 3 : 4, area_nombre: i < 2 ? area.nombre : "Guardia", concepto: i + 1, concepto_nombre: nombre,
       actual: { aprobados: ["480000.01", "320000.00", "140000.00", "60000.00"][i] }, anterior: { aprobados: ["400000.00", "250000.00", "100000.00", "50000.00"][i] },
       variacion: { importe: ["80000.01", "70000.00", "40000.00", "10000.00"][i], porcentaje: "20.00" } }));
-    const gasto = (periodo, actual = true) => ({ periodo_economico: periodo, aprobados: vacio ? "0.00" : actual ? "1000000.01" : "800000.00", pendientes_aprobacion: vacio ? "0.00" : "25000.00", cantidad_registros: vacio ? 0 : 4, controles: vacio ? 0 : 3, controles_sin_completar: vacio ? 0 : actual ? 1 : 2, provisional: !vacio, actualizando: false, ajustes_pendientes: 0, mes_abierto: periodo === "2026-09-01" });
+    const gasto = (periodo, actual = true) => ({ periodo_economico: periodo, aprobados: vacio ? "0.00" : actual ? "1000000.01" : "800000.00", pendientes_aprobacion: vacio ? "0.00" : "25000.00", disponibilidad: vacio ? "0.00" : actual ? "150000.00" : "90000.00", cantidad_registros: vacio ? 0 : 4, controles: vacio ? 0 : 3, controles_sin_completar: vacio ? 0 : actual ? 1 : 2, provisional: !vacio, actualizando: false, ajustes_pendientes: 0, mes_abierto: periodo === "2026-09-01" });
     const money = (periodo, actual = true) => ({ periodo_economico: periodo, fecha_desde: periodo, fecha_hasta: periodo.slice(0, 8) + (periodo.slice(5, 7) === "09" ? "30" : "31"), cobros_netos: vacio ? "0.00" : actual ? "720000.00" : "600000.00", pagos_netos: vacio ? "0.00" : "540000.00", diferencia: vacio ? "0.00" : actual ? "180000.00" : "60000.00", cantidad_movimientos: vacio ? 0 : 9, por_aprobar: { cantidad: vacio ? 0 : 2 }, mes_abierto: periodo === "2026-09-01" });
     const meses = Number(url.searchParams.get("meses"));
     const serie = Array.from({ length: meses }, (_, i) => {
@@ -107,7 +107,10 @@ async function escenarioEjecutivo(page, { permisos = [...acciones, "ver_dinero"]
     const variacion = { importe: vacio ? null : "200000.01", porcentaje: vacio ? null : "25.00", motivo: vacio ? "Sin registros comparables" : null };
     const desglose = vacio ? [] : [{ area_nombre: area.nombre, concepto_nombre: "Consulta médica", pagador_nombre: "Mutual del Litoral", cobros_netos: "720000.00", pagos_netos: "0.00", cantidad_movimientos: 9, por_aprobar: { cantidad: 2 }, filtros: { area: 3, tipo_cuenta: "cobrar", reporte_financiador: "9", reporte_prestacion: "4", reporte_concepto: "null", reporte_pagador: "financiador" } }];
     await route.fulfill({ json: transformar({ actual: esDinero ? money("2026-09-01") : gasto("2026-09-01"), anterior: esDinero ? money(anterior, false) : gasto(anterior, false), serie,
-      variaciones: Object.fromEntries((esDinero ? ["cobros_netos", "pagos_netos", "diferencia"] : ["aprobados", "pendientes_aprobacion"]).map((c) => [c, vacio ? variacion : c === "aprobados" ? variacion : { importe: c === "pagos_netos" || c === "pendientes_aprobacion" ? "0.00" : "120000.00", porcentaje: c === "pagos_netos" || c === "pendientes_aprobacion" ? "0.00" : c === "diferencia" ? "200.00" : "20.00" }])), agrupaciones: esDinero ? desglose : grupos,
+      variaciones: Object.fromEntries((esDinero ? ["cobros_netos", "pagos_netos", "diferencia"] : ["aprobados", "pendientes_aprobacion", "disponibilidad"]).map((c) => [c, vacio ? variacion : c === "aprobados" ? variacion : { importe: c === "pagos_netos" || c === "pendientes_aprobacion" ? "0.00" : "120000.00", porcentaje: c === "pagos_netos" || c === "pendientes_aprobacion" ? "0.00" : c === "diferencia" ? "200.00" : "20.00" }])), agrupaciones: esDinero ? desglose : grupos,
+      ...(esDinero ? { contrapartes: vacio ? [] : [["Cooperativa Eléctrica Ficticia", "410000.00"], ["Insumos del Sur (ficticio)", "130000.00"]].map(([nombre, pagos_netos]) => ({
+        contraparte_nombre: nombre, cobros_netos: "0.00", pagos_netos, cantidad_movimientos: 3, por_aprobar: { cantidad: 1 },
+        filtros: { tipo_cuenta: "pagar", reporte_contraparte: nombre } })) } : {}),
       calculado_en: "2026-09-16T15:30:00Z", moneda: "ARS", alcance: "Fuentes registradas y visibles; no certifica carga completa." }, esDinero) });
   });
   return { ...base, peticiones };
@@ -196,6 +199,45 @@ test("PDF descarga gráficos y todas las filas filtradas en su orden, con perío
   await expect(page).toHaveURL(/reporte_grupos_gastos_pag=2/);
 });
 
+test("reportes totaliza pagos por contraparte, abre sus movimientos y los lleva al PDF", async ({ page }, testInfo) => {
+  const { peticiones } = await escenarioEjecutivo(page);
+  await page.goto("/finanzas?tab=reportes&mes=2026-09");
+  await elegirOpcion(page.getByRole("combobox", { name: "Desglose de dinero" }), "contraparte");
+  const informe = page.getByRole("region", { name: "Informe de dinero" });
+  await expect(informe.getByText("Cooperativa Eléctrica Ficticia", { exact: true })).toBeVisible();
+  const { contenido } = await descargarPdf(page, testInfo);
+  expect(contenido).toContain("Tipo: Pagos por contraparte");
+  expect(contenido).toContain("Insumos del Sur");
+  await page.getByRole("textbox", { name: "Buscar en desglose" }).fill("insumos");
+  await expect(informe.getByText("Cooperativa Eléctrica Ficticia", { exact: true })).toHaveCount(0);
+  await informe.getByRole("button", { name: "ARS 130.000,00", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Insumos del Sur (ficticio)");
+  await expect.poll(() => peticiones.some((u) => u.pathname === "/api/movimientos-dinero/"
+    && u.searchParams.get("reporte_contraparte") === "Insumos del Sur (ficticio)"
+    && u.searchParams.get("tipo_cuenta") === "pagar" && u.searchParams.get("estado") === "aprobado")).toBe(true);
+});
+
+test("disponibilidad se ve en reportes y PDF, abre sus repartos y no muestra cero mientras se calcula", async ({ page }, testInfo) => {
+  let actualizando = false;
+  await escenarioEjecutivo(page, { transformar: (datos, esDinero) => {
+    if (!esDinero && actualizando) { datos.actual.disponibilidad = null; datos.variaciones.disponibilidad = { importe: null, porcentaje: null }; }
+    return datos;
+  } });
+  await page.goto("/finanzas?tab=reportes&mes=2026-09");
+  const cifra = page.getByRole("button", { name: "Ver disponibilidad (sin actividad) de 2026-09" });
+  await expect(cifra).toHaveText("ARS 150.000,00");
+  const { contenido } = await descargarPdf(page, testInfo);
+  expect(contenido).toContain("Disponibilidad \\(sin actividad\\)"); // jsPDF escapa los paréntesis
+  expect(contenido).toContain("ARS 150.000,00");
+  await page.getByRole("button", { name: "Ver disponibilidad (sin actividad) de 2026-08" }).click();
+  await expect(page).toHaveURL(/tab=repartos/);
+  await expect(page).toHaveURL(/mes=2026-08/);
+  await expect(page).toHaveURL(/repartos_f_estado=sin_actividad/);
+  actualizando = true;
+  await page.goto("/finanzas?tab=reportes&mes=2026-09");
+  await expect(cifra).toHaveText("Actualización pendiente");
+});
+
 test("PDF conserva restricciones y ausencia de registros sin dibujar ceros", async ({ page }, testInfo) => {
   const { peticiones } = await escenarioEjecutivo(page, { permisos: ["ver_dinero"], vacio: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -253,7 +295,7 @@ test("PDF espera las consultas y muestra un error recuperable si falla la genera
   await page.getByRole("button", { name: "Descargar PDF", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "No se pudo generar el PDF" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Descargar PDF", exact: true })).toBeEnabled();
-  await expect(page.locator(".finance-report-metric")).toHaveCount(5);
+  await expect(page.locator(".finance-report-metric")).toHaveCount(6);
   await page.unroute("**/src/pages/finanzas/reportePdf.js*");
   // Los navegadores conservan un import() fallido durante esta navegación.
   // Se sigue la recuperación indicada en el mensaje, sin perder filtros URL.
@@ -453,7 +495,7 @@ async function escenario(page, { permisos = acciones, pendientes = false, conces
     if (path === "/componentes-costo/") data = lista(db.componentes);
     if (path === "/componentes-costo/pendientes-valor/") data = db.pendientesValor;
     if (path === "/valores-componentes/") data = lista(db.valores);
-    if (path === "/hechos-costo/") data = lista([{ id: 17, institucion: 2, area: 3, caso: 21, ocurrida_en: "2026-09-14T10:00:00Z", actualizado_en: "2026-09-14T10:00:01Z", total_conocido: "10000.00", total_compartido_conocido: "3333.34", total_directo_es_completo: true, total_es_completo: false, reparto_actualizando: db.pendientes, imputaciones: [{ id: 31, componente: 1, componente_nombre: "Materiales", importe: "10000.00", ajustes: [] }], repartos_compartidos: [{ reparto: 1, gasto: 1, concepto: "Electricidad", periodo_economico: "2026-09-01", version: 1, importe: "3333.34" }], faltantes: db.faltantes, limite: "Componentes directos configurados y atribuciones visibles; no equivale a costo total del paciente." }]);
+    if (path === "/hechos-costo/") data = lista([{ id: 17, institucion: 2, area: 3, caso: 21, ciudadano: 9, ocurrida_en: "2026-09-14T10:00:00Z", actualizado_en: "2026-09-14T10:00:01Z", total_conocido: "10000.00", total_compartido_conocido: "3333.34", total_directo_es_completo: true, total_es_completo: false, reparto_actualizando: db.pendientes, imputaciones: [{ id: 31, componente: 1, componente_nombre: "Materiales", importe: "10000.00", ajustes: [] }], repartos_compartidos: [{ reparto: 1, gasto: 1, concepto: "Electricidad", periodo_economico: "2026-09-01", version: 1, importe: "3333.34" }], faltantes: db.faltantes, limite: "Componentes directos configurados y atribuciones visibles; no equivale a costo total del paciente." }]);
     if (path === "/hechos-costo/" && db.ocultarHechos) data = lista([]);
     return route.fulfill({ status: 200, json: data });
   });
@@ -1885,4 +1927,66 @@ test("el formulario de ajuste no desborda en 390px", async ({ page }) => {
   await expect(page.getByLabel("Importe del ajuste en ARS")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   expect(await page.getByRole("dialog").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("una donación sin valor conocido se declara y nunca se muestra como cero", async ({ page }) => {
+  const { db } = await escenario(page);
+  db.reporte = { ...db.reporte, donaciones: { total: null, cantidad: 1, sin_valor: 1, moneda: "ARS", nota: "No es gasto" } };
+  const enviados = [];
+  await page.route("**/api/reportes-finanzas/donaciones/", (route) => {
+    enviados.push(route.request().postDataJSON());
+    db.reporte = { ...db.reporte, donaciones: { total: "5000.00", cantidad: 3, sin_valor: 2, moneda: "ARS", nota: "No es gasto" } };
+    return route.fulfill({ status: 201, json: { id: 1 } });
+  });
+  await page.goto("/finanzas?mes=2026-09");
+  const tarjeta = page.getByTestId("donaciones-resumen");
+  await expect(tarjeta).toContainText("Sin valor conocido");
+  await expect(tarjeta).not.toContainText("ARS 0,00");
+  await tarjeta.getByRole("button", { name: "Registrar donación" }).click();
+  const formulario = page.getByRole("form", { name: "Registrar donación" });
+  await formulario.getByLabel("Valor de referencia (ARS)").fill("12");
+  await formulario.getByLabel("Donante").fill("Cooperadora ficticia");
+  await formulario.getByRole("checkbox", { name: "No se conoce el valor" }).check();
+  await expect(formulario.getByLabel("Valor de referencia (ARS)")).toBeDisabled();
+  await expect(formulario.getByLabel("Valor de referencia (ARS)")).toHaveValue("");
+  await formulario.getByRole("button", { name: "Registrar donación" }).click();
+  await expect(tarjeta).toContainText("ARS 5.000,00");
+  await expect(tarjeta).toContainText("3 donaciones · 2 sin valor conocido");
+  expect(enviados).toHaveLength(1);
+  expect(enviados[0]).toMatchObject({ valor_referencia: null, donante: "Cooperadora ficticia", periodo_economico: "2026-09-01" });
+});
+
+test("costo conocido de un caso o paciente se consulta a pedido y separa lo desconocido", async ({ page }) => {
+  await escenario(page);
+  const consultas = [];
+  await page.route("**/api/hechos-costo/resumen/**", (route) => {
+    const parametros = new URL(route.request().url()).searchParams;
+    consultas.push(parametros.toString());
+    const paciente = parametros.has("ciudadano");
+    return route.fulfill({ json: { caso: paciente ? null : 21, ciudadano: paciente ? 9 : null, casos: paciente ? 2 : 1, atenciones: 3, atenciones_incompletas: 1,
+      primera_atencion: "2026-07-02T10:00:00Z", ultima_atencion: "2026-09-14T10:00:00Z", directo_conocido: paciente ? null : "12500.00", ajustes_pendientes: 1,
+      compartido_conocido: null, reparto_actualizando: paciente, total_es_completo: false, moneda: "ARS", alcance: "No es el costo total del caso ni del paciente.",
+      operativos: [{ fuente: "farmacia", nombre: "Consumo de farmacia", hechos: 2, sin_valor: 1, costo_conocido: "70.00" }, { fuente: "estudio", nombre: "Estudios", hechos: 1, sin_valor: 1, costo_conocido: null }] } });
+  });
+  await page.goto("/finanzas?tab=costos&mes=2026-09");
+  await page.getByLabel("Número de caso").fill("21");
+  await expect(page.getByRole("button", { name: "Ver costo de todo el caso" })).toBeVisible();
+  expect(consultas).toEqual([]);
+  await page.getByRole("button", { name: "Ver costo de todo el caso" }).click();
+  let dialogo = page.getByRole("dialog", { name: "Costo conocido · Caso #21" });
+  await expect(dialogo).toContainText("ARS 12.500,00");
+  await expect(dialogo).toContainText("Sin gasto compartido atribuido");
+  await expect(dialogo).toContainText("Atenciones con directos pendientes: 1 de 3");
+  await expect(dialogo).toContainText("No es el costo total del caso ni del paciente.");
+  await expect(dialogo.getByRole("row", { name: /Estudios/ })).toContainText("Sin valor conocido");
+  await expect(dialogo).not.toContainText("ARS 0,00");
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toHaveCount(0);
+  await page.getByRole("button", { name: "Ver composición" }).click();
+  await page.getByRole("button", { name: "Ver costo de todo el paciente" }).click();
+  dialogo = page.getByRole("dialog", { name: "Costo conocido · Paciente #9" });
+  await expect(dialogo).toContainText("2 casos");
+  await expect(dialogo).toContainText("Sin costo directo conocido");
+  await expect(dialogo).toContainText("Actualizando reparto");
+  expect(consultas).toEqual(["institucion=2&caso=21", "institucion=2&ciudadano=9"]);
 });

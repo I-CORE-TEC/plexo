@@ -121,11 +121,8 @@ class FiltrosDesglose(serializers.Serializer):
     reporte_financiador = serializers.RegexField(r"^(null|[1-9][0-9]*)$", required=False)
     reporte_prestacion = serializers.RegexField(r"^(null|[1-9][0-9]*)$", required=False)
     reporte_concepto = serializers.RegexField(r"^(null|[1-9][0-9]*)$", required=False)
-    # Texto registrado, comparado tal cual: "null" puede ser un nombre real, y
-    # la falta de referencia se pide aparte porque un filtro vacío no viaja.
+    # Texto registrado, comparado tal cual: "null" puede ser un nombre real.
     reporte_contraparte = serializers.CharField(max_length=160, trim_whitespace=False, required=False)
-    reporte_contraparte_referencia = serializers.CharField(max_length=160, trim_whitespace=False, required=False)
-    reporte_contraparte_sin_referencia = serializers.BooleanField(required=False, default=False)
 
 
 def filtrar_desglose(fuentes, parametros):
@@ -135,17 +132,9 @@ def filtrar_desglose(fuentes, parametros):
     if "tipo_cuenta" in datos:
         fuentes = fuentes.filter(obligacion__tipo=datos.pop("tipo_cuenta"))
     contraparte = datos.pop("reporte_contraparte", None)
-    referencia = datos.pop("reporte_contraparte_referencia", None)
-    sin_referencia = datos.pop("reporte_contraparte_sin_referencia")
-    if contraparte is not None or referencia is not None or sin_referencia:
-        # Sólo pagos: en un cobro ese texto puede nombrar a un paciente.
-        fuentes = fuentes.filter(obligacion__tipo="pagar")
     if contraparte is not None:
-        fuentes = fuentes.filter(obligacion__contraparte_nombre=contraparte)
-    if referencia is not None:
-        fuentes = fuentes.filter(obligacion__contraparte_referencia=referencia)
-    if sin_referencia:
-        fuentes = fuentes.filter(obligacion__contraparte_referencia="")
+        # Sólo pagos: en un cobro ese texto puede nombrar a un paciente.
+        fuentes = fuentes.filter(obligacion__tipo="pagar", obligacion__contraparte_nombre=contraparte)
     if datos:
         fuentes = dimensiones_dinero(fuentes)
         for nombre, valor in datos.items():
@@ -181,23 +170,21 @@ def desglosar_dinero(fuentes, institucion):
 
 
 def pagos_por_contraparte(fuentes, institucion, ctx):
-    """Pagos por el nombre y la referencia registrados en cada cuenta por pagar.
+    """Pagos por el nombre registrado en cada cuenta por pagar.
 
-    No hay un padrón de proveedores: dos escrituras distintas son dos filas y el
-    mismo nombre con otra referencia también. Los cobros no participan.
+    No hay un padrón de proveedores: dos escrituras distintas son dos filas. La
+    referencia no separa, porque identifica la factura y no a quien cobra. Los
+    cobros no participan.
     """
-    campos = ("obligacion__contraparte_nombre", "obligacion__contraparte_referencia")
+    nombre = "obligacion__contraparte_nombre"
     grupos = defaultdict(list)
     for fila in fuentes.filter(obligacion__tipo="pagar").order_by().values(
-        *campos, "tipo", "estado", "obligacion__tipo", "obligacion__area_id", "obligacion__sensible", "obligacion__periodo_economico",
+        nombre, "tipo", "estado", "obligacion__tipo", "obligacion__area_id", "obligacion__sensible", "obligacion__periodo_economico",
     ).annotate(importe=Sum("importe"), excedente=Sum("excedente"), cantidad=Count("id")):
-        grupos[tuple(fila[c] for c in campos)].append(fila)
+        grupos[fila[nombre]].append(fila)
     ambito = {"area": ctx["area"]} if ctx.get("area") else {"area_sin_asignar": True} if ctx.get("area_sin_asignar") else {}
     return [{
-        "contraparte_nombre": nombre, "contraparte_referencia": referencia,
-        "filtros": {
-            "tipo_cuenta": "pagar", "reporte_contraparte": nombre, **ambito,
-            **({"reporte_contraparte_referencia": referencia} if referencia else {"reporte_contraparte_sin_referencia": True}),
-        },
+        "contraparte_nombre": contraparte,
+        "filtros": {"tipo_cuenta": "pagar", "reporte_contraparte": contraparte, **ambito},
         **resumir_agrupaciones(filas, institucion)[0],
-    } for (nombre, referencia), filas in sorted(grupos.items())]
+    } for contraparte, filas in sorted(grupos.items())]

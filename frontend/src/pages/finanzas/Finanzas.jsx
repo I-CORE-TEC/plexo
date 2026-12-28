@@ -284,11 +284,12 @@ function ContenidoFinanzas({ institucion, permisos }) {
       return siguientes;
     });
   }
-  function verRepartos(estado, fila) {
+  function verRepartos(estado, fila, periodo) {
     setSearchParams((previos) => {
       const siguientes = new URLSearchParams(previos);
       [...siguientes.keys()].filter((key) => key.startsWith("repartos_")).forEach((key) => siguientes.delete(key));
       siguientes.set("tab", "repartos");
+      if (periodo) siguientes.set("mes", periodo.slice(0, 7));
       if (estado === "sin_distribuir") siguientes.set("repartos_f_sin_distribuir", "true");
       else if (estado) siguientes.set("repartos_f_estado", estado);
       if (fila) {
@@ -427,7 +428,7 @@ function ContenidoFinanzas({ institucion, permisos }) {
     {conceptos.error && <EstadoError error={conceptos.error} onReintentar={conceptos.refetch} titulo="No se pudo cargar el catálogo de gastos" />}
     {!tabs.length ? <EstadoVacio titulo="Tu acceso permite operar sin consultar el listado" detalle="Registrar gastos no concede acceso de lectura. Las cargas delegadas se envían a aprobación central." /> : <>
       {!tieneMes ? <p role="alert">Elegí un mes válido.</p> : tab === "resumen" ? <ResumenFinanzas institucion={institucion} permisos={permisos} mes={mes} area={area} onGastos={verGastos} onRepartos={verRepartos} onMensuales={verMensualesPendientes} onTab={irATab} />
-        : tab === "reportes" ? <ReportesEjecutivos key={`${mes}:${area}`} institucion={institucion} permisos={permisos} mes={mes} area={area} areaNombre={area === "null" ? INSTITUCIONAL : area ? areasVisibles.find((a) => String(a.id) === area)?.nombre || `Área #${area}` : veInstitucional ? "Todas las áreas e institucional" : "Todas mis áreas"} onGastos={verGastos} />
+        : tab === "reportes" ? <ReportesEjecutivos key={`${mes}:${area}`} institucion={institucion} permisos={permisos} mes={mes} area={area} areaNombre={area === "null" ? INSTITUCIONAL : area ? areasVisibles.find((a) => String(a.id) === area)?.nombre || `Área #${area}` : veInstitucional ? "Todas las áreas e institucional" : "Todas mis áreas"} onGastos={verGastos} onRepartos={verRepartos} />
         : tab === "costos" ? <CostosAtencion key={`${mes}:${area}`} institucion={institucion} permisos={permisos} mes={mes} area={area} areas={areas.data || []} onGasto={permisos.tiene("ver_gastos") ? verGastoRelacionado : undefined} />
         : tab === "dinero" ? <DineroFinanzas key={area} institucion={institucion} permisos={permisos} mes={mes} area={area} />
         : tab === "calendario"

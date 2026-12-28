@@ -243,8 +243,8 @@ equivale a «todas las áreas».
 ## Donaciones (valor de referencia)
 
 Una **donación** (por ejemplo, una camilla donada por una cooperadora) se registra
-como **categoría aparte**, con un **valor de referencia** en ARS (mayor que cero), el
-donante y una descripción opcional. Decisión del titular (#39): «Categoría aparte con
+como **categoría aparte**, con un **valor de referencia** en ARS (mayor que cero) o la
+declaración de que **no se conoce**, el donante y una descripción opcional. Decisión del titular (#39): «Categoría aparte con
 valor de referencia».
 
 - **Registro separado del gasto** (`Donacion`, endpoint `reportes-finanzas/donaciones/`).
@@ -255,12 +255,18 @@ valor de referencia».
   por atención, y **no crea obligaciones ni movimientos de dinero**: no se gastó nada.
 - **Sin aprobación**: al no mover dinero ni afectar costos, se registra directamente.
   No se edita ni se elimina; una carga equivocada se informa a administración.
+- **Valor desconocido (#39)**: se marca «No se conoce el valor». La donación cuenta en la
+  cantidad y se informa como «sin valor conocido»; si ninguna del mes lo tiene, no se muestra
+  un total. En la API, `valor_referencia: null` lo declara; omitirlo o enviarlo vacío es un
+  error. Migración `finanzas.0034`: sólo permite nulos, no toca los registros existentes. Para
+  revertirla no puede haber donaciones sin valor.
 - **Permisos**: registrar requiere **registrar gastos** en la institución y el área
   (o institucional); verlas, **ver gastos**, con el mismo alcance por área.
 - **Dónde se ve**: tarjeta «Donaciones (valor de referencia)» en Resumen (total y
   cantidad del mes y filtro de área, con botón para registrar), y una línea aparte en
   Reportes ejecutivos (mes actual y anterior). La API de resumen y de comparativa
-  incluye `donaciones: {total, cantidad, moneda, nota}` por período.
+  incluye `donaciones: {total, cantidad, sin_valor, moneda, nota}` por período; `total` es
+  nulo si ninguna tiene valor conocido.
 - **Límites**: las tablas exportadas (CSV/PDF) listan gastos por área y concepto y no
   incluyen donaciones; la donación es de un mes económico (día 1), sin ajustes.
 
@@ -453,6 +459,31 @@ controles de gasto esperado del mes aún sin cargar (cantidad y hasta 20 concept
 con el mismo calendario y alcance de gastos; quien no tiene permiso de gastos recibe
 `visible: false` y `cantidad: null`, nunca un cero.
 
+### Costo de todo un caso o paciente (#39)
+
+En **Costos por atención**, filtrá un número de caso y elegí **Ver costo de todo el caso**, o
+abrí **Ver composición** y elegí el caso o el paciente. Reúne **todos los meses y áreas** de tu
+acceso, no sólo el mes elegido.
+
+| Cifra | Qué suma |
+| --- | --- |
+| Directo conocido | Componentes imputados y sus ajustes aprobados |
+| Compartido conocido | Gasto aprobado ya atribuido por el reparto vigente; no es un costo adicional |
+| Consumos y servicios | Farmacia, estudios y traslados con costo calculado, por fuente |
+
+- **No hay un total único.** Faltan fuentes por integrar y el compartido explica un gasto ya
+  contado. La pantalla lo rotula «Costo parcial».
+- **Lo desconocido no es cero.** Dice «Sin costo directo conocido», «Sin valor conocido» o
+  «Actualizando reparto», y cuántas atenciones tienen directos pendientes.
+- **Quién lo ve.** Quien tiene **ver costos**, con el mismo recorte por institución, área y
+  sensibilidad del listado. Puede haber atenciones fuera de su acceso y la pantalla lo avisa.
+- **Qué no muestra.** Nombre, medicamentos, tipo de estudio, cobros ni pagos.
+- **Auditoría.** Cada consulta queda registrada a nombre de la persona. Por eso se pide con un
+  botón y no al escribir el número.
+
+`GET /api/hechos-costo/resumen/?caso=N` o `?ciudadano=N` (uno de los dos; `institucion` es
+opcional). Con `area` o `periodo_economico` responde 400: no recorta en silencio.
+
 ### Base del reparto: atenciones u horas de internación (#11, #37)
 
 Respuesta del titular: «Por horas de internación». Cada regla elige su **base** al
@@ -605,7 +636,8 @@ anterior**, sobre una trayectoria de 6 o 12 meses, y descarga el informe en PDF.
   indica por sí sola una mejora.**
 - Gastos y movimientos de dinero son magnitudes diferentes: no se suman.
 - El desglose de dinero agrupa **cobros por área, prestación y financiador**, y pagos
-  por área y concepto de gasto. Los copagos se muestran a nombre del paciente. El
+  por área y concepto de gasto, o **por contraparte** (el nombre escrito en cada cuenta, #39).
+  Los copagos se muestran a nombre del paciente. El
   financiador proviene del vínculo de cobertura de la cuenta, **no de coincidencias de
   nombres**: sin ese vínculo queda sin identificar.
 - Un **mes abierto** se compara de forma provisional y puede mostrar una baja
@@ -736,7 +768,7 @@ mutual sin cobrar para aplicárselo a mano desde **Pagos y cobros**.
 
 | Bloque | Recursos |
 |---|---|
-| Costos | `hechos-costo`, `reportes-costos` (con `por_fuente` y `farmacia_por_insumo`), `prestaciones-costo`, `componentes-costo`, `valores-componentes`, `ajustes-costo` |
+| Costos | `hechos-costo` (con `resumen/` por caso o paciente), `reportes-costos` (con `por_fuente` y `farmacia_por_insumo`), `prestaciones-costo`, `componentes-costo`, `valores-componentes`, `ajustes-costo` |
 | Gastos | `gastos`, `ajustes-gasto`, `conceptos-gasto`, `expectativas-gasto` (y su acción `calendario`), `reportes-finanzas/donaciones` (donaciones, aparte del gasto) |
 | Reparto | `coberturas-actividad`, `reglas-reparto`, `repartos-gasto`, `procesamiento-finanzas` |
 | Dinero | `obligaciones-financieras` (con `saldos/`, `previsualizar-movimiento/`, `aplicar-saldo/`), `movimientos-dinero`, `politicas-cobro`, `pendientes-cobro` |

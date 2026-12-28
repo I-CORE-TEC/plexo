@@ -18,7 +18,7 @@
 .finance-report-section-title h2 { font-size: 16px; font-weight: 600; }
 .finance-report-section-title p { margin-top: 4px; font-size: 13px; color: var(--color-texto-debil); }
 .finance-report-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.finance-report-metrics:not(.finance-report-metrics-two) > :last-child { grid-column: 1 / -1; }
+.finance-report-metrics > :last-child { grid-column: 1 / -1; }
 .finance-report-metric { padding: 16px; min-width: 0; }
 .finance-report-metric h3 { font-size: 13px; color: var(--color-texto-debil); }
 .finance-report-amount { display: block; margin-block: 8px; text-align: left; font-size: 20px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

@@ -9,6 +9,7 @@ import { DataTable, useTablaUrl } from "@/components/ui/tabla";
 import { EstadoError, EstadoVacio } from "@/components/ui/estados";
 import { fechaHora } from "@/lib/format";
 import { AyudaFinanzas } from "./ControlesFinanzas";
+import CostoConocido from "./CostoConocido";
 import { DecisionAprobacion, EstadoAprobacion, TrazaAprobacion } from "./AprobacionFinanzas";
 
 function ordenarValoresPorVigencia(valores, ahora = Date.now()) {
@@ -33,6 +34,7 @@ export default function CostosAtencion({ institucion, permisos, mes, area, areas
   const tabla = useTablaUrl("costos", { tamanoInicial: POR_PAGINA });
   const [caso, setCaso] = useState("");
   const [detalle, setDetalle] = useState(null);
+  const [resumen, setResumen] = useState(null);
   const filtros = { institucion: institucion.id, periodo_economico: `${mes}-01`, caso: caso || undefined,
     ...(area === "null" ? { area_sin_asignar: true } : { area: area || undefined }),
     page: tabla.pagina, pageSize: tabla.tamano, ordering: tabla.orden || "-ocurrida_en,-id" };
@@ -54,13 +56,14 @@ export default function CostosAtencion({ institucion, permisos, mes, area, areas
       { key: "detalle", label: "Detalle", render: (r) => <Button variant="ghost" size="sm" onClick={() => setDetalle(r)}>Ver composición</Button> },
     ]} filas={consulta.filas} total={consulta.total} paginas={consulta.paginas} tabla={tabla} mantenerEncabezados
       estado={{ cargando: consulta.isLoading, refrescando: consulta.refrescando, error: consulta.error, reintentar: consulta.refetch }}
-      barra={<><Field label="Número de caso"><Input type="number" min="1" value={caso} onChange={(e) => { setCaso(e.target.value); setDetalle(null); tabla.irA(1); }} placeholder="Todos los casos" /></Field><AyudaFinanzas titulo="Qué costo muestra cada atención"><p>Directo conocido incluye los componentes configurados y sus ajustes. Compartido es la parte de gastos aprobados atribuida a esta atención, no un gasto adicional.</p><p>Esta lista es sólo de atenciones completadas. Los consumos de farmacia (precio promedio ponderado), estudios y traslados se ven por fuente en el Resumen, bloque «Costo conocido por fuente».</p><p>“Directos completos” sólo confirma esos componentes. No significa costo total del paciente ni del hospital. No se muestran historias clínicas ni cobros.</p><p>Quienes pueden corregir costos registran un ajuste (importe y motivo) desde “Ver composición”, en cada componente. Un ajuste no modifica el importe original.</p></AyudaFinanzas></>}
+      barra={<><Field label="Número de caso"><Input type="number" min="1" value={caso} onChange={(e) => { setCaso(e.target.value); setDetalle(null); tabla.irA(1); }} placeholder="Todos los casos" /></Field>{caso && <Button variant="secondary" size="sm" onClick={() => setResumen({ caso })}>Ver costo de todo el caso</Button>}<AyudaFinanzas titulo="Qué costo muestra cada atención"><p>Directo conocido incluye los componentes configurados y sus ajustes. Compartido es la parte de gastos aprobados atribuida a esta atención, no un gasto adicional.</p><p>Esta lista es sólo de atenciones completadas. Los consumos de farmacia (precio promedio ponderado), estudios y traslados se ven por fuente en el Resumen, bloque «Costo conocido por fuente».</p><p>“Directos completos” sólo confirma esos componentes. No significa costo total del paciente ni del hospital. No se muestran historias clínicas ni cobros.</p><p>Quienes pueden corregir costos registran un ajuste (importe y motivo) desde “Ver composición”, en cada componente. Un ajuste no modifica el importe original.</p></AyudaFinanzas></>}
       vacio={{ titulo: "Sin atenciones financieras visibles para estos filtros", detalle: "Las atenciones aparecen al completarse en el flujo clínico. Revisá el mes, el área y tus permisos." }} />
-    {detalleActual && !consulta.error && <DetalleCosto fila={detalleActual} permisos={permisos} nombreArea={nombreArea(detalleActual.area)} onGasto={onGasto ? (id) => { setDetalle(null); onGasto(id); } : undefined} onClose={() => setDetalle(null)} />}
+    {detalleActual && !consulta.error && <DetalleCosto fila={detalleActual} permisos={permisos} nombreArea={nombreArea(detalleActual.area)} onGasto={onGasto ? (id) => { setDetalle(null); onGasto(id); } : undefined} onResumen={(objetivo) => { setDetalle(null); setResumen(objetivo); }} onClose={() => setDetalle(null)} />}
+    {resumen && <CostoConocido objetivo={resumen} institucion={institucion} permisos={permisos} onClose={() => setResumen(null)} />}
   </section>;
 }
 
-function DetalleCosto({ fila, permisos, nombreArea, onGasto, onClose }) {
+function DetalleCosto({ fila, permisos, nombreArea, onGasto, onResumen, onClose }) {
   const qc = useQueryClient();
   const [decision, setDecision] = useState(null);
   const [ajuste, setAjuste] = useState(null);
@@ -90,6 +93,7 @@ function DetalleCosto({ fila, permisos, nombreArea, onGasto, onClose }) {
   </Modal>;
   return <Modal title={`Costo de atención · Caso #${fila.caso}`} onClose={onClose} width={780} footer={<Button variant="secondary" onClick={onClose}>Cerrar detalle</Button>}><div className="space-y-6">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-semibold">{nombreArea}</p><p className="mt-1 text-sm text-texto-debil">Atención · {fechaHora(fila.ocurrida_en)}</p></div><Badge tone={fila.total_directo_es_completo ? "green" : "amber"}>{fila.total_directo_es_completo ? "Directos completos" : "Faltan costos directos"}</Badge></div>
+    <div className="flex flex-wrap gap-2">{fila.caso && <Button size="sm" variant="secondary" onClick={() => onResumen({ caso: fila.caso })}>Ver costo de todo el caso</Button>}{fila.ciudadano && <Button size="sm" variant="secondary" onClick={() => onResumen({ ciudadano: fila.ciudadano })}>Ver costo de todo el paciente</Button>}</div>
     <section aria-label="Importes conocidos de la atención" className="grid gap-4 rounded-md bg-superficie-2 p-4 sm:grid-cols-2">
       <div><div className="flex items-center gap-1.5"><p className="text-sm text-texto-debil">Directo conocido</p><Ayuda>Incluye sólo ajustes aprobados de componentes.</Ayuda></div><p className="mt-1 break-all text-cifra font-semibold tabular-nums">{importeARS(fila.total_conocido)}</p></div>
       <div><div className="flex items-center gap-1.5"><p className="text-sm text-texto-debil">Compartido conocido</p><Ayuda>Parte de gastos aprobados atribuida aquí.</Ayuda></div><p className="mt-1 break-all text-cifra font-semibold tabular-nums">{fila.reparto_actualizando ? "Actualizando reparto" : importeARS(fila.total_compartido_conocido)}</p></div>

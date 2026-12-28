@@ -165,21 +165,21 @@ class ComparativaDineroTests(APITestCase):
         return self.pago(cuenta, importe)
 
     def test_pagos_por_contraparte_suman_areas_y_abren_exactamente_sus_movimientos(self):
-        self.pagar_a("Cooperativa Eléctrica", "30.00", "30-1")
-        self.pagar_a("Cooperativa Eléctrica", "20.00", "30-1", area=self.otra_area)
-        # Mismo nombre sin referencia o con otra: no se afirma que sea la misma.
+        # La referencia es la factura: varias del mismo proveedor suman en una fila.
+        self.pagar_a("Cooperativa Eléctrica", "30.00", "Factura 1")
+        self.pagar_a("Cooperativa Eléctrica", "20.00", "Factura 2", area=self.otra_area)
         self.pagar_a("Cooperativa Eléctrica", "7.00")
-        self.pagar_a("Cooperativa Eléctrica", "5.00", "30-2")
+        # Otra escritura no se unifica: no hay un padrón que lo respalde.
+        self.pagar_a("Coop. Eléctrica", "5.00", "Factura 1")
         self.pagar_a("null", "3.00")
-        pendiente = self.pagar_a("Cooperativa Eléctrica", "9.00", "30-1")
+        pendiente = self.pagar_a("Cooperativa Eléctrica", "9.00", "Factura 3")
         MovimientoDinero.objects.filter(pk=pendiente.pk).update(estado="pendiente_aprobacion")
         d = self.consultar().data
-        filas = {(c["contraparte_nombre"], c["contraparte_referencia"]): c for c in d["contrapartes"]}
+        filas = {c["contraparte_nombre"]: c for c in d["contrapartes"]}
         self.assertEqual({k: c["pagos_netos"] for k, c in filas.items()}, {
-            ("Cooperativa Eléctrica", "30-1"): "50.00", ("Cooperativa Eléctrica", ""): "7.00",
-            ("Cooperativa Eléctrica", "30-2"): "5.00", ("null", ""): "3.00",
+            "Cooperativa Eléctrica": "57.00", "Coop. Eléctrica": "5.00", "null": "3.00",
         })
-        self.assertEqual(filas[("Cooperativa Eléctrica", "30-1")]["por_aprobar"]["cantidad"], 1)
+        self.assertEqual(filas["Cooperativa Eléctrica"]["por_aprobar"]["cantidad"], 1)
         self.assertEqual(sum(Decimal(c["pagos_netos"]) for c in d["contrapartes"]), Decimal(d["actual"]["pagos_netos"]))
         # El desglose por concepto conserva su contrato.
         self.assertEqual({g["pagador_nombre"] for g in d["agrupaciones"]}, {"Proveedores"})

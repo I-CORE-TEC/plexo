@@ -74,3 +74,7 @@ export function decimalACentavos(valor) {
   const [entero, decimal = ""] = texto.replace("-", "").split(".");
   return String((BigInt(entero) * 100n + BigInt(decimal.padEnd(2, "0"))) * (negativo ? -1n : 1n));
 }
+
+// Una donación puede no tener valor conocido: se cuenta aparte, nunca como cero.
+export const importeDonaciones = (d) => d.total == null ? "Sin valor conocido" : importeARS(d.total);
+export const cantidadDonaciones = (d) => `${d.cantidad} ${d.cantidad === 1 ? "donación" : "donaciones"}${d.sin_valor && d.total != null ? ` · ${d.sin_valor} sin valor conocido` : ""}`;
