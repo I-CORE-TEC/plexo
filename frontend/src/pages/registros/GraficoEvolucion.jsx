@@ -2,7 +2,7 @@ import {
   CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
-import { DESVIO, rangoDe, valorDe } from "@/lib/laboratorio";
+import { desvioDe, rangoDe, valorDe } from "@/lib/laboratorio";
 
 /*
  * Evolución de un análisis: un solo código LOINC y una sola unidad (#515).
@@ -35,7 +35,7 @@ function Punto({ cx, cy, payload }) {
     stroke: r.estado === "confirmado" ? "var(--color-superficie)" : "var(--color-accent)",
     strokeWidth: 2,
   };
-  return DESVIO[r.fuera_de_rango]
+  return desvioDe(r)
     ? <rect x={cx - 5} y={cy - 5} width={10} height={10} transform={`rotate(45 ${cx} ${cy})`} {...estilo} />
     : <circle cx={cx} cy={cy} r={5} {...estilo} />;
 }
@@ -43,7 +43,7 @@ function Punto({ cx, cy, payload }) {
 function Detalle({ active, payload, unidad }) {
   const r = payload?.[0]?.payload?.r;
   if (!active || !r) return null;
-  const desvio = DESVIO[r.fuera_de_rango];
+  const desvio = desvioDe(r);
   return (
     <div role="tooltip" className="rounded-md border border-borde bg-superficie px-3 py-2 text-sm shadow-dropdown">
       <div className="text-md font-bold">{valorDe(r)} {unidad}</div>
@@ -95,6 +95,7 @@ export default function GraficoEvolucion({ serie, unidad, nombre }) {
         ● dentro del rango o sin rango · ◆ fuera de rango · contorno vacío: sin confirmar.{" "}
         {banda ? "La banda gris es el rango de referencia."
           : !mismoRango && "El rango de referencia cambió entre informes: está en la tabla, valor por valor."}
+        {serie.some((r) => r.comparador) && " Un valor con < o > se dibuja en su límite."}
       </p>
     </div>
   );

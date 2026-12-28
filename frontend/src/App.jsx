@@ -45,7 +45,7 @@ const Usuarios = lazy(() => import("./pages/admin/Usuarios"));
 const Registros = lazy(() => import("./pages/registros/Registros"));
 const PacienteDetalle = lazy(() => import("./pages/registros/PacienteDetalle"));
 const Legajo = lazy(() => import("./pages/registros/Legajo"));
-const ResultadosRecibidos = lazy(() => import("./pages/registros/ResultadosRecibidos"));
+const Laboratorio = lazy(() => import("./pages/registros/Laboratorio"));
 const Accesos = lazy(() => import("./pages/auditoria/Accesos"));
 const Finanzas = lazy(() => import("./pages/finanzas/Finanzas"));
 const MesaEntradasInstitucion = lazy(() => import("./pages/ticketera/MesaEntradasInstitucion"));
@@ -297,7 +297,7 @@ export default function App() {
       <Route path="/historia" element={<RedirigirPaciente historia />} />
       <Route path="/historia/:id" element={<RedirigirPaciente historia />} />
       <Route path="/legajo" element={P(<Legajo />, "config_institucional")} />
-      <Route path="/resultados-recibidos" element={P(<ResultadosRecibidos />, "historia_clinica")} />
+      <Route path="/laboratorio" element={P(<Laboratorio />, "historia_clinica")} />
       <Route path="/accesos" element={P(<Accesos />, "auditoria")} />
       <Route path="/finanzas" element={P(<Finanzas />)} />
       <Route path="/finanzas/coberturas" element={P(<CoberturasHospital />)} />

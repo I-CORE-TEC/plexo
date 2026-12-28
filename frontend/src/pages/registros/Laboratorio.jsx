@@ -1,21 +1,23 @@
 import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useAccion, useDetalle, useLista } from "@/api/queries";
 import { useInstitucion } from "@/auth/InstitutionContext";
-import { Badge, Button, Field, Modal, Spinner, Textarea } from "@/components/ui";
+import { Badge, Button, Field, Modal, Spinner, Tabs, Textarea } from "@/components/ui";
 import { EstadoError } from "@/components/ui/estados";
 import { FiltroSelect, useFiltroUrl } from "@/components/ui/filtros";
 import SelectorBuscable from "@/components/ui/SelectorBuscable";
 import { TablaRecurso } from "@/components/ui/tabla";
 import { useToast } from "@/components/ui/toast";
-import { fechaHora } from "@/lib/format";
-import { decimal } from "@/lib/laboratorio";
+import { fechaHora, plural } from "@/lib/format";
+import { conComa, decimal, unidadDe } from "@/lib/laboratorio";
 
 /*
- * Bandeja de mensajes de laboratorio (#517).
+ * Lo que el laboratorio deja para hacer (#515, #517): resultados que nadie
+ * confirmó, y mensajes que no se pudieron cargar solos.
  *
- * El listado no muestra de quién es cada mensaje: para resolverlo hay que
+ * El listado de mensajes no muestra de quién es cada mensaje: para resolverlo hay que
  * abrirlo, y esa apertura queda registrada a nombre de quien lo abre.
  */
 const TONOS = { recibido: "info", procesado: "green", revision: "amber", error: "error", rechazado: "gray", descartado: "gray" };
@@ -25,20 +27,61 @@ const VISTAS = [
   { value: "descartado", label: "Descartados" }, { value: "rechazado", label: "Rechazados al recibir" },
 ];
 const PENDIENTES = ["revision", "error"];
+const numero = (v) => (/^[<>=]*-?\d+(\.\d+)?$/.test(v) ? decimal(v) : v);
 const fechaCorta = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "—");
 
-export default function ResultadosRecibidos() {
+export default function Laboratorio() {
+  const { institucion } = useInstitucion();
+  const [vista, setVista] = useFiltroUrl("vista", "confirmar");
+  const pendientes = useLista("mensajes-hl7", { institucion: institucion?.id, pendientes: 1, pageSize: 1 }, { enabled: !!institucion?.id });
+  return (
+    <div className="px-lg py-[26px] sm:px-[30px]">
+      <h2 className="mb-3 text-xl font-bold">Laboratorio</h2>
+      <Tabs variant="underline" className="mb-[18px]" valor={vista} onChange={setVista} tabs={[
+        { key: "confirmar", label: "Por confirmar" },
+        { key: "mensajes", label: "Mensajes a revisar", cuenta: pendientes.data?.count || undefined },
+      ]} />
+      {vista === "mensajes" ? <Mensajes /> : <PorConfirmar />}
+    </div>
+  );
+}
+
+function PorConfirmar() {
+  const { institucion } = useInstitucion();
+  const navigate = useNavigate();
+  return <>
+    <p className="mb-3.5 text-md text-texto-debil">
+      Estudios con resultados que ningún profesional confirmó. Primero, los que el laboratorio marcó como críticos.
+    </p>
+    <TablaRecurso
+      clave="porConfirmar"
+      recurso="estudios-por-confirmar"
+      params={{ institucion: institucion?.id }}
+      opcionesConsulta={{ enabled: !!institucion?.id }}
+      onRowClick={(e) => navigate(`/pacientes/${e.ciudadano}?tab=estudios#estudio-${e.id}`)}
+      vacio={{ titulo: "No hay resultados por confirmar", detalle: "Acá aparecen los que envía un laboratorio y los que se cargan a mano." }}
+      columnas={[
+        { key: "paciente", label: "Paciente", render: (e) => <div>
+          <div className="font-semibold">{e.paciente}</div>
+          {e.criticos > 0 && <Badge tone="error">{plural(e.criticos, "crítico", "críticos")}</Badge>}
+        </div> },
+        { key: "tipo", label: "Estudio", render: (e) => <div><div>{e.tipo}</div><div className="text-sm text-texto-debil">{e.origen || "Carga manual"}</div></div> },
+        { key: "fecha", label: "Fecha", render: (e) => <span className="whitespace-nowrap">{fechaCorta(e.fecha)}</span> },
+        { key: "sin_confirmar", label: "Sin confirmar", render: (e) => e.sin_confirmar },
+        { key: "fuera_de_rango", label: "Fuera de rango", render: (e) => e.fuera_de_rango || "—" },
+      ]}
+    />
+  </>;
+}
+
+function Mensajes() {
   const { institucion } = useInstitucion();
   const [estado, setEstado] = useFiltroUrl("estado", "");
   const [abierto, setAbierto] = useState(null);
-  return (
-    <div className="px-lg py-[26px] sm:px-[30px]">
-      <div className="mb-[18px]">
-        <h2 className="text-xl font-bold">Resultados recibidos</h2>
-        <p className="text-sm text-texto-debil">
-          Mensajes de laboratorios externos. Los que coinciden con un paciente se cargan solos, sin confirmar; acá quedan los que necesitan una decisión.
-        </p>
-      </div>
+  return <>
+      <p className="mb-3.5 text-md text-texto-debil">
+        Los mensajes que coinciden con un paciente se cargan solos, sin confirmar. Acá quedan los que necesitan una decisión.
+      </p>
       <TablaRecurso
         clave="hl7"
         recurso="mensajes-hl7"
@@ -56,8 +99,7 @@ export default function ResultadosRecibidos() {
         ]}
       />
       {abierto && <MensajeModal key={abierto} id={abierto} onClose={() => setAbierto(null)} />}
-    </div>
-  );
+  </>;
 }
 
 function MensajeModal({ id, onClose }) {
@@ -92,6 +134,7 @@ function MensajeModal({ id, onClose }) {
   });
   const sinMotivo = motivo.trim().length < 5 || resolver.isPending;
   const valorDistinto = m?.motivo === "valor_distinto";
+  const retiro = m?.motivo === "retiro_de_resultado";
 
   return (
     <Modal title="Mensaje de laboratorio" width={760} onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>Cerrar</Button>}>
@@ -126,17 +169,23 @@ function MensajeModal({ id, onClose }) {
           <ul className="mt-1 divide-y divide-division">{i.lineas.map((x, k) => (
             <li key={k} className="flex flex-wrap justify-between gap-x-4 py-1.5 text-md">
               <span>{x.analisis}</span>
-              <span className="break-words"><strong>{/^[<>=]*-?\d+(\.\d+)?$/.test(x.valor) ? decimal(x.valor) : x.valor} {x.unidad}</strong>{x.rango && <span className="text-sm text-texto-debil"> · Referencia: {x.rango}</span>}</span>
+              <span className="min-w-0 break-words"><strong className="whitespace-pre-line">{numero(x.valor)} {unidadDe(x.unidad)}</strong>{x.rango && <span className="text-sm text-texto-debil"> · Referencia: {conComa(x.rango)}</span>}
+                {x.actual && <span className="block text-sm">Hoy en la historia: <strong>{numero(x.actual.valor)} {unidadDe(x.actual.unidad)}</strong> · {x.actual.estado}</span>}
+              </span>
             </li>))}</ul>
         </section>)}
+
+        {m.candidato && (valorDistinto || retiro || m.estado === "procesado") && (
+          <Link className="self-start text-md font-semibold text-accent hover:underline" to={`/pacientes/${m.candidato.id}?tab=estudios`}>Abrir los estudios del paciente</Link>
+        )}
 
         {pendiente && <section aria-label="Resolver" className="flex flex-col gap-3 rounded-md border border-borde p-4">
           <h3 className="text-md font-bold">Resolver</h3>
           <Field label="Motivo de la decisión" hint="Al menos cinco letras. Queda registrado con tu nombre."><Textarea value={motivo} maxLength={250} onChange={(e) => setMotivo(e.target.value)} /></Field>
           {valorDistinto ? (
             <Button className="self-start" disabled={sinMotivo} onClick={() => resolver.mutate({ accion: "reprocesar", cuerpo: { motivo, aceptar_cambios: true } })}>Aceptar el cambio del laboratorio</Button>
-          ) : m.motivo === "retiro_de_resultado" ? (
-            <p className="text-md">En la historia del paciente, anulá el resultado si está sin confirmar y volvé a intentar. Si ya está confirmado, corregilo ahí y descartá este mensaje.</p>
+          ) : retiro ? (
+            <p className="text-md">En los estudios del paciente, anulá el resultado si está sin confirmar y volvé a intentar. Si ya está confirmado, corregilo ahí y descartá este mensaje.</p>
           ) : m.paciente && <>
             <SelectorBuscable label="Asignar a un paciente" value={elegido} onChange={setElegido} search={busqueda} onSearchChange={setBusqueda}
               placeholder="Buscar por nombre o documento" loading={pacientes.isFetching || busqueda.trim() !== termino}
@@ -147,7 +196,7 @@ function MensajeModal({ id, onClose }) {
             {elegido && <p className="text-sm">Compará los datos del mensaje con los de la ficha elegida, arriba, antes de asignar.</p>}
           </>}
           <div className="flex flex-wrap gap-2 border-t border-division pt-3">
-            <Button variant="secondary" disabled={resolver.isPending} onClick={() => resolver.mutate({ accion: "reprocesar", cuerpo: { motivo } })}>Volver a intentar</Button>
+            {!valorDistinto && <Button variant="secondary" disabled={resolver.isPending} onClick={() => resolver.mutate({ accion: "reprocesar", cuerpo: { motivo } })}>Volver a intentar</Button>}
             <Button variant="secondary" disabled={sinMotivo} onClick={() => resolver.mutate({ accion: "descartar", cuerpo: { motivo } })}>Descartar sin cargar</Button>
           </div>
         </section>}

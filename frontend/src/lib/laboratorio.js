@@ -28,11 +28,23 @@ export function leerDecimal(texto) {
   return { valor: s.replace(",", ".") };
 }
 
+const SUPERINDICES = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+/**
+ * La unidad como se lee en un informe. Sólo para mostrar: se guarda y se compara
+ * la original. «10*6/uL» al lado de «4,1» se lee como otro número.
+ */
+export const unidadDe = (unidad) => (unidad || "")
+  .replace(/^10[*^](\d)/, (_, n) => `×10${SUPERINDICES[n]}`).replace(/\/uL$/, "/µL")
+  .replace("[IU]", "UI").replace(/^\{(.+)\}$/, "$1");
+
 export const valorDe = (r) =>
   r.valor_numerico !== null ? `${r.comparador || ""}${decimal(r.valor_numerico)}` : r.valor_texto;
 
+/** Un rango numérico escrito con punto, con la misma coma que usan los valores. */
+export const conComa = (rango) => (/^[<>=\d.,\s–-]+$/.test(rango) ? rango.replace(/(\d)\.(\d)/g, "$1,$2") : rango);
+
 export function rangoDe(r) {
-  if (r.rango_texto) return r.rango_texto;
+  if (r.rango_texto) return conComa(r.rango_texto);
   const [min, max] = [decimal(r.rango_minimo), decimal(r.rango_maximo)];
   if (min && max) return `${min} a ${max}`;
   if (min) return `desde ${min}`;
@@ -48,3 +60,14 @@ export const DESVIO = {
   bajo: { marca: "↓", texto: "Bajo" },
   alterado: { marca: "!", texto: "Alterado" },
 };
+const CRITICO = {
+  alto: { marca: "↑↑", texto: "Crítico alto" },
+  bajo: { marca: "↓↓", texto: "Crítico bajo" },
+  alterado: { marca: "!!", texto: "Crítico" },
+};
+
+/** Cómo se avisa el desvío. «Crítico» sólo si lo marcó el laboratorio. */
+export const desvioDe = (r) => (r.critico ? CRITICO : DESVIO)[r.fuera_de_rango] || null;
+
+const MUESTRAS = { "Ser/Plas": "suero o plasma", Bld: "sangre", PPP: "plasma", Urine: "orina" };
+export const muestraDe = (codigo) => MUESTRAS[codigo.muestra] || codigo.muestra;

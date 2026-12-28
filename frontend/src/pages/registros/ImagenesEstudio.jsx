@@ -148,14 +148,38 @@ function RevisarModal({ referencia, onClose }) {
     onSuccess: (_r, confirmar) => { toast.ok(confirmar ? "Asociación confirmada." : "Asociación descartada."); onClose(); },
     onError: (e) => toast.deError(e, "No se pudo guardar la revisión."),
   });
+  const q = useQuery({
+    queryKey: ["imagenes-comparar", referencia.id], queryFn: () => api.get(`/imagenes/${referencia.id}/comparar/`), retry: false, gcTime: 0,
+  });
   const listo = motivo.trim().length >= 5 && !revisar.isPending;
+  // Rechazar se puede siempre; para confirmar hay que haber visto los dos datos.
+  const puedeConfirmar = listo && Boolean(q.data);
   return (
     <Modal title="Revisar imágenes" onClose={onClose} footer={<>
       <Button variant="secondary" disabled={!listo} onClick={() => revisar.mutate(false)}>No son de este paciente</Button>
-      <Button disabled={!listo} onClick={() => revisar.mutate(true)}>Confirmar que son suyas</Button>
+      <Button disabled={!puedeConfirmar} onClick={() => revisar.mutate(true)}>Confirmar que son suyas</Button>
     </>}>
-      <p className="text-md">Los datos que trae el estudio no coinciden con la ficha:</p>
-      <ul className="my-2 list-disc pl-5 text-md">{referencia.diferencias.map((d) => <li key={d}>{d}</li>)}</ul>
+      <p className="text-md">Los datos que traen las imágenes no coinciden con la ficha:</p>
+      {q.isLoading ? <Spinner label="Consultando el servidor de imágenes…" /> : q.error ? (
+        <div role="alert" className="my-3 flex flex-wrap items-center justify-between gap-2 text-md">
+          <span className="min-w-0 flex-1 basis-56">{pacsCaido(q.error) ? PACS_CAIDO : "No se pudieron comparar los datos."}</span>
+          <Button size="sm" variant="secondary" onClick={() => q.refetch()}>Reintentar</Button>
+        </div>
+      ) : (
+        <div className="my-3 overflow-x-auto">
+          <table className="w-full border-collapse text-left text-md">
+            <thead className="bg-superficie-2 text-sm text-texto-debil"><tr>
+              <th scope="col" className="px-3 py-2"><span className="sr-only">Dato</span></th>
+              <th scope="col" className="px-3 py-2">En las imágenes</th><th scope="col" className="px-3 py-2">En la ficha</th>
+            </tr></thead>
+            <tbody>{[["Apellido", "apellido"], ["Nombre", "nombre"], ["Documento", "documento"], ["Nacimiento", "nacimiento"]].map(([titulo, k]) => (
+              <tr key={k} className="border-t border-division">
+                <th scope="row" className="px-3 py-2 font-semibold">{titulo}</th>
+                {[q.data.recibido, q.data.ficha].map((d, i) => <td key={i} className="px-3 py-2">{(k === "nacimiento" ? d[k] && soloFecha(d[k]) : d[k]) || "—"}</td>)}
+              </tr>))}</tbody>
+          </table>
+        </div>
+      )}
       <Field label="Motivo de la decisión" hint="Al menos cinco letras. Queda registrado."><Textarea value={motivo} maxLength={300} onChange={(e) => setMotivo(e.target.value)} /></Field>
     </Modal>
   );
