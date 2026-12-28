@@ -80,7 +80,8 @@ class VersionPrestacionSurge(models.Model):
     # El texto conserva el nombre al publicar. El vínculo identifica al grupo aunque se renombre.
     grupo = models.CharField(max_length=100)
     grupo_catalogo = models.ForeignKey(
-        GrupoSurge, on_delete=models.PROTECT, related_name="versiones", blank=True,
+        # Durante el despliegue los procesos anteriores sólo escriben el nombre.
+        GrupoSurge, on_delete=models.PROTECT, related_name="versiones", blank=True, null=True,
     )
     categoria = models.CharField(max_length=20, choices=Categoria.choices)
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
@@ -187,7 +188,14 @@ class VersionPrestacionSurge(models.Model):
         version = cls.objects.select_for_update().get(pk=version_id)
         if version.publicada_en:
             return version
-        grupo = GrupoSurge.objects.select_for_update().get(pk=version.grupo_catalogo_id)
+        grupos = GrupoSurge.objects.select_for_update()
+        if version.grupo_catalogo_id:
+            grupo = grupos.get(pk=version.grupo_catalogo_id)
+        else:
+            grupo, _ = grupos.get_or_create(
+                clave=clave_grupo(version.grupo), defaults={"nombre": version.grupo},
+            )
+            version.grupo_catalogo = grupo
         if not grupo.activo:
             raise ValidationError({"grupo": "Seleccioná un grupo activo antes de publicar."})
         version.grupo = grupo.nombre
@@ -196,7 +204,7 @@ class VersionPrestacionSurge(models.Model):
         version.publicada_en = timezone.now()
         version.publicada_por = usuario
         version.full_clean()
-        version.save(update_fields=["grupo", "numero", "publicada_en", "publicada_por"])
+        version.save(update_fields=["grupo", "grupo_catalogo", "numero", "publicada_en", "publicada_por"])
         return version
 
 

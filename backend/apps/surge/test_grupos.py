@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from rest_framework.test import APITestCase
 
 from .models import VersionPrestacionSurge
@@ -21,6 +22,28 @@ class GruposTests(APITestCase):
         respuesta = self.client.post(url, datos, format="json")
         self.assertEqual(respuesta.status_code, 201, respuesta.data)
         return respuesta.data
+
+    def test_publicar_borrador_de_escritor_anterior(self):
+        datos = self.crear(self.prestaciones, prestacion={"codigo": "kine", "nombre": "Kinesiología"}, version=self.version)
+        pk = datos["versiones"][0]["id"]
+        # El escritor anterior sólo conocía el nombre del grupo.
+        VersionPrestacionSurge.objects.filter(pk=pk).update(grupo_catalogo=None)
+        url = f"/api/surge/configuracion/versiones/{pk}/"
+        self.assertEqual(self.client.post(url).status_code, 200)
+        self.assertEqual(VersionPrestacionSurge.objects.get(pk=pk).grupo_catalogo_id, self.grupo["id"])
+
+    def test_vincular_version_historica_despues_del_despliegue(self):
+        datos = self.crear(self.prestaciones, prestacion={"codigo": "kine", "nombre": "Kinesiología"}, version=self.version)
+        pk = datos["versiones"][0]["id"]
+        self.assertEqual(self.client.post(f"/api/surge/configuracion/versiones/{pk}/").status_code, 200)
+        VersionPrestacionSurge.objects.filter(pk=pk).update(grupo_catalogo=None)
+        call_command("vincular_grupos_surge")
+        self.client.patch(self.url, {"nombre": "Terapias"}, format="json")
+        call_command("vincular_grupos_surge")
+        original = VersionPrestacionSurge.objects.get(pk=pk)
+        self.assertEqual(original.grupo_catalogo_id, self.grupo["id"])
+        self.assertEqual(original.grupo, "Rehabilitación")
+        self.assertEqual(len(self.client.get(self.grupos).data), 1)
 
     def test_permiso_y_duplicados(self):
         for nombre in (" REHABILITACION ", "Rehabilitación", "  "):

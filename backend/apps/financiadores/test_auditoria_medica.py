@@ -166,10 +166,11 @@ class MigracionAuditoriaMedicaTests(TransactionTestCase):
         usuario = Usuario.objects.create_user("previo-medico@example.invalid")
         otro = Usuario.objects.create_user("escritor-previo-medico@example.invalid")
         executor = MigrationExecutor(connection)
-        finales = executor.loader.graph.leaf_nodes("financiadores")
+        # Retroceder Financiadores también revierte migraciones dependientes de otras apps.
+        finales = executor.loader.graph.leaf_nodes()
         previo = [("financiadores", "0019_borrador_plazo_dias")]
-        executor.migrate(previo)
         try:
+            executor.migrate(previo)
             historica = executor.loader.project_state(previo).apps.get_model("financiadores", "MembresiaFinanciador")
             fila = historica.objects.create(financiador_id=org.pk, usuario_id=usuario.pk, rol="admin",
                 resuelve_autorizaciones=True, acceso_padron_salud=True, acceso_padron_cobranza=True)
