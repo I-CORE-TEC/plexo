@@ -169,8 +169,8 @@ def huella(contenido):
     return hashlib.sha256(msh + b"\r" + resto).hexdigest()
 
 
-# MSH-1 y MSH-2: los separadores no pueden ser letras ni números. Si lo fueran,
-# la respuesta se armaría con ellos y el laboratorio no la podría leer.
+# MSH-1 y MSH-2: los separadores no pueden ser letras ni números, ni repetirse. Si
+# lo fueran, la respuesta se armaría con ellos y el laboratorio no la podría leer.
 _CABECERA = re.compile(rb"MSH([^\w\s])[^\w\s]{3,5}\1")
 
 
@@ -180,7 +180,10 @@ class Mensaje:
     def __init__(self, contenido, codificacion="utf-8"):
         self._m = None
         normal = _normalizar(contenido)
-        if not _CABECERA.match(normal) or b"\x00" in normal:
+        cabecera = _CABECERA.match(normal)
+        # `cabecera[0]` es «MSH|^~\\&|»: separador de campo y los de MSH-2.
+        separadores = cabecera[0][3:-1] if cabecera else b""
+        if not cabecera or len(set(separadores)) != len(separadores) or b"\x00" in normal:
             raise MensajeInvalido("ilegible")
         # MSH-18 se lee en latin-1, que nunca falla, para saber cómo leer el resto.
         msh = normal.split(b"\r", 1)[0].decode("latin-1").split(chr(normal[3]))

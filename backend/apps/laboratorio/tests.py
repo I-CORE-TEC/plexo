@@ -261,7 +261,7 @@ class LecturaHL7Tests(SimpleTestCase):
         return hl7v2.Mensaje(mensaje(lineas=[texto])).informes()[0]
 
     def test_una_cabecera_con_letras_como_separadores_es_ilegible(self):
-        for cabecera in (b"MSH|basura", b"MSHabcdeaLAB", b"MSH|^~"):
+        for cabecera in (b"MSH|basura", b"MSHabcdeaLAB", b"MSH|^~", b"MSH|^^^^|LAB", b"MSH|^~\\|&|LAB"):
             with self.assertRaises(hl7v2.MensajeInvalido) as error:
                 hl7v2.Mensaje(cabecera)
             self.assertEqual(error.exception.motivo, "ilegible")
