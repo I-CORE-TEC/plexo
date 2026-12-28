@@ -300,6 +300,11 @@ class ContenidoTests(ClinicosTestCase):
         self.confirmar(self.resultado)
         self.assertEqual(self.uno("Observation", self.resultado.pk)["status"], "final")
 
+    def test_un_valor_critico_no_sale_como_alto(self):
+        for bandera in ("HH", "LL", "AA"):
+            d = self.uno("Observation", self.crear(bandera=bandera, valor_numerico="9").pk)
+            self.assertEqual(d["interpretation"][0]["coding"][0]["code"], bandera)
+
     def test_sin_codigo_asignado_no_se_inventa_uno(self):
         d = self.uno("Observation", self.crear(loinc=None, valor_texto="Negativo").pk)
         self.assertEqual((d["code"], d["valueString"]), ({"text": "Glucemia"}, "Negativo"))

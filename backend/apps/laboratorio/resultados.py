@@ -45,12 +45,25 @@ def _bloquear(resultado):
 def confirmar(request, resultado):
     matricula = reglas.exigir_firmante(institucion_de(resultado.estudio), request.user)
     with transaction.atomic():
-        actual = _bloquear(resultado)
-        if actual.estado == Estado.CONFIRMADO:
-            raise reglas.RegistroInviolable("Este resultado ya está confirmado.")
-        actual.confirmar(usuario_real(request), matricula)
-        actual.save(update_fields=["estado", "confirmado_por", "confirmado_at", "matricula"])
+        return _confirmar(request, resultado, matricula)
+
+
+def _confirmar(request, resultado, matricula):
+    actual = _bloquear(resultado)
+    if actual.estado == Estado.CONFIRMADO:
+        raise reglas.RegistroInviolable(f"«{actual.analisis}» ya está confirmado. Actualizá la página.")
+    actual.confirmar(usuario_real(request), matricula)
+    actual.save(update_fields=["estado", "confirmado_por", "confirmado_at", "matricula"])
     return actual
+
+
+def confirmar_varios(request, elegidos):
+    """Todos los pedidos o ninguno: una confirmación a medias no se nota."""
+    matricula = reglas.exigir_firmante(institucion_de(elegidos[0].estudio), request.user)
+    with transaction.atomic():
+        # Siempre en el mismo orden, para que dos confirmaciones no se traben.
+        for resultado in sorted(elegidos, key=lambda r: r.pk):
+            _confirmar(request, resultado, matricula)
 
 
 def corregir(request, resultado, datos, motivo):

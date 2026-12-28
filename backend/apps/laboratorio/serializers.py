@@ -2,7 +2,7 @@ from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from apps.registros.models import Ciudadano
+from apps.registros.models import Ciudadano, Estudio
 
 from .hl7v2 import MOTIVOS
 from .models import CodigoLoinc, EventoMensajeHL7, MensajeHL7, ResultadoLaboratorio
@@ -11,7 +11,7 @@ from .models import CodigoLoinc, EventoMensajeHL7, MensajeHL7, ResultadoLaborato
 class CodigoLoincSerializer(serializers.ModelSerializer):
     class Meta:
         model = CodigoLoinc
-        fields = ["id", "codigo", "nombre", "nombre_es", "muestra", "metodo", "unidad_sugerida",
+        fields = ["id", "codigo", "nombre", "nombre_es", "nombre_usual", "muestra", "metodo", "unidad_sugerida",
                   "estado", "frecuente", "version", "terminos"]
 
 
@@ -21,6 +21,7 @@ class ResultadoLaboratorioSerializer(serializers.ModelSerializer):
     origen_display = serializers.CharField(source="get_origen_display", read_only=True)
     vigente = serializers.BooleanField(read_only=True)
     fuera_de_rango = serializers.CharField(read_only=True, allow_null=True)
+    critico = serializers.BooleanField(read_only=True)
     # Fecha para ordenar y graficar: la de la muestra o, si falta, la del estudio.
     fecha = serializers.SerializerMethodField()
     corregido_por = serializers.SerializerMethodField()
@@ -34,7 +35,7 @@ class ResultadoLaboratorioSerializer(serializers.ModelSerializer):
         fields = [
             "id", "estudio", "analisis", "loinc", "loinc_detalle", "valor_numerico", "comparador", "valor_texto",
             "unidad", "rango_minimo", "rango_maximo", "rango_texto", "bandera", "fecha_muestra", "nota", "fecha",
-            "estado", "estado_display", "origen", "origen_display", "vigente", "fuera_de_rango",
+            "estado", "estado_display", "origen", "origen_display", "vigente", "fuera_de_rango", "critico",
             "corrige", "corregido_por", "motivo", "autor_nombre", "confirmado_por_nombre", "confirmado_at",
             "matricula", "creado", "procedencia",
         ]
@@ -51,12 +52,14 @@ class ResultadoLaboratorioSerializer(serializers.ModelSerializer):
 
     @extend_schema_field({"type": "object", "nullable": True, "properties": {
         "prestador": {"type": "string"}, "mensaje": {"type": "integer"}, "codigo": {"type": "string"},
-        "recibido": {"type": "string", "format": "date-time"}}})
+        "recibido": {"type": "string", "format": "date-time"}, "nota_informe": {"type": "string"}}})
     def get_procedencia(self, obj):
         if obj.mensaje is None:
             return None
         return {"prestador": obj.mensaje.prestador.nombre, "mensaje": obj.mensaje_id,
-                "codigo": obj.codigo_origen, "recibido": obj.mensaje.recibido_at}
+                "codigo": obj.codigo_origen, "recibido": obj.mensaje.recibido_at,
+                # El comentario del informe entero, no el de este análisis.
+                "nota_informe": obj.estudio.informe_laboratorio.nota}
 
     def validate_loinc(self, loinc):
         if loinc is not None and not loinc.activo:
@@ -74,7 +77,7 @@ class ResultadoLaboratorioSerializer(serializers.ModelSerializer):
         if not datos["analisis"]:
             if loinc is None:
                 raise serializers.ValidationError({"analisis": ["Indicá qué análisis es."]})
-            datos["analisis"] = (loinc.nombre_es or loinc.nombre)[:200]
+            datos["analisis"] = (loinc.nombre_usual or loinc.nombre_es or loinc.nombre)[:200]
         numerico, texto = datos.get("valor_numerico"), (datos.get("valor_texto") or "").strip()
         datos["valor_texto"] = texto
         if (numerico is None) == (not texto):
@@ -90,6 +93,38 @@ class ResultadoLaboratorioSerializer(serializers.ModelSerializer):
 
 class MotivoSerializer(serializers.Serializer):
     motivo = serializers.CharField(min_length=5, max_length=250)
+
+
+class ConfirmarVariosSerializer(serializers.Serializer):
+    """Los resultados que la persona tiene a la vista, no «todos los del estudio»."""
+
+    ids = serializers.ListField(child=serializers.IntegerField(min_value=1), allow_empty=False, max_length=200)
+
+
+class EstudioPorConfirmarSerializer(serializers.ModelSerializer):
+    ciudadano = serializers.IntegerField(source="historia.ciudadano_id", read_only=True)
+    paciente = serializers.SerializerMethodField()
+    origen = serializers.SerializerMethodField()
+    sin_confirmar = serializers.IntegerField(read_only=True)
+    criticos = serializers.IntegerField(read_only=True)
+    fuera_de_rango = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Estudio
+        fields = ["id", "tipo", "fecha", "ciudadano", "paciente", "origen", "sin_confirmar", "fuera_de_rango", "criticos"]
+        read_only_fields = fields
+
+    def get_paciente(self, obj) -> str:
+        c = obj.historia.ciudadano
+        return f"{c.apellido}, {c.nombre}".strip(", ")
+
+    def get_origen(self, obj) -> str:
+        """El laboratorio que lo envió, o vacío si se cargó a mano."""
+        informe = getattr(obj, "informe_laboratorio", None)
+        return informe.prestador.nombre if informe else ""
+
+    def get_fuera_de_rango(self, obj) -> int:
+        return sum(1 for r in obj.por_confirmar if r.fuera_de_rango)
 
 
 class CorreccionSerializer(ResultadoLaboratorioSerializer):

@@ -71,7 +71,7 @@ class Command(BaseCommand):
 
     def _cargar(self, filas, version, frecuentes, nombres, *, completo):
         existentes = {c.codigo: c for c in CodigoLoinc.objects.all()}
-        campos = ["version", "nombre_es", "frecuente", "terminos", "busqueda", *COLUMNAS.values()]
+        campos = ["version", "nombre_es", "frecuente", "terminos", "nombre_usual", "busqueda", *COLUMNAS.values()]
         nuevos, cambiados, iguales = [], [], 0
         vistos = set()
         for fila in filas:
@@ -93,6 +93,7 @@ class Command(BaseCommand):
             objeto.nombre_es = nombres.get(codigo, objeto.nombre_es)
             objeto.frecuente = codigo in frecuentes
             objeto.terminos = frecuentes[codigo]["TERMINOS_PLEXO"] if codigo in frecuentes else ""
+            objeto.nombre_usual = frecuentes[codigo]["NOMBRE_PLEXO"] if codigo in frecuentes else ""
             objeto.busqueda = objeto.armar_busqueda()
             if actual is None:
                 nuevos.append(objeto)

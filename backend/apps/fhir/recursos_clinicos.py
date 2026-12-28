@@ -13,6 +13,8 @@ LOINC = "http://loinc.org"
 _V2 = "http://terminology.hl7.org/CodeSystem/v2-"
 _INTERPRETACION = "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation"
 _INTERPRETACIONES = {"alto": ("H", "High"), "bajo": ("L", "Low"), "alterado": ("A", "Abnormal"), "": ("N", "Normal")}
+# «Crítico» se informa sólo si lo marcó el laboratorio (ver `ResultadoLaboratorio.critico`).
+_CRITICAS = {"HH": ("HH", "Critical high"), "LL": ("LL", "Critical low"), "AA": ("AA", "Critical abnormal")}
 
 
 def _instante(dt):
@@ -160,7 +162,7 @@ def observation(r) -> dict:
         recurso["valueString"] = r.valor_texto
     desvio = r.fuera_de_rango
     if desvio is not None:
-        codigo, nombre = _INTERPRETACIONES[desvio]
+        codigo, nombre = _CRITICAS.get(r.bandera.strip().upper()) or _INTERPRETACIONES[desvio]
         recurso["interpretation"] = [{"coding": [{"system": _INTERPRETACION, "code": codigo, "display": nombre}]}]
     limite = lambda v: None if v is None else {"value": _numero(v), "unit": r.unidad}  # noqa: E731
     recurso["referenceRange"] = [{

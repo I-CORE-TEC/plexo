@@ -9,8 +9,9 @@ from unittest import mock
 from django.contrib.admin.sites import site
 from django.core.exceptions import ValidationError
 from django.core.management import CommandError, call_command
-from django.db import OperationalError
+from django.db import OperationalError, connection
 from django.test import RequestFactory, SimpleTestCase, TestCase, TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from apps.accounts.models import LegajoProfesional, Membresia, Usuario
@@ -185,6 +186,63 @@ class ResultadosTests(_Mundo):
                          ("13.500000", False, r.json()["id"]))
         self.assertEqual(c.post(url + "corregir/", nuevo, format="json").status_code, 409)
 
+    def test_confirmar_varios_es_todo_o_nada(self):
+        c, url = self.api(self.medica), "/api/resultados-laboratorio/confirmar-varios/"
+        ids = [self.cargar().json()["id"] for _ in range(3)]
+        ya = self.cargar().json()["id"]
+        c.post(f"/api/resultados-laboratorio/{ya}/confirmar/")
+        self.assertEqual(c.post(url, {"ids": [*ids, ya]}, format="json").status_code, 409)
+        self.assertEqual(R.objects.filter(estado="confirmado").count(), 1)
+        otro = Estudio.objects.create(historia=self.historia, tipo="Otro", fecha=date(2026, 12, 2))
+        ajeno = self.cargar(estudio=otro.pk).json()["id"]
+        for cuerpo in ({"ids": []}, {"ids": [*ids, ajeno]}, {}):
+            self.assertEqual(c.post(url, cuerpo, format="json").status_code, 400, cuerpo)
+        self.assertEqual(c.post(url, {"ids": [*ids, 999999]}, format="json").status_code, 404)
+        self.assertEqual(self.api(self.enfermera).post(url, {"ids": ids}, format="json").status_code, 400)
+        self.assertEqual(self.api(self.medico_b).post(url, {"ids": ids}, format="json").status_code, 404)
+        r = c.post(url, {"ids": ids}, format="json")
+        self.assertEqual((r.status_code, {(x["id"], x["estado"]) for x in r.json()}),
+                         (200, {(i, "confirmado") for i in ids}))
+        self.assertEqual(R.objects.filter(confirmado_por=self.medica, matricula="MN 1234").count(), 4)
+
+    def test_por_confirmar_agrupa_por_estudio_y_pone_lo_critico_primero(self):
+        c, url = self.api(self.medica), "/api/estudios-por-confirmar/"
+        self.cargar()
+        self.cargar(valor_numerico="20")
+        otro = Estudio.objects.create(historia=self.historia, tipo="Ionograma", fecha=date(2026, 11, 2))
+        self.cargar(estudio=otro.pk, valor_numerico="9")
+        R.objects.filter(estudio=otro).update(bandera="LL")
+        listo = Estudio.objects.create(historia=self.historia, tipo="Listo", fecha=date(2026, 11, 3))
+        c.post(f"/api/resultados-laboratorio/{self.cargar(estudio=listo.pk).json()['id']}/confirmar/")
+        AccesoClinico.objects.all().delete()
+        r = c.get(url, {"institucion": self.a.pk}).json()
+        self.assertEqual([(x["tipo"], x["sin_confirmar"], x["fuera_de_rango"], x["criticos"]) for x in r["results"]],
+                         [("Ionograma", 1, 1, 1), ("Laboratorio", 2, 1, 0)])
+        self.assertEqual((r["results"][0]["ciudadano"], r["results"][0]["paciente"]), (self.ana.pk, "Prueba, Ana"))
+        self.assertEqual(AccesoClinico.objects.get().institucion, self.a)
+        self.assertEqual(self.api(self.medico_b).get(url).json()["count"], 0)
+        self.assertEqual(self.api(self.reportes).get(url).status_code, 403)
+        self.assertEqual(c.post(url, {}).status_code, 405)
+
+    def test_por_confirmar_sin_consultas_por_fila(self):
+        def consultas():
+            with CaptureQueriesContext(connection) as q:
+                self.api(self.medica).get("/api/estudios-por-confirmar/")
+            return len(q)
+        self.cargar()
+        base = consultas()
+        for n in range(5):
+            e = Estudio.objects.create(historia=self.historia, tipo=f"E{n}", fecha=date(2026, 11, 2))
+            self.cargar(estudio=e.pk)
+        self.assertEqual(consultas(), base)
+
+    def test_critico_solo_si_lo_marco_el_laboratorio(self):
+        self.assertEqual([R(bandera=b).critico for b in ("HH", "LL", "AA", "H", "", "N")],
+                         [True, True, True, False, False, False])
+
+    def test_el_analisis_toma_el_nombre_usual_del_codigo(self):
+        self.assertEqual(self.cargar(loinc=self.glu.pk).json()["analisis"], "Glucemia")
+
     def test_anular_uno_sin_confirmar(self):
         c = self.api(self.medica)
         url = f"/api/resultados-laboratorio/{self.cargar().json()['id']}/"
@@ -226,8 +284,6 @@ class ResultadosTests(_Mundo):
         self.assertEqual(self._consultas(c), base)
 
     def _consultas(self, c):
-        from django.db import connection
-        from django.test.utils import CaptureQueriesContext
         with CaptureQueriesContext(connection, ) as q:
             c.get("/api/resultados-laboratorio/")
         return len(q)
@@ -269,7 +325,13 @@ class LecturaHL7Tests(SimpleTestCase):
     def test_tipos_de_valor(self):
         casos = [
             (obx("13.5"), (D("13.5"), "", "")),
-            (obx("13,5"), (None, "", "13,5")),
+            # Coma decimal, como escriben muchos laboratorios. «1,234» no se adivina.
+            (obx("13,5"), (D("13.5"), "", "")),
+            (obx("0,845"), (D("0.845"), "", "")),
+            (obx("1,234"), (None, "", "1,234")),
+            (obx(">90"), (D(90), ">", "")),
+            (obx("<=0,5"), (D("0.5"), "<=", "")),
+            (obx("<^0,5", tipo="SN"), (D("0.5"), "<", "")),
             (obx("<^5", tipo="SN"), (D(5), "<", "")),
             (obx("=^5", tipo="SN"), (D(5), "", "")),
             (obx("^1^:^128", tipo="SN"), (None, "", "1 : 128")),
@@ -285,10 +347,16 @@ class LecturaHL7Tests(SimpleTestCase):
 
     def test_rangos(self):
         casos = {"12-16": (D(12), D(16)), "12.5 - 16": (D("12.5"), D(16)), "<5": (None, D(5)), ">=3": (D(3), None),
-                 "Negativo": (None, None), "": (None, None), "16-12": (None, None), "-2-3": (D(-2), D(3))}
+                 "Negativo": (None, None), "": (None, None), "16-12": (None, None), "-2-3": (D(-2), D(3)),
+                 "0,50 - 0,90": (D("0.5"), D("0.9")), "1,234-5": (None, None), "< 0,5": (None, D("0.5"))}
         for texto, esperado in casos.items():
             with self.subTest(texto):
                 self.assertEqual(hl7v2.rango_de(texto), esperado)
+
+    def test_el_nombre_que_se_muestra_es_el_del_laboratorio(self):
+        x = self._linea(obx("4", codigo="2823-3^Potassium^LN^K^Potasio^L")).lineas[0]
+        self.assertEqual((x.analisis, x.loinc, x.codigo), ("Potasio", "2823-3", "K"))
+        self.assertEqual(self._linea(obx("4", codigo="2823-3^Potassium^LN")).lineas[0].analisis, "Potassium")
 
     def test_lo_que_no_se_incorpora_queda_dicho(self):
         i = self._linea(obx("^application^pdf^Base64^JVBERi0=", tipo="ED"))
@@ -606,6 +674,20 @@ class RecepcionTests(_Mundo):
         self.assertEqual(R.objects.get().estudio.historia, self.historia)
         self.assertTrue(m.eventos.filter(tipo="asignado", usuario=self.medica, detalle="Cambió el apellido").exists())
         self.assertEqual(c.post(url + "descartar/", {"motivo": "ya resuelto"}).status_code, 409)
+
+    def test_el_valor_distinto_se_compara_con_el_vigente(self):
+        m = self.procesar(mensaje(), mensaje("M2", hora="20261202", lineas=[obx("11"), obx("90", codigo="GLU^Glucosa^L")]))
+        lineas = self.api(self.medica).get(f"/api/mensajes-hl7/{m.pk}/").json()["informes"][0]["lineas"]
+        self.assertEqual([(x["analisis"], x["actual"]) for x in lineas], [
+            ("Hemoglobina", {"valor": "13.500000", "unidad": "g/dL", "estado": "Sin confirmar"}), ("Glucosa", None)])
+        ajeno = self.procesar(mensaje("M3", documento="999"))
+        linea = self.api(self.medica).get(f"/api/mensajes-hl7/{ajeno.pk}/").json()["informes"][0]["lineas"][0]
+        self.assertIsNone(linea["actual"])
+
+    def test_el_comentario_del_informe_llega_a_la_historia(self):
+        self.procesar(mensaje(lineas=[]) + b"NTE|1||Muestra hemolizada\rOBX|1|" + obx().encode() + b"\r")
+        r = self.api(self.medica).get("/api/resultados-laboratorio/").json()["results"][0]
+        self.assertEqual(r["procedencia"]["nota_informe"], "Muestra hemolizada")
 
     def test_descartar(self):
         m = self.procesar(mensaje(documento="1"))

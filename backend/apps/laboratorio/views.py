@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.db.models import Count, Prefetch, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
@@ -7,7 +8,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import status
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -16,13 +17,14 @@ from apps.auditoria.models import AccesoClinico
 from apps.common import BaseModelViewSet
 from apps.registros import reglas
 from apps.registros.identidad import DISCREPANCIAS, discrepancias
-from apps.registros.models import Ciudadano, normalizar_documento
+from apps.registros.models import Ciudadano, Estudio, normalizar_documento
 from apps.simulacion.contexto import usuario_real
 
 from . import hl7v2, recepcion, resultados
 from .models import CodigoLoinc, MensajeHL7, PrestadorLaboratorio, ResultadoLaboratorio
 from .serializers import (
-    AsignacionSerializer, CodigoLoincSerializer, CorreccionSerializer, EventoMensajeSerializer,
+    AsignacionSerializer, CodigoLoincSerializer, ConfirmarVariosSerializer, CorreccionSerializer,
+    EstudioPorConfirmarSerializer, EventoMensajeSerializer,
     MensajeHL7Serializer, MotivoSerializer, ReprocesoSerializer, ResultadoLaboratorioSerializer,
 )
 from .texto import plano
@@ -35,7 +37,7 @@ class CodigoLoincViewSet(BaseModelViewSet):
     """Catálogo LOINC activo. Se carga con `importar_loinc`; por API sólo se consulta."""
 
     queryset = CodigoLoinc.objects.exclude(estado__in=["DEPRECATED", "DISCOURAGED"]).order_by(
-        "-frecuente", "nombre", "codigo")
+        "-frecuente", "nombre_usual", "nombre", "codigo")
     serializer_class = CodigoLoincSerializer
     capacidad_requerida = "historia_clinica"
     protege_lectura = True
@@ -60,7 +62,7 @@ class ResultadoLaboratorioViewSet(AuditaLecturaClinica, BaseModelViewSet):
     ciudadano_path = "estudio__historia__ciudadano"
     queryset = ResultadoLaboratorio.objects.select_related(
         "estudio__historia__ciudadano__institucion", "loinc", "autor", "confirmado_por", "corregido_por",
-        "mensaje__prestador",
+        "mensaje__prestador", "estudio__informe_laboratorio",
     ).order_by("-estudio__fecha", "-estudio_id", "id")
     serializer_class = ResultadoLaboratorioSerializer
     capacidad_requerida = "historia_clinica"
@@ -100,6 +102,22 @@ class ResultadoLaboratorioViewSet(AuditaLecturaClinica, BaseModelViewSet):
         """Lo confirma un profesional con matrícula. Desde ahí no se modifica."""
         return self._responder(resultados.confirmar(request, self.get_object()))
 
+    @extend_schema(request=ConfirmarVariosSerializer, responses=ResultadoLaboratorioSerializer(many=True))
+    @action(detail=False, methods=["post"], url_path="confirmar-varios", pagination_class=None, filter_backends=[])
+    def confirmar_varios(self, request):
+        """Confirma varios resultados de un mismo estudio. Si uno no se puede, no se confirma ninguno."""
+        entrada = ConfirmarVariosSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        ids = set(entrada.validated_data["ids"])
+        elegidos = list(self.get_queryset().filter(pk__in=ids))
+        if len(elegidos) != len(ids):
+            raise NotFound("Alguno de los resultados ya no está disponible.")
+        if len({r.estudio_id for r in elegidos}) != 1:
+            raise ValidationError({"ids": ["Los resultados tienen que ser de un mismo estudio."]})
+        resultados.confirmar_varios(request, elegidos)
+        frescos = self.queryset.all().filter(pk__in=ids)
+        return Response(self.get_serializer(frescos, many=True).data)
+
     @extend_schema(request=CorreccionSerializer, responses={201: ResultadoLaboratorioSerializer})
     @action(detail=True, methods=["post"])
     def corregir(self, request, pk=None):
@@ -126,7 +144,8 @@ class ResultadoLaboratorioViewSet(AuditaLecturaClinica, BaseModelViewSet):
         resultado = self.get_object()
         serie = sorted(
             resultados.evolucion(resultado).select_related(
-                "estudio", "loinc", "autor", "confirmado_por", "corregido_por", "mensaje__prestador"),
+                "estudio", "loinc", "autor", "confirmado_por", "corregido_por", "mensaje__prestador",
+                "estudio__informe_laboratorio"),
             key=lambda r: (momento_de(r), r.pk),
         )
         self._anotar(AccesoClinico.Tipo.LISTADO, ciudadano=self._ciudadano_de(resultado),
@@ -141,6 +160,39 @@ def momento_de(resultado):
     if resultado.fecha_muestra:
         return timezone.localtime(resultado.fecha_muestra).isoformat()
     return resultado.estudio.fecha.isoformat()
+
+
+@extend_schema_view(list=extend_schema(parameters=[OpenApiParameter("institucion", OpenApiTypes.INT)]))
+class EstudioPorConfirmarViewSet(AuditaLecturaClinica, BaseModelViewSet):
+    """
+    Estudios con resultados que nadie confirmó: lo que hay que mirar.
+
+    Primero los que traen un valor crítico; después, los más viejos.
+    """
+
+    ciudadano_path = "historia__ciudadano"
+    queryset = Estudio.objects.select_related("historia__ciudadano", "informe_laboratorio__prestador")
+    serializer_class = EstudioPorConfirmarSerializer
+    capacidad_requerida = "historia_clinica"
+    protege_lectura = True
+    institucion_path = "historia__ciudadano__institucion"
+    http_method_names = ["get", "head", "options"]
+
+    def get_queryset(self):
+        pendientes = ResultadoLaboratorio.objects.filter(
+            estado=ResultadoLaboratorio.Estado.PRELIMINAR, corregido_por__isnull=True)
+        institucion = self.request.query_params.get("institucion", "")
+        qs = super().get_queryset().filter(pk__in=pendientes.values("estudio"))
+        if institucion:
+            qs = qs.filter(historia__ciudadano__institucion=institucion) if institucion.isdigit() else qs.none()
+        sin_confirmar = Q(resultados__estado=ResultadoLaboratorio.Estado.PRELIMINAR,
+                          resultados__corregido_por__isnull=True)
+        return qs.annotate(
+            sin_confirmar=Count("resultados", filter=sin_confirmar),
+            criticos=Count("resultados", filter=sin_confirmar & Q(
+                resultados__bandera__in=ResultadoLaboratorio.MARCAS_CRITICAS)),
+        ).prefetch_related(Prefetch("resultados", queryset=pendientes, to_attr="por_confirmar")).order_by(
+            "-criticos", "fecha", "id")
 
 
 class MensajeHL7ViewSet(AuditaLecturaClinica, BaseModelViewSet):
@@ -206,6 +258,7 @@ class MensajeHL7ViewSet(AuditaLecturaClinica, BaseModelViewSet):
         candidato = mensaje.ciudadano or (Ciudadano.objects.filter(
             institucion=mensaje.institucion, documento=documento).first()
             if documento and mensaje.institucion_id else None)
+        self._agregar_vigentes(mensaje, candidato, informes, datos["informes"])
         if candidato:
             datos["candidato"] = {
                 "id": candidato.pk, "nombre": f"{candidato.apellido}, {candidato.nombre}".strip(", "),
@@ -215,6 +268,20 @@ class MensajeHL7ViewSet(AuditaLecturaClinica, BaseModelViewSet):
                     nombre=paciente.nombre, nacimiento=paciente.nacimiento)],
             }
         return datos, candidato
+
+    @staticmethod
+    def _agregar_vigentes(mensaje, candidato, informes, salida):
+        """Junto a cada valor recibido, el que hoy tiene ese informe en la historia."""
+        for informe, datos in zip(informes, salida, strict=True):
+            previo = recepcion.informe_previo(mensaje, informe)
+            # Si ese informe está cargado a otra persona, sus valores no se muestran acá.
+            propio = previo and candidato and previo.estudio.historia.ciudadano_id == candidato.pk
+            vigentes = {r.clave_origen: r for r in recepcion.ultimos(previo.estudio)} if propio else {}
+            for linea, fila in zip(informe.lineas, datos["lineas"], strict=True):
+                r = vigentes.get(linea.clave)
+                fila["actual"] = None if r is None or r.estado == r.Estado.ANULADO else {
+                    "valor": f"{r.comparador}{r.valor_numerico}" if r.valor_numerico is not None else r.valor_texto,
+                    "unidad": r.unidad, "estado": r.get_estado_display()}
 
     def _resolver(self, request, serializador, accion):
         mensaje = self.get_object()

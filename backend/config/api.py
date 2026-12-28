@@ -144,11 +144,12 @@ router.register("traslados", TrasladoViewSet, basename="traslado")
 
 # Laboratorio: catálogo LOINC, resultados (#515) y bandeja de mensajes HL7 v2 (#517).
 from apps.laboratorio.views import (  # noqa: E402
-    CodigoLoincViewSet, MensajeHL7ViewSet, ResultadoLaboratorioViewSet,
+    CodigoLoincViewSet, EstudioPorConfirmarViewSet, MensajeHL7ViewSet, ResultadoLaboratorioViewSet,
 )
 
 router.register("codigos-loinc", CodigoLoincViewSet, basename="codigo-loinc")
 router.register("resultados-laboratorio", ResultadoLaboratorioViewSet, basename="resultado-laboratorio")
+router.register("estudios-por-confirmar", EstudioPorConfirmarViewSet, basename="estudio-por-confirmar")
 router.register("mensajes-hl7", MensajeHL7ViewSet, basename="mensaje-hl7")
 
 # Imágenes médicas (#516): referencias al PACS y apertura del visor.

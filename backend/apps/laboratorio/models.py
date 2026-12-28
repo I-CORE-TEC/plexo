@@ -23,14 +23,16 @@ class CodigoLoinc(models.Model):
     """
     Un código del catálogo LOINC, con los nombres oficiales sin modificar.
 
-    `terminos` son palabras de búsqueda propias de PLEXO y no una traducción:
-    LOINC publica sus nombres en español aparte y se importan en `nombre_es`.
+    `nombre_usual` y `terminos` son propios de PLEXO y no una traducción: LOINC
+    publica sus nombres en español aparte y se importan en `nombre_es`.
     """
 
     codigo = models.CharField("código", max_length=20, unique=True)
     version = models.CharField("versión del catálogo", max_length=20)
     nombre = models.CharField("nombre oficial", max_length=500)
     nombre_es = models.CharField("nombre oficial en español", max_length=500, blank=True)
+    # Cómo se lo llama en un informe argentino; precarga el nombre del análisis.
+    nombre_usual = models.CharField(max_length=120, blank=True)
     componente = models.CharField(max_length=300, blank=True)
     propiedad = models.CharField(max_length=40, blank=True)
     tiempo = models.CharField(max_length=40, blank=True)
@@ -57,14 +59,14 @@ class CodigoLoinc(models.Model):
         return self.estado not in ("DEPRECATED", "DISCOURAGED")
 
     def armar_busqueda(self):
-        return plano(" ".join((self.codigo, self.nombre, self.nombre_es, self.componente, self.terminos)))
+        return plano(" ".join((self.codigo, self.nombre, self.nombre_es, self.nombre_usual, self.componente, self.terminos)))
 
     def save(self, *args, **kwargs):
         self.busqueda = self.armar_busqueda()
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.codigo} · {self.nombre_es or self.nombre}"
+        return f"{self.codigo} · {self.nombre_usual or self.nombre_es or self.nombre}"
 
 
 class PrestadorLaboratorio(models.Model):
@@ -334,7 +336,11 @@ class ResultadoLaboratorio(models.Model):
         verbose_name = "resultado de laboratorio"
         verbose_name_plural = "resultados de laboratorio"
         ordering = ["id"]
-        indexes = [models.Index(fields=["estudio", "clave_origen"], name="lab_resultado_origen_idx")]
+        indexes = [
+            models.Index(fields=["estudio", "clave_origen"], name="lab_resultado_origen_idx"),
+            # Lo que falta confirmar es siempre una parte chica de la tabla.
+            models.Index(fields=["estudio"], condition=Q(estado="preliminar"), name="lab_resultado_pendiente_idx"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=Q(valor_numerico__isnull=False) | ~Q(valor_texto=""), name="lab_resultado_con_valor",
@@ -349,6 +355,14 @@ class ResultadoLaboratorio(models.Model):
     @property
     def vigente(self):
         return self.estado != self.Estado.ANULADO and not hasattr(self, "corregido_por")
+
+    # OBX-8 de valor crítico: muy alto, muy bajo o muy anormal (tabla HL7 0078).
+    MARCAS_CRITICAS = ("HH", "LL", "AA")
+
+    @property
+    def critico(self):
+        """El laboratorio lo informó como crítico. PLEXO no lo deduce del valor."""
+        return self.bandera.strip().upper() in self.MARCAS_CRITICAS
 
     @property
     def fuera_de_rango(self):

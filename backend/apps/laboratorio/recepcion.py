@@ -204,7 +204,7 @@ def _incorporar(mensaje):
         if not informe.lineas and not informe.retiros:
             continue
         estudio = _estudio(mensaje, ciudadano, informe)
-        vigentes = {r.clave_origen: r for r in _ultimos(estudio)}
+        vigentes = {r.clave_origen: r for r in ultimos(estudio)}
         for clave in informe.retiros:
             if clave not in vigentes:
                 continue
@@ -230,19 +230,24 @@ def _incorporar(mensaje):
     return omitidos
 
 
-def _ultimos(estudio):
+def ultimos(estudio):
     """El último eslabón de cada análisis del estudio, vigente o anulado."""
     return ResultadoLaboratorio.objects.filter(
         estudio=estudio, corregido_por__isnull=True).exclude(clave_origen="")
+
+
+def informe_previo(mensaje, informe):
+    """El informe de ese laboratorio con el mismo número y panel, si ya se cargó."""
+    return InformeLaboratorio.objects.select_related("estudio__historia").filter(
+        prestador=mensaje.prestador, institucion=mensaje.institucion, numero=informe.numero, panel=informe.panel,
+    ).first()
 
 
 def _estudio(mensaje, ciudadano, informe):
     if not informe.numero:
         raise Duda("informe_sin_numero")
     provisorio = informe.estado in PROVISORIOS
-    previo = InformeLaboratorio.objects.select_related("estudio__historia").filter(
-        prestador=mensaje.prestador, institucion=mensaje.institucion, numero=informe.numero, panel=informe.panel,
-    ).first()
+    previo = informe_previo(mensaje, informe)
     if previo is not None:
         if previo.estudio.historia.ciudadano_id != ciudadano.pk:
             raise Duda("informe_de_otro_paciente")

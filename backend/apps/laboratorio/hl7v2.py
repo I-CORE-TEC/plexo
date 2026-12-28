@@ -60,8 +60,11 @@ _CODIFICACIONES = {
 # Tipos de PID-3.5 que se leen como DNI salvo que el prestador defina otros.
 TIPOS_DOCUMENTO = ("DNI", "NI", "NNARG")
 
-_NUMERO = re.compile(r"^(<=|>=|<|>)?\s*([+-]?\d{1,14}(?:\.\d{1,6})?)$")
-_ENTRE = re.compile(r"^\s*([+-]?\d{1,14}(?:\.\d{1,6})?)\s*(?:-|–|a)\s*([+-]?\d{1,14}(?:\.\d{1,6})?)\s*$")
+# HL7 usa punto decimal; muchos laboratorios escriben coma. Se acepta salvo que
+# pueda ser separador de miles: «1,234» no se adivina.
+_CIFRA = r"[+-]?(?:\d{1,14}(?:\.\d{1,6})?|\d{1,14},(?:\d{1,2}|\d{4,6})|0,\d{3})"
+_NUMERO = re.compile(rf"^(<=|>=|<|>)?\s*({_CIFRA})$")
+_ENTRE = re.compile(rf"^\s*({_CIFRA})\s*(?:-|–|a)\s*({_CIFRA})\s*$")
 # De más a menos grave: si OBX-8 trae varias marcas, se conserva la primera de estas.
 _MARCAS = ("HH", "LL", ">", "<", "AA", "H", "L", "A", "N")
 
@@ -126,15 +129,19 @@ class Informe:
     omitidos: list = field(default_factory=list)
 
 
+def _decimal(cifra):
+    return Decimal(cifra.replace(",", "."))
+
+
 def rango_de(texto):
     """(mínimo, máximo) de un rango escrito; (None, None) si no es numérico."""
     entre = _ENTRE.match(texto or "")
     if entre:
-        minimo, maximo = Decimal(entre[1]), Decimal(entre[2])
+        minimo, maximo = _decimal(entre[1]), _decimal(entre[2])
         return (minimo, maximo) if minimo <= maximo else (None, None)
     limite = _NUMERO.match((texto or "").strip())
     if limite and limite[1]:
-        return (None, Decimal(limite[2])) if limite[1][0] == "<" else (Decimal(limite[2]), None)
+        return (None, _decimal(limite[2])) if limite[1][0] == "<" else (_decimal(limite[2]), None)
     return None, None
 
 
@@ -350,6 +357,9 @@ class Mensaje:
         codigo, nombre, sistema = dato(3), dato(3, comp=2), dato(3, comp=3)
         alterno, nombre_alt, sistema_alt = dato(3, comp=4), dato(3, comp=5), dato(3, comp=6)
         loinc = codigo if sistema.upper() == "LN" else alterno if sistema_alt.upper() == "LN" else ""
+        if sistema.upper() == "LN" and nombre_alt:
+            # El nombre que usa el laboratorio, no el oficial de LOINC en inglés.
+            nombre = nombre_alt
         # La identidad es el código propio del laboratorio si lo manda.
         if sistema.upper() == "LN" and alterno:
             codigo, sistema = alterno, sistema_alt
@@ -366,15 +376,15 @@ class Mensaje:
         numerico, comparador, texto = None, "", ""
         if tipo == "NM":
             leido = _NUMERO.match(dato(5))
-            if leido and not leido[1]:
-                numerico = Decimal(leido[2])
+            if leido:
+                numerico, comparador = _decimal(leido[2]), leido[1] or ""
             else:
                 texto = dato(5)
         elif tipo == "SN":
             leido = _NUMERO.match(dato(5, comp=2))
             signo = dato(5, comp=1)
             if leido and not leido[1] and signo in ("", "=", "<", "<=", ">", ">=") and not dato(5, comp=3):
-                numerico, comparador = Decimal(leido[2]), signo.replace("=", "") if signo == "=" else signo
+                numerico, comparador = _decimal(leido[2]), signo.replace("=", "") if signo == "=" else signo
             else:
                 texto = " ".join(filter(None, (dato(5, comp=c) for c in range(1, 5))))
         elif tipo in ("ST", "TX", "FT", "DT", "TM", "TS", "DTM", "IS", "ID"):
