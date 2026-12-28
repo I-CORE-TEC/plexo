@@ -512,3 +512,44 @@ class HechoAtencionCosteableSerializer(serializers.ModelSerializer):
     @staticmethod
     def get_limite(_obj) -> str:
         return "Componentes directos configurados y gastos compartidos atribuidos; no es el costo total del hospital ni incluye aranceles, cargos o dinero cobrado."
+
+
+class FiltroCostoConocidoSerializer(serializers.Serializer):
+    caso = serializers.IntegerField(min_value=1, required=False)
+    ciudadano = serializers.IntegerField(min_value=1, required=False)
+    institucion = serializers.IntegerField(min_value=1, required=False)
+
+    def validate(self, attrs):
+        if ("caso" in attrs) == ("ciudadano" in attrs):
+            raise serializers.ValidationError("Indicá un caso o un paciente, no ambos.")
+        if {"area", "area_sin_asignar", "periodo_economico"} & set(self.initial_data):
+            raise serializers.ValidationError("Este resumen reúne todos los meses y áreas de tu acceso; no admite esos filtros.")
+        return attrs
+
+
+class CostoOperativoConocidoSerializer(serializers.Serializer):
+    fuente = serializers.CharField()
+    nombre = serializers.CharField()
+    hechos = serializers.IntegerField()
+    sin_valor = serializers.IntegerField()
+    costo_conocido = serializers.CharField(allow_null=True)
+
+
+class CostoConocidoSerializer(serializers.Serializer):
+    """Costo conocido de un caso o paciente. Nulo = desconocido, nunca cero."""
+
+    caso = serializers.IntegerField(allow_null=True)
+    ciudadano = serializers.IntegerField(allow_null=True)
+    casos = serializers.IntegerField()
+    atenciones = serializers.IntegerField()
+    atenciones_incompletas = serializers.IntegerField()
+    primera_atencion = serializers.DateTimeField(allow_null=True)
+    ultima_atencion = serializers.DateTimeField(allow_null=True)
+    directo_conocido = serializers.CharField(allow_null=True)
+    ajustes_pendientes = serializers.IntegerField()
+    compartido_conocido = serializers.CharField(allow_null=True)
+    reparto_actualizando = serializers.BooleanField()
+    operativos = CostoOperativoConocidoSerializer(many=True)
+    total_es_completo = serializers.BooleanField()
+    moneda = serializers.CharField()
+    alcance = serializers.CharField()

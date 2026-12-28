@@ -9,7 +9,7 @@ from collections import defaultdict
 from datetime import date, datetime, time
 from decimal import Decimal
 
-from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, Exists, F, Max, Min, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -317,6 +317,53 @@ def resumir_costos(hechos, institucion, periodo, area=None, operativos=None):
         "alcance": ALCANCE,
     }
     return datos, dict(grupos)
+
+
+ALCANCE_CASO = (
+    "Costos conocidos de las atenciones completadas y de los consumos registrados, de todos los meses y "
+    "según tus permisos: puede haber otros fuera de tu acceso. El directo, el compartido y el operativo se "
+    "leen por separado. El compartido explica gasto ya aprobado, no es un costo adicional. No es el costo "
+    "total del caso ni del paciente y no incluye cobros ni pagos."
+)
+
+
+def resumir_costo_conocido(hechos, operativos):
+    """Costo conocido de un caso o paciente, ya recortado al alcance del usuario.
+
+    Sin importe conocido devuelve nulo, nunca cero. No publica un total común:
+    faltan fuentes por integrar y el compartido no es un costo adicional.
+    """
+    ids = hechos.values("pk")
+    base = HechoAtencionCosteable.objects.filter(pk__in=ids)
+    totales = base.aggregate(n=Count("pk"), primera=Min("ocurrida_en"), ultima=Max("ocurrida_en"))
+    directo = ImputacionCosto.objects.filter(hecho__in=ids).aggregate(t=Sum("importe"))["t"]
+    ajustes = AjusteCosto.objects.filter(imputacion__hecho__in=ids)
+    if directo is not None:
+        directo += ajustes.filter(estado=EstadoAprobacion.APROBADO).aggregate(t=Sum("importe"))["t"] or 0
+    actualizando = hechos.filter(reparto_actualizando=True).exists()
+    centavos = None if actualizando else (
+        AtribucionReparto.objects.filter(_reparto_vigente(), hecho__in=ids).aggregate(t=Sum("importe_centavos"))["t"]
+    )
+    importe = lambda valor: None if valor is None else str(valor.quantize(CENTAVO))
+    fuentes = {
+        f["fuente"]: f for f in operativos.order_by().values("fuente")
+        .annotate(n=Count("pk"), valuados=Count("costo"), total=Sum("costo__importe"))
+    }
+    casos = set(base.exclude(caso=None).values_list("caso_id", flat=True))
+    casos.update(operativos.exclude(caso=None).values_list("caso_id", flat=True))
+    return {
+        "casos": len(casos), "atenciones": totales["n"], "atenciones_incompletas": _incompletos(base).count(),
+        "primera_atencion": totales["primera"], "ultima_atencion": totales["ultima"],
+        "directo_conocido": importe(directo),
+        "ajustes_pendientes": ajustes.filter(estado=EstadoAprobacion.PENDIENTE).count(),
+        "compartido_conocido": None if centavos is None else importe(Decimal(centavos) / 100),
+        "reparto_actualizando": actualizando,
+        "operativos": [{
+            "fuente": fuente, "nombre": NOMBRES_FUENTE[fuente], "hechos": fila["n"],
+            "sin_valor": fila["n"] - fila["valuados"], "costo_conocido": importe(fila["total"]),
+        } for fuente in HechoCosteableOperativo.Fuente.values if (fila := fuentes.get(fuente))],
+        "total_es_completo": False, "moneda": "ARS", "alcance": ALCANCE_CASO,
+    }
 
 
 def horas_internacion(usuario, institucion, periodo, area=None, desde=None, ahora=None):
