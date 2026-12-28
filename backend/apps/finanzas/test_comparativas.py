@@ -12,7 +12,7 @@ from apps.accounts.models import Membresia, Usuario
 from apps.financiadores.models import DistribucionCobro, ResolucionSaldo
 from apps.financiadores.test_cobertura import CoberturaSetup
 from .comparativas import comparar
-from .dinero import crear_obligacion_cobro, registrar_movimiento
+from .dinero import crear_obligacion_cobro, crear_obligacion_pago, registrar_movimiento
 from .models import AccesoFinanciero, AjusteGasto, ConcesionFinanciera, ExpectativaGasto, Gasto, IndicacionCargaGasto, MovimientoDinero
 from .procesamiento import solicitar_reparto
 from . import test_reportes, test_reportes_dinero
@@ -155,6 +155,54 @@ class ComparativaDineroTests(APITestCase):
         filtros["estado"] = "pendiente_aprobacion"
         self.assertEqual(self.client.get("/api/movimientos-dinero/", filtros).data["count"], 1)
 
+    def pagar_a(self, nombre, importe, referencia="", area=None):
+        gasto = Gasto.objects.create(
+            institucion=self.institucion, area=area or self.area, concepto=self.concepto, importe=Decimal("500.00"),
+            periodo_economico=date(2026, 8, 1), origen=Gasto.Origen.CENTRAL, registrado_por=self.usuario,
+            estado=Gasto.Estado.APROBADO, aprobado_por=self.usuario, aprobado_en=timezone.now(),
+        )
+        cuenta = crear_obligacion_pago(gasto=gasto, contraparte_nombre=nombre, contraparte_referencia=referencia, clave=uuid4(), usuario=self.usuario)
+        return self.pago(cuenta, importe)
+
+    def test_pagos_por_contraparte_suman_areas_y_abren_exactamente_sus_movimientos(self):
+        self.pagar_a("Cooperativa Eléctrica", "30.00", "30-1")
+        self.pagar_a("Cooperativa Eléctrica", "20.00", "30-1", area=self.otra_area)
+        # Mismo nombre sin referencia o con otra: no se afirma que sea la misma.
+        self.pagar_a("Cooperativa Eléctrica", "7.00")
+        self.pagar_a("Cooperativa Eléctrica", "5.00", "30-2")
+        self.pagar_a("null", "3.00")
+        pendiente = self.pagar_a("Cooperativa Eléctrica", "9.00", "30-1")
+        MovimientoDinero.objects.filter(pk=pendiente.pk).update(estado="pendiente_aprobacion")
+        d = self.consultar().data
+        filas = {(c["contraparte_nombre"], c["contraparte_referencia"]): c for c in d["contrapartes"]}
+        self.assertEqual({k: c["pagos_netos"] for k, c in filas.items()}, {
+            ("Cooperativa Eléctrica", "30-1"): "50.00", ("Cooperativa Eléctrica", ""): "7.00",
+            ("Cooperativa Eléctrica", "30-2"): "5.00", ("null", ""): "3.00",
+        })
+        self.assertEqual(filas[("Cooperativa Eléctrica", "30-1")]["por_aprobar"]["cantidad"], 1)
+        self.assertEqual(sum(Decimal(c["pagos_netos"]) for c in d["contrapartes"]), Decimal(d["actual"]["pagos_netos"]))
+        # El desglose por concepto conserva su contrato.
+        self.assertEqual({g["pagador_nombre"] for g in d["agrupaciones"]}, {"Proveedores"})
+        for fila in filas.values():
+            listado = self.client.get("/api/movimientos-dinero/", {**self.parametros, **fila["filtros"], "estado": "aprobado"})
+            self.assertEqual(listado.status_code, 200, listado.data)
+            self.assertEqual(sum(Decimal(m["importe"]) for m in listado.data["results"]), Decimal(fila["pagos_netos"]))
+        de_un_area = self.consultar(area=self.otra_area.pk).data["contrapartes"]
+        self.assertEqual([c["pagos_netos"] for c in de_un_area], ["20.00"])
+        listado = self.client.get("/api/movimientos-dinero/", {**self.parametros, **de_un_area[0]["filtros"]})
+        self.assertEqual(listado.data["count"], 1)
+
+    def test_contrapartes_respetan_area_y_sensibilidad_del_usuario(self):
+        self.pagar_a("Proveedor visible", "10.00")
+        self.pagar_a("Proveedor de otra área", "10.00", area=self.otra_area)
+        self.pago(self.cuenta(sensible=True))
+        usuario = Usuario.objects.create_user("contrapartes-limitado@test.local", "x")
+        membresia = Membresia.objects.create(usuario=usuario, institucion=self.institucion, rol="administrativo")
+        permiso = ConcesionFinanciera.objects.create(membresia=membresia, accion="ver_dinero")
+        permiso.areas.add(self.area)
+        self.client.force_authenticate(usuario)
+        self.assertEqual([c["contraparte_nombre"] for c in self.consultar().data["contrapartes"]], ["Proveedor visible"])
+
     def test_permisos_y_filtros_no_pueden_ensanchar_detalle(self):
         self.pago(self.cuenta())
         self.pago(self.cuenta(area=self.otra_area))
@@ -207,6 +255,8 @@ class FinanciadoresReporteTests(CoberturaSetup, APITestCase):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(r.data["actual"]["cobros_netos"], "55.00")
         grupos = {g["filtros"]["reporte_pagador"]: g for g in r.data["agrupaciones"]}
+        # El nombre de quien debe un cobro es texto libre: nunca se publica como contraparte.
+        self.assertEqual(r.data["contrapartes"], [])
         self.assertEqual(set(grupos), {"financiador", "paciente", "sin_identificar"})
         self.assertEqual(grupos["financiador"]["filtros"]["reporte_financiador"], str(self.financiador.pk))
         self.assertEqual(grupos["paciente"]["filtros"]["reporte_financiador"], "null")
