@@ -134,22 +134,39 @@ def documentos_reutilizables(anterior, version, requisitos):
     return {adjunto.clave: adjunto for adjunto in adjuntos}
 
 
+def _tipos_certificado(config, adjuntos):
+    tipos = {}
+    claves = set()
+    for documento in config.documentos:
+        clave = "documento_" + documento["clave"]
+        claves.add(clave)
+        tipo = str(documento.get("tipo_certificado", documento["clave"])).upper()
+        if tipo in {"RNP", "CUD"}:
+            tipos[clave] = (tipo, documento.get("etiqueta") or tipo)
+
+    # Los expedientes antiguos podían registrar renovaciones sin un requisito explícito.
+    for archivo in adjuntos:
+        if archivo.clave not in claves and archivo.clave in {"documento_cud", "documento_rnp"} and archivo.vencimiento:
+            tipo = archivo.clave.removeprefix("documento_").upper()
+            tipos[archivo.clave] = (tipo, tipo)
+    return tipos
+
+
 def requisitos_certificado(solicitud):
     config = solicitud.requisitos or solicitud.version
-    requisitos = {}
-    for documento in config.documentos:
-        tipo = str(documento.get("tipo_certificado") or documento["clave"]).casefold()
-        if tipo in {"rnp", "cud"}:
-            requisitos["documento_" + documento["clave"]] = (tipo.upper(), documento.get("etiqueta") or tipo.upper())
-    if not any(tipo == "RNP" for tipo, _ in requisitos.values()):
-        requisitos["documento_rnp"] = ("RNP", "RNP")
-    if not any(tipo == "CUD" for tipo, _ in requisitos.values()):
-        requisitos["documento_cud"] = ("CUD", "CUD")
-    return requisitos
+    adjuntos = [*solicitud.adjuntos_reutilizados.all(), *solicitud.adjuntos.all()]
+    tipos = _tipos_certificado(config, adjuntos)
+    if not tipos:
+        return {}
+    # Aplicar las mismas condiciones y canales que en la presentación original.
+    archivos = {a.clave: a for a in adjuntos}
+    campos = formulario_afiliado(config, solicitud.respuestas, archivos).fields
+    return {clave: tipo for clave, tipo in tipos.items() if clave in campos or clave in archivos}
 
 
 def certificados_de(solicitud):
-    tipos = requisitos_certificado(solicitud)
+    adjuntos = [*solicitud.adjuntos_reutilizados.all(), *solicitud.adjuntos.all()]
+    tipos = _tipos_certificado(solicitud.requisitos or solicitud.version, adjuntos)
     certificados = {}
     adjuntos = [*solicitud.adjuntos_reutilizados.all(), *solicitud.adjuntos.all()]
     for adjunto in sorted(adjuntos, key=lambda archivo: archivo.pk):

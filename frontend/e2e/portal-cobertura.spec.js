@@ -34,6 +34,7 @@ async function ir(page, coberturas) {
       "/api/mi/cuenta/ingresar/": { ...SESION, cuenta: VALIDADA },
       "/api/mi/cuenta/": VALIDADA,
       "/api/mi/perfil/": PERFIL,
+      "/api/mi/surge/observaciones/": [],
       "/api/mi/reintegros/": [],
       "/api/mi/reintegros/opciones/": { afiliaciones: [] },
       "/api/mi/turnos/": { turnos: [] },

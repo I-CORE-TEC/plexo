@@ -122,3 +122,12 @@ test("Reintegros sólo aparece con un área designada en ese financiador", () =>
   const claves = menu({ rol: "auditor", areas_reintegros: ["mesa"] }).map((item) => item.key);
   assert.equal(claves[claves.indexOf("compras") + 1], "reintegros");
 });
+
+test("los perfiles exclusivos de SURGE sólo navegan sus bandejas", () => {
+  const medico = { rol: "auditor", perfil_surge: "medico", audita_surge: true };
+  assert.deepEqual(menu(medico).map(item => item.filtro), ["", "pendiente", "observado", "confirmacion", "apelacion", "resueltas"]);
+  assert.equal(puedeAccederSeccionOculta(medico), false);
+  const externo = menu({ ...medico, perfil_surge: "externo" });
+  assert.deepEqual(externo.map(item => item.filtro), ["apelacion", "mis_resoluciones"]);
+  assert.equal(externo[1].to, "/financiadores/surge-resueltas?financiador=7");
+});

@@ -38,10 +38,25 @@ export function accesoFinanciador(usuario, organizacion) {
 }
 
 export function puedeAccederSeccionOculta(organizacion) {
-  return Object.hasOwn(ROLES, organizacion?.rol);
+  return !organizacion?.perfil_surge && Object.hasOwn(ROLES, organizacion?.rol);
 }
 
 export function itemsFinanciador({ organizacion, plataforma, sufijo }) {
+  if (organizacion?.perfil_surge) {
+    const externo = organizacion.perfil_surge === "externo";
+    const secciones = externo ? [
+      ["auditoria-surge", "Apelaciones pendientes", "inbox", "apelacion"],
+      ["surge-resueltas", "Mis resoluciones", "shieldCheck", "mis_resoluciones"],
+    ] : [
+      ["auditoria-surge", "Inicio", "home", ""],
+      ["surge-pendientes", "Pendientes", "inbox", "pendiente"],
+      ["surge-observadas", "Observadas", "alert", "observado"],
+      ["surge-confirmacion", "Esperando confirmación", "reloj", "confirmacion"],
+      ["surge-apelaciones", "Apelaciones", "clipboard", "apelacion"],
+      ["surge-resueltas", "Resueltas", "shieldCheck", "resueltas"],
+    ];
+    return secciones.map(([key, label, icon, filtro]) => ({ key, label, icon, filtro, to: "/financiadores/" + key + sufijo }));
+  }
   // El servidor devuelve el rol real, o admin para el superusuario efectivo.
   const miembro = Object.hasOwn(ROLES, organizacion?.rol);
   return SECCIONES.filter((item) => item.menu !== false && (item.key === "catalogo" ? plataforma :

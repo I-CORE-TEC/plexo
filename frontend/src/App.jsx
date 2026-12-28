@@ -105,6 +105,7 @@ function Entrada() {
   if (estado === "elegir") return <ElegirInstitucion opciones={opciones} onElegir={setInstitucion} />;
   if (estado === "financiadores") return <Navigate to="/financiadores" replace />;
   if (estado === "error") return <EstadoError error={new Error("No se pudieron consultar tus instituciones.")} onReintentar={() => window.location.reload()} />;
+  if (estado === "sin-institucion" && user?.puede_configurar_surge) return <Navigate to="/surge/configuracion" replace />;
   if (estado === "sin-institucion")
     return <div style={{ padding: 48, textAlign: "center", color: "var(--color-texto-suave)" }}>No tenés ninguna institución asignada. Pedile a un administrador que te dé acceso.</div>;
   return <Spinner label="Cargando…" />;

@@ -1,9 +1,9 @@
 from collections import defaultdict
 
 from django.core.exceptions import ValidationError as ErrorModelo
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from drf_spectacular.types import OpenApiTypes
@@ -14,8 +14,108 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import AvisoSurge, ParametrosSurge, PrestacionSurge, VersionPrestacionSurge, VersionRequisitosSurge
+from .configuracion import validar_campos
+from .models import (
+    AvisoSurge, GrupoSurge, ParametrosSurge, PreguntaSurge, PrestacionSurge, VersionPrestacionSurge,
+    VersionRequisitosSurge, clave_grupo,
+)
 from .permisos import PuedeConfigurarSurge, puede_configurar_apelaciones
+
+
+class PreguntaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PreguntaSurge
+        fields = ("id", "clave", "campo", "activa")
+
+    def validate(self, attrs):
+        campo = attrs.get("campo", getattr(self.instance, "campo", None))
+        clave = attrs.get("clave", getattr(self.instance, "clave", None))
+        if not isinstance(campo, dict) or campo.get("clave") != clave or campo.get("responsable") != "afiliado":
+            raise serializers.ValidationError("Revisá la pregunta y quién debe responderla.")
+        if not campo.get("etiqueta") or campo.get("tipo") == "informacion" or campo.get("visible_si") or campo.get("seccion"):
+            raise serializers.ValidationError("Guardá una pregunta con etiqueta y sin dependencias de una prestación.")
+        try:
+            validar_campos([campo])
+        except ErrorModelo as error:
+            raise serializers.ValidationError(error.messages)
+        return attrs
+
+
+class PreguntasView(APIView):
+    permission_classes = [PuedeConfigurarSurge]
+
+    @extend_schema(tags=["SURGE"], responses=PreguntaSerializer(many=True))
+    def get(self, request):
+        return Response(PreguntaSerializer(PreguntaSurge.objects.order_by("clave"), many=True).data)
+
+    @extend_schema(tags=["SURGE"], request=PreguntaSerializer, responses={201: PreguntaSerializer})
+    def post(self, request):
+        datos = PreguntaSerializer(data=request.data)
+        datos.is_valid(raise_exception=True)
+        datos.save()
+        return Response(datos.data, status=201)
+
+
+class PreguntaView(APIView):
+    permission_classes = [PuedeConfigurarSurge]
+
+    @extend_schema(tags=["SURGE"], request=PreguntaSerializer, responses=PreguntaSerializer)
+    def patch(self, request, pregunta_id):
+        datos = PreguntaSerializer(get_object_or_404(PreguntaSurge, pk=pregunta_id), data=request.data, partial=True)
+        datos.is_valid(raise_exception=True)
+        datos.save()
+        return Response(datos.data)
+
+
+class GrupoSurgeSerializer(serializers.ModelSerializer):
+    cantidad = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = GrupoSurge
+        fields = ("id", "nombre", "activo", "cantidad")
+
+    def validate_nombre(self, nombre):
+        clave = clave_grupo(nombre)
+        if not clave:
+            raise serializers.ValidationError("Ingresá un nombre de grupo.")
+        existentes = GrupoSurge.objects.filter(clave=clave)
+        if self.instance:
+            existentes = existentes.exclude(pk=self.instance.pk)
+        if existentes.exists():
+            raise serializers.ValidationError("Ya existe un grupo con ese nombre.")
+        return " ".join(nombre.split())
+
+    def guardar(self):
+        self.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                self.save()
+        except IntegrityError as error:
+            raise serializers.ValidationError({"nombre": "Ya existe un grupo con ese nombre."}) from error
+        return self.data
+
+
+class GruposView(APIView):
+    permission_classes = [PuedeConfigurarSurge]
+
+    @extend_schema(tags=["SURGE"], responses=GrupoSurgeSerializer(many=True))
+    def get(self, request):
+        grupos = GrupoSurge.objects.annotate(cantidad=Count("versiones__prestacion", distinct=True))
+        return Response(GrupoSurgeSerializer(grupos.order_by("nombre", "pk"), many=True).data)
+
+    @extend_schema(tags=["SURGE"], request=GrupoSurgeSerializer, responses={201: GrupoSurgeSerializer})
+    def post(self, request):
+        return Response(GrupoSurgeSerializer(data=request.data).guardar(), status=201)
+
+
+class GrupoView(APIView):
+    permission_classes = [PuedeConfigurarSurge]
+
+    @extend_schema(tags=["SURGE"], request=GrupoSurgeSerializer, responses=GrupoSurgeSerializer)
+    @transaction.atomic
+    def patch(self, request, grupo_id):
+        grupo = get_object_or_404(GrupoSurge.objects.select_for_update(), pk=grupo_id)
+        return Response(GrupoSurgeSerializer(grupo, data=request.data, partial=True).guardar())
 
 
 class PrestacionSerializer(serializers.ModelSerializer):
@@ -25,16 +125,33 @@ class PrestacionSerializer(serializers.ModelSerializer):
 
 
 class VersionSerializer(serializers.ModelSerializer):
+    grupo_id = serializers.IntegerField(source="grupo_catalogo_id", required=False, min_value=1)
+
     class Meta:
         model = VersionPrestacionSurge
+        extra_kwargs = {"grupo": {"required": False, "allow_blank": True}}
         fields = (
-            "id", "numero", "grupo", "categoria", "tipo", "norma_origen",
+            "id", "numero", "grupo", "grupo_id", "categoria", "tipo", "norma_origen",
             "vigente_desde", "vigente_hasta", "requiere_reintegro", "meses_empadronamiento",
             "meses_seguimiento", "campos", "documentos", "items", "reglas", "publicada_en",
         )
 
+    @transaction.atomic
     def guardar(self, prestacion):
         version = self.instance or VersionPrestacionSurge(prestacion=prestacion)
+        datos = self.validated_data
+        grupos = GrupoSurge.objects.select_for_update()
+        if "grupo_catalogo_id" in datos:
+            grupo = grupos.filter(pk=datos["grupo_catalogo_id"]).first()
+        elif datos.get("grupo"):
+            # Compatibilidad con clientes que envían únicamente el nombre.
+            grupo, _ = grupos.get_or_create(clave=clave_grupo(datos["grupo"]), defaults={"nombre": datos["grupo"]})
+        else:
+            grupo = None
+        if not grupo or not grupo.activo:
+            raise serializers.ValidationError({"grupo": "Seleccioná un grupo activo."})
+        version.grupo_catalogo = grupo
+        datos["grupo"] = grupo.nombre
         for campo, valor in self.validated_data.items():
             setattr(version, campo, valor)
         try:
@@ -254,25 +371,19 @@ class RequisitosFinanciadorView(APIView):
         responses=OpenApiTypes.OBJECT,
     )
     def get(self, request, financiador_id):
-        prestaciones = PrestacionSurge.objects.prefetch_related("versiones")
+        versiones = VersionPrestacionSurge.vigentes().select_related("prestacion").order_by("prestacion__nombre", "prestacion_id")
         configuraciones = VersionRequisitosSurge.objects.filter(financiador_id=financiador_id)
         por_base = defaultdict(list)
         for config in configuraciones.order_by("-pk"):
             por_base[config.base_id].append(RequisitosSerializer(config).data)
-        hoy = timezone.localdate()
-        resultado = []
-        for prestacion in prestaciones:
-            version = next((fila for fila in sorted(
-                prestacion.versiones.all(), key=lambda fila: fila.numero or 0, reverse=True
-            ) if fila.publicada_en and fila.vigente_desde <= hoy and (
-                fila.vigente_hasta is None or hoy <= fila.vigente_hasta
-            )), None)
-            if version:
-                resultado.append({
-                    "id": version.pk, "nombre": prestacion.nombre, "numero": version.numero,
-                    "campos": version.campos, "documentos": version.documentos,
-                    "versiones": por_base[version.pk],
-                })
+        resultado = [
+            {
+                "id": version.pk, "nombre": version.prestacion.nombre, "numero": version.numero,
+                "campos": version.campos, "documentos": version.documentos,
+                "versiones": por_base[version.pk],
+            }
+            for version in versiones
+        ]
         return Response(resultado)
 
     @transaction.atomic

@@ -2,10 +2,11 @@
 
 import re
 
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from drf_spectacular.types import OpenApiTypes
@@ -22,12 +23,19 @@ from apps.portal.red import patron_documento
 from apps.portal.views import _ConCuenta
 from apps.portal.views_datos import afiliaciones_de
 
-from .configuracion import items_prestacion
+from .condiciones import MAX_FILAS, canal
+from .configuracion import contenido_seccion, items_prestacion, secciones_formulario
 from .estados import historial, opciones_apelacion, responder
-from .models import AdjuntoSurge, PrestacionSurge, SolicitudSurge, VersionPrestacionSurge, VersionRequisitosSurge
+from .models import (
+    AdjuntoSurge, EventoSolicitudSurge, PrestacionSurge, SolicitudSurge, VersionPrestacionSurge, VersionRequisitosSurge,
+)
 from .solicitudes import (
     documentos_reutilizables, expediente_para_pedido, formatos_respuesta, presentar, requisitos_certificado, validar_adjuntos_respuesta,
 )
+
+
+LIMITES_LECTURA = limites(ip="portal_surge_lectura_ip", cuenta="portal_surge_lectura_cuenta")
+LIMITES_FORMULARIO = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
 
 
 class IngresoSurgeSerializer(serializers.Serializer):
@@ -41,16 +49,33 @@ class IngresoSurgeSerializer(serializers.Serializer):
         return normalizado
 
 
-def afiliacion_para_surge(cuenta, documento, numero):
+class ReanudacionSerializer(serializers.Serializer):
+    constancia = serializers.RegexField(r"^[0-9a-f]{64}$")
+
+
+def constancia(sesion, afiliacion):
+    # La sesión conserva su identidad cuando el portal rota los tokens.
+    datos = (sesion.pk, sesion.creada.isoformat(), sesion.cuenta_id, sesion.cuenta.documento,
+             afiliacion.pk, afiliacion.financiador_id, afiliacion.numero)
+    return salted_hmac("surge.afiliacion", repr(datos), algorithm="sha256").hexdigest()
+
+
+def afiliacion_para_surge(request, datos):
+    cuenta = request.user
     patron = patron_documento(cuenta.documento)
-    if patron is not None and re.fullmatch(patron, documento):
+    firma = datos.get("constancia")
+    if firma or (patron is not None and re.fullmatch(patron, datos["documento"])):
         afiliaciones, _ = afiliaciones_de(cuenta)
-        coincidencias = [
-            afiliacion for afiliacion in afiliaciones
-            if afiliacion.financiador.activo and afiliacion.numero.casefold() == numero.casefold()
-        ]
-        if len(coincidencias) == 1:
-            return coincidencias[0]
+        activas = [a for a in afiliaciones if a.financiador.activo]
+        numero = datos.get("numero_afiliado")
+        if firma:
+            numero = next((a.numero for a in activas if constant_time_compare(
+                constancia(request.auth, a), firma
+            )), None)
+        if numero:
+            coincidencias = [a for a in activas if a.numero.casefold() == numero.casefold()]
+            if len(coincidencias) == 1:
+                return coincidencias[0]
     raise PermissionDenied(
         "No pudimos validar una afiliación activa con esos datos. Revisá el DNI y el número de afiliado."
     )
@@ -68,37 +93,61 @@ class IngresoSurgeView(_ConCuenta):
         responses=OpenApiTypes.OBJECT,
     )
     def post(self, request):
-        serializer = IngresoSurgeSerializer(data=request.data)
+        return self.catalogo(request, IngresoSurgeSerializer(data=request.data))
+
+    def catalogo(self, request, serializer):
         serializer.is_valid(raise_exception=True)
-        afiliacion = afiliacion_para_surge(
-            request.user, serializer.validated_data["documento"], serializer.validated_data["numero_afiliado"]
+        afiliacion = afiliacion_para_surge(request, serializer.validated_data)
+        versiones = VersionPrestacionSurge.vigentes().select_related("prestacion").order_by(
+            "prestacion__nombre", "prestacion_id",
         )
-        hoy = timezone.localdate()
-        versiones = (
-            VersionPrestacionSurge.objects.filter(publicada_en__isnull=False)
-            .filter(vigente_desde__lte=hoy)
-            .filter(Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gte=hoy))
-            .select_related("prestacion").order_by("prestacion__nombre", "prestacion_id", "-numero")
-        )
-        catalogo = {}
-        for version in versiones:
-            if version.prestacion_id not in catalogo:
-                catalogo[version.prestacion_id] = {
-                    "id": version.prestacion_id,
-                    "nombre": version.prestacion.nombre,
-                    "categoria": version.categoria,
-                    "tipo": version.tipo,
-                }
-        return Response({"financiador": afiliacion.financiador.nombre, "prestaciones": list(catalogo.values())})
+        return Response({
+            "constancia": constancia(request.auth, afiliacion),
+            "financiador": afiliacion.financiador.nombre,
+            "prestaciones": [
+                {"id": version.prestacion_id, "nombre": version.prestacion.nombre,
+                 "categoria": version.categoria, "tipo": version.tipo}
+                for version in versiones
+            ],
+        })
+
+
+class ReanudarSurgeView(IngresoSurgeView):
+    throttle_classes = LIMITES_LECTURA
+
+    @extend_schema(
+        operation_id="surge_reanudar_afiliacion", tags=["SURGE"],
+        request=ReanudacionSerializer, responses=OpenApiTypes.OBJECT,
+    )
+    def post(self, request):
+        return self.catalogo(request, ReanudacionSerializer(data=request.data))
 
 
 class FormularioSurgeSerializer(IngresoSurgeSerializer):
+    constancia = serializers.RegexField(r"^[0-9a-f]{64}$", required=False)
     expediente_anterior_id = serializers.IntegerField(min_value=1, required=False)
+
+    def get_fields(self):
+        campos = super().get_fields()
+        campos["documento"].required = campos["numero_afiliado"].required = False
+        return campos
+
+    def validate(self, attrs):
+        # Sin constancia se siguen exigiendo ambos datos del ingreso original.
+        if "constancia" not in attrs and not {"documento", "numero_afiliado"} <= attrs.keys():
+            raise serializers.ValidationError("Validá tu afiliación para continuar.")
+        return attrs
 
 
 @method_decorator(never_cache, name="dispatch")
 class FormularioSurgeView(IngresoSurgeView):
-    throttle_classes = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
+    throttle_classes = LIMITES_FORMULARIO
+
+    def get_throttles(self):
+        # El cliente anterior todavía puede enviar DNI y número en lugar de la constancia.
+        if self.request.method == "POST" and isinstance(self.request.data, dict) and self.request.data.get("constancia"):
+            return [limite() for limite in LIMITES_LECTURA]
+        return super().get_throttles()
 
     @extend_schema(
         operation_id="surge_obtener_formulario_afiliado",
@@ -109,9 +158,7 @@ class FormularioSurgeView(IngresoSurgeView):
     def post(self, request, prestacion_id):
         serializer = FormularioSurgeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        afiliacion = afiliacion_para_surge(
-            request.user, serializer.validated_data["documento"], serializer.validated_data["numero_afiliado"]
-        )
+        afiliacion = afiliacion_para_surge(request, serializer.validated_data)
         prestacion = get_object_or_404(PrestacionSurge, pk=prestacion_id)
         version = prestacion.version_vigente()
         if version is None:
@@ -123,6 +170,19 @@ class FormularioSurgeView(IngresoSurgeView):
             cuenta=request.user, afiliacion=afiliacion, version=version,
         )
         reutilizables = documentos_reutilizables(anterior, version, requisitos)
+        # Proyectar el canal en el servidor, manteniendo el orden intercalado.
+        pasos = []
+        campos, documentos, items = config.campos, config.documentos, items_prestacion(config)
+        for paso in secciones_formulario(version):
+            if canal(paso) == "app":
+                continue
+            orden = [b for b, fila in contenido_seccion(campos, documentos, items, paso) if canal(fila, paso) != "app"]
+            pasos.append({**paso, "orden": orden})
+        por_id = {paso["id"]: paso for paso in pasos}
+
+        def en_portal(fila):
+            return (not fila.get("seccion") or fila["seccion"] in por_id) and canal(fila, por_id.get(fila.get("seccion"))) != "app"
+
         previas = {}
         if anterior and anterior.version_id == version.pk and anterior.requisitos_id == (requisitos.pk if requisitos else None):
             previas = {
@@ -136,18 +196,25 @@ class FormularioSurgeView(IngresoSurgeView):
             "requisitos_id": requisitos.pk if requisitos else None,
             "expediente_anterior": {"id": anterior.pk, "numero": f"SUR-{anterior.pk}"} if anterior else None,
             "respuestas_previas": previas,
+            "secciones": [
+                {"id": s["id"], "titulo": s["titulo"], "visible_si": s.get("visible_si"),
+                 "orden": s.get("orden", []),
+                 **{k: s[k] for k in ("subtitulo", "repetible", "texto_boton", "etiqueta_fila", "canal") if k in s}}
+                for s in pasos
+            ],
             "campos": [
                 {
                     clave: campo[clave]
                     for clave in ("clave", "tipo", "etiqueta", "ayuda", "obligatorio", "opciones",
-                                  "minimo", "maximo", "grupo", "visible_si")
+                                  "minimo", "maximo", "grupo", "seccion", "visible_si", "canal", "presentacion")
                     if clave in campo
                 }
-                for campo in config.campos if campo["responsable"] == "afiliado"
+                for campo in campos if campo["responsable"] == "afiliado" and en_portal(campo)
             ],
             "items": [
                 {
                     "clave": item["clave"], "nombre": item.get("nombre") or item["clave"],
+                    "seccion": item.get("seccion"),
                     "disciplina": item.get("disciplina", ""), "pide_profesional": bool(item.get("pide_profesional")),
                 }
                 for item in items_prestacion(config)
@@ -155,10 +222,10 @@ class FormularioSurgeView(IngresoSurgeView):
             "documentos": [
                 {
                     clave: documento[clave]
-                    for clave in ("clave", "etiqueta", "formatos", "obligatorio", "limite_mb", "grupo", "visible_si")
+                    for clave in ("clave", "etiqueta", "formatos", "obligatorio", "limite_mb", "grupo", "seccion", "visible_si", "canal", "presentacion")
                     if clave in documento
                 } | {"reutilizable": "documento_" + documento["clave"] in reutilizables}
-                for documento in config.documentos
+                for documento in documentos if en_portal(documento)
             ],
         })
 
@@ -173,10 +240,46 @@ def _adjuntos_internos(solicitud):
     return {adjunto.pk for adjunto in solicitud.adjuntos.all() if adjunto.clave.startswith("auditoria_")}
 
 
+def _autorizacion_aceptada(solicitud):
+    if solicitud.estado != SolicitudSurge.Estado.ACEPTADO:
+        return None
+    eventos = getattr(solicitud, "eventos_autorizacion", None)
+    if eventos is None:
+        eventos = list(solicitud.historial.all())
+    confirmada_en = None
+    for evento in reversed(eventos):
+        if evento.accion == "confirmar":
+            confirmada_en = evento.creado_en
+        if evento.accion not in ("autorizar", "autorizar_parcial"):
+            continue
+        # El listado solo expone las cantidades de la última decisión, sin datos internos de auditoría.
+        datos = evento.cantidades
+        cantidades = []
+        if datos.get("items"):
+            sesiones = {i["clave"] for i in items_prestacion(solicitud.version) if i.get("tipo") == "sesion"}
+            cantidades = [
+                {"nombre": item["nombre"], "pedido": item["pedido"], "autorizado": item["autorizado"],
+                 "sesiones": item["clave"] in sesiones}
+                for item in datos["items"]
+            ]
+        elif datos.get("pedido") is not None:
+            cantidades.append({
+                "pedido": datos["pedido"], "autorizado": datos["autorizado"],
+                "sesiones": solicitud.version.categoria == VersionPrestacionSurge.Categoria.TRATAMIENTO,
+            })
+        return {
+            "decision_id": evento.pk, "fecha": evento.creado_en,
+            "confirmada_en": confirmada_en, "cantidades": cantidades,
+        }
+    return None
+
+
 def _resumen(solicitud):
     return {
         "id": solicitud.pk,
         "numero": f"SUR-{solicitud.pk}",
+        "presentada_en": solicitud.creada_en,
+        "autorizacion": _autorizacion_aceptada(solicitud),
         "prestacion": solicitud.version.prestacion.nombre,
         "prestacion_id": solicitud.version.prestacion_id,
         "admite_pedido_adicional": (
@@ -194,9 +297,40 @@ def _resumen(solicitud):
 
 
 @method_decorator(never_cache, name="dispatch")
-class SolicitudesSurgeView(_ConCuenta):
+class ObservacionesSurgeView(_ConCuenta):
+    """Avisos del inicio, sin traer respuestas, mensajes ni archivos del expediente."""
     permission_classes = [IdentidadValidada]
-    throttle_classes = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
+
+    @extend_schema(operation_id="surge_observaciones_pendientes", tags=["SURGE"], responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        estados = [SolicitudSurge.Estado.OBSERVADO]
+        incluir_confirmaciones = request.query_params.get("incluir_confirmaciones") == "1"
+        if incluir_confirmaciones:
+            estados.append(SolicitudSurge.Estado.CONFIRMACION)
+        pendientes = SolicitudSurge.objects.filter(
+            cuenta=request.user, estado__in=estados,
+        ).filter(
+            Q(plazo_afiliado__isnull=True) | Q(plazo_afiliado__gt=timezone.now())
+        ).order_by("plazo_afiliado", "pk").values_list("pk", "version__prestacion__nombre", "plazo_afiliado", "estado")
+        return Response([
+            {"id": pk, "prestacion": nombre, "plazo_afiliado": plazo,
+             **({"estado_codigo": estado} if incluir_confirmaciones else {})}
+            for pk, nombre, plazo, estado in pendientes
+        ])
+
+
+class _SolicitudesPortal(_ConCuenta):
+    permission_classes = [IdentidadValidada]
+    throttle_classes = LIMITES_FORMULARIO
+
+    def get_throttles(self):
+        if self.request.method in ("GET", "HEAD"):
+            return [limite() for limite in LIMITES_LECTURA]
+        return super().get_throttles()
+
+
+@method_decorator(never_cache, name="dispatch")
+class SolicitudesSurgeView(_SolicitudesPortal):
 
     @extend_schema(
         operation_id="surge_listar_solicitudes_afiliado",
@@ -206,7 +340,13 @@ class SolicitudesSurgeView(_ConCuenta):
     def get(self, request):
         solicitudes = (
             SolicitudSurge.objects.filter(cuenta=request.user)
-            .select_related("version__prestacion").prefetch_related("adjuntos")[:100]
+            .select_related("version__prestacion").prefetch_related(
+                "adjuntos",
+                Prefetch("historial", queryset=EventoSolicitudSurge.objects.filter(
+                    accion__in=("autorizar", "autorizar_parcial", "confirmar"),
+                    solicitud__estado=SolicitudSurge.Estado.ACEPTADO,
+                ).only("solicitud_id", "accion", "creado_en", "cantidades"), to_attr="eventos_autorizacion"),
+            )[:100]
         )
         return Response([_resumen(solicitud) for solicitud in solicitudes])
 
@@ -221,7 +361,7 @@ class SolicitudesSurgeView(_ConCuenta):
         entrada = PresentacionSerializer(data=datos)
         entrada.is_valid(raise_exception=True)
         valores = entrada.validated_data
-        afiliacion = afiliacion_para_surge(request.user, valores["documento"], valores["numero_afiliado"])
+        afiliacion = afiliacion_para_surge(request, valores)
         version = get_object_or_404(VersionPrestacionSurge, pk=valores["version_id"], publicada_en__isnull=False)
         requisitos_id = valores.get("requisitos_id")
         requisitos = None
@@ -275,6 +415,55 @@ class AdjuntoSurgeView(_ConCuenta):
         return respuesta
 
 
+def _presentacion_afiliado(solicitud):
+    """Lee solo valores presentados, con las etiquetas de la versión del expediente."""
+    config = solicitud.requisitos or solicitud.version
+    respuestas = solicitud.respuestas
+    secciones, etiquetas = [], {}
+    campos_base, documentos, items = config.campos, config.documentos, items_prestacion(config)
+    for paso in [*secciones_formulario(config), {"titulo": "Datos de la solicitud"}]:
+        if canal(paso) == "app":
+            continue
+        filas = list(contenido_seccion(campos_base, documentos, items, paso))
+        repetible = paso.get("repetible")
+        cantidad = int(respuestas.get("filas_" + paso["id"]) or 0) if repetible else 1
+        for i in range(min(cantidad, MAX_FILAS)):
+            prefijo = f"fila_{i}_" if repetible else ""
+            titulo = paso["titulo"]
+            if repetible:
+                titulo += f" · {paso.get('etiqueta_fila') or 'Fila'} {i + 1}"
+            campos = []
+            for bloque, fila in filas:
+                if canal(fila, paso) == "app" or fila.get("tipo") == "informacion":
+                    continue
+                clave = fila["clave"]
+                etiqueta = fila.get("etiqueta") or fila.get("nombre") or clave.replace("_", " ").capitalize()
+                if bloque == "documentos":
+                    etiquetas["documento_" + clave] = etiqueta
+                    continue
+                nombre = "item_" + clave if bloque == "items" else prefijo + "campo_" + clave
+                if fila.get("tipo") == "archivo":
+                    etiquetas[nombre] = f"{titulo} · {etiqueta}" if repetible else etiqueta
+                    continue
+                valor = respuestas.get(nombre)
+                if valor in (None, "", []):
+                    continue
+                campos.append({"etiqueta": etiqueta, "valor": valor, "tipo": fila.get("tipo", "numero")})
+                if bloque == "items" and fila.get("pide_profesional"):
+                    profesional = respuestas.get("profesional_" + clave)
+                    if profesional:
+                        campos.append({"etiqueta": "Profesional o matrícula", "valor": profesional, "tipo": "texto"})
+            if campos:
+                secciones.append({"titulo": titulo, "campos": campos})
+
+    archivos = [
+        {"id": a.pk, "etiqueta": etiquetas.get(a.clave, "Documento adjunto")}
+        for a in [*solicitud.adjuntos.all(), *solicitud.adjuntos_reutilizados.all()]
+        if a.evento_id is None and not a.clave.startswith("auditoria_")
+    ]
+    return {"secciones": secciones, "archivos": archivos}
+
+
 class CertificadoRespuestaSerializer(serializers.Serializer):
     indice = serializers.IntegerField(min_value=0)
     clave = serializers.CharField(max_length=160)
@@ -289,9 +478,7 @@ class RespuestaAfiliadoSerializer(serializers.Serializer):
 
 
 @method_decorator(never_cache, name="dispatch")
-class DetalleSolicitudSurgeView(_ConCuenta):
-    permission_classes = [IdentidadValidada]
-    throttle_classes = limites(ip="portal_surge_formulario_ip", cuenta="portal_surge_formulario_cuenta")
+class DetalleSolicitudSurgeView(_SolicitudesPortal):
 
     @extend_schema(
         operation_id="surge_detalle_solicitud_afiliado",
@@ -301,11 +488,12 @@ class DetalleSolicitudSurgeView(_ConCuenta):
     def get(self, request, solicitud_id):
         solicitud = get_object_or_404(
             SolicitudSurge.objects.filter(cuenta=request.user).select_related("version__prestacion", "requisitos")
-            .prefetch_related("adjuntos", "historial__adjuntos"), pk=solicitud_id,
+            .prefetch_related("adjuntos", "adjuntos_reutilizados", "historial__adjuntos"), pk=solicitud_id,
         )
         internos = _adjuntos_internos(solicitud)
         return Response({
             **_resumen(solicitud),
+            "presentacion": _presentacion_afiliado(solicitud),
             "historial": [
                 evento | {
                     "cantidades": {k: v for k, v in evento["cantidades"].items() if k != "campos_auditoria"},

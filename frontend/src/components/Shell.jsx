@@ -394,7 +394,7 @@ const contadorClase = (col) =>
  * organización (p. ej. la lista de financiadores), muestra el esqueleto del
  * armazón en lugar de un menú reducido o de «Sin organización asignada».
  */
-export function Shell({ children, financiador = null, plataforma = false, cargando = false }) {
+export function Shell({ children, financiador = null, plataforma = false, menuPlataforma = null, cargando = false }) {
   const esFinanciador = Boolean(financiador);
   const esPlataforma = plataforma && !esFinanciador;
   const permisosFinanzas = usePermisosFinanzas({ enabled: !esFinanciador && !esPlataforma });
@@ -487,7 +487,7 @@ export function Shell({ children, financiador = null, plataforma = false, cargan
     ? "Super admin"
     : roles.map((r) => ROL_LABEL[r] || r).join(" · ") || "Usuario";
   const gruposInstitucion = GRUPOS;
-  const tituloPagina = (esPlataforma ? (location.pathname.startsWith("/financiadores") ? "Financiadores" : ({ usuarios: "Usuarios", financiadores: "Financiadores", accesos: "Registro de accesos" })[new URLSearchParams(location.search).get("vista")] || (puedeVer("gobierno_plataforma") ? "Instituciones" : "Registro de accesos")) : financiador?.titulo) || tituloDeRuta(location.pathname);
+  const tituloPagina = menuPlataforma?.titulo || (esPlataforma ? (location.pathname.startsWith("/financiadores") ? "Financiadores" : ({ usuarios: "Usuarios", financiadores: "Financiadores", accesos: "Registro de accesos" })[new URLSearchParams(location.search).get("vista")] || (puedeVer("gobierno_plataforma") ? "Instituciones" : "Registro de accesos")) : financiador?.titulo) || tituloDeRuta(location.pathname);
   // «Sección · Sistema» en la pestaña; al salir del armazón vuelve el título previo.
   useEffect(() => {
     const previo = document.title;
@@ -577,7 +577,11 @@ export function Shell({ children, financiador = null, plataforma = false, cargan
           )}
         </div>
 
-        {esPlataforma && !colapsado && <div className="mx-3 rounded-md border border-borde bg-superficie-2 px-2 py-2 text-xs">
+        {menuPlataforma && !colapsado && <div className="mx-3 rounded-md border border-borde bg-superficie-2 px-3 py-2.5">
+          <div className="text-sm font-bold">{menuPlataforma.nombre}</div>
+          <div className="mt-0.5 text-xs text-texto-suave">{menuPlataforma.descripcion}</div>
+        </div>}
+        {esPlataforma && !menuPlataforma && !colapsado && <div className="mx-3 rounded-md border border-borde bg-superficie-2 px-2 py-2 text-xs">
           <div className="flex items-center justify-between font-semibold"><span>Plataforma</span><Icon name="chevronRight" size={13} className="rotate-90" /></div>
           <div className="mt-0.5 text-texto-suave">Administración general</div>
         </div>}
@@ -614,8 +618,20 @@ export function Shell({ children, financiador = null, plataforma = false, cargan
         )}
 
         {/* Navegación */}
-        <nav aria-label={esFinanciador ? "Menú del financiador" : esPlataforma ? "Menú de plataforma" : "Menú principal"} style={{ flex: 1, overflowY: "auto", padding: colapsado ? "12px 10px" : "12px 12px", display: "flex", flexDirection: "column", gap: 3 }}>
-          {esPlataforma ? <>
+        <nav aria-label={menuPlataforma ? `Menú de ${menuPlataforma.nombre}` : esFinanciador ? "Menú del financiador" : esPlataforma ? "Menú de plataforma" : "Menú principal"} style={{ flex: 1, overflowY: "auto", padding: colapsado ? "12px 10px" : "12px 12px", display: "flex", flexDirection: "column", gap: 3 }}>
+          {menuPlataforma ? <>
+            {menuPlataforma.items.map(item => (
+              <Link key={item.key} to={item.to} title={item.label} aria-label={item.label}
+                aria-current={item.key === menuPlataforma.activo ? "page" : undefined}
+                className={cn(itemClase(colapsado)({ isActive: item.key === menuPlataforma.activo }), "py-2.5 text-sm")}>
+                <Icon name={item.icon} size={17} />{!colapsado && item.label}
+              </Link>
+            ))}
+            <Link to="/directorio" aria-label="Volver al directorio" title="Volver al directorio"
+              className={cn(itemClase(colapsado)({ isActive: false }), "mt-auto border-t border-division")}>
+              <Icon name="back" size={17} />{!colapsado && "Volver al directorio"}
+            </Link>
+          </> : esPlataforma ? <>
             {!colapsado && <div className="px-3 pb-1.5 pt-3 text-sm font-bold tracking-wide text-texto-tenue">PLATAFORMA</div>}
             {[
               ...(puedeVer("gobierno_plataforma") ? [
@@ -634,7 +650,7 @@ export function Shell({ children, financiador = null, plataforma = false, cargan
               </Link>;
             })}
           </> : esFinanciador ? <>
-            {!colapsado && <div className="px-3 pb-1.5 pt-3 text-sm font-bold tracking-wide text-texto-tenue">MI FINANCIADOR</div>}
+            {!colapsado && <div className="px-3 pb-1.5 pt-3 text-sm font-bold tracking-wide text-texto-tenue">{financiador.grupoMenu || "MI FINANCIADOR"}</div>}
             {financiador.items.map((item) => (
               <NavLink key={item.key} to={item.to} end={item.end ?? true} className={itemClase(colapsado)} title={item.label} aria-label={item.label}>
                 <Icon name={item.icon} size={17} />
@@ -745,7 +761,7 @@ export function Shell({ children, financiador = null, plataforma = false, cargan
         <BannerSimulacion />
         <TopBar onAbrirMenu={() => setCajon(true)}
           titulo={tituloPagina}
-          contexto={esPlataforma ? "Plataforma" : esFinanciador ? financiador.nombre : institucion?.nombre || "Institución"}
+          contexto={menuPlataforma?.nombre || (esPlataforma ? "Plataforma" : esFinanciador ? financiador.nombre : institucion?.nombre || "Institución")}
           hospital={!esFinanciador && !esPlataforma}
           campana={!esPlataforma}
           plataforma={esPlataforma}

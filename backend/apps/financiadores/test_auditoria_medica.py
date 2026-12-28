@@ -166,10 +166,11 @@ class MigracionAuditoriaMedicaTests(TransactionTestCase):
         usuario = Usuario.objects.create_user("previo-medico@example.invalid")
         otro = Usuario.objects.create_user("escritor-previo-medico@example.invalid")
         executor = MigrationExecutor(connection)
-        finales = executor.loader.graph.leaf_nodes("financiadores")
+        # Retroceder Financiadores también revierte migraciones dependientes de otras apps.
+        finales = executor.loader.graph.leaf_nodes()
         previo = [("financiadores", "0019_borrador_plazo_dias")]
-        executor.migrate(previo)
         try:
+            executor.migrate(previo)
             historica = executor.loader.project_state(previo).apps.get_model("financiadores", "MembresiaFinanciador")
             fila = historica.objects.create(financiador_id=org.pk, usuario_id=usuario.pk, rol="admin",
                 resuelve_autorizaciones=True, acceso_padron_salud=True, acceso_padron_cobranza=True)
@@ -179,6 +180,7 @@ class MigracionAuditoriaMedicaTests(TransactionTestCase):
             self.assertFalse(despues.pop("auditoria_medica"))
             self.assertFalse(despues.pop("tesoreria_proveedores"))
             self.assertEqual(despues.pop("perfil_compras"), "")
+            self.assertEqual(despues.pop("perfil_surge"), "")
             for campo in ("auditoria_administrativa", "auditoria_odontologica", "auditoria_servicio_social", "auditoria_gerencia",
                           "reintegros_mesa", "reintegros_autorizacion", "reintegros_liquidacion"):
                 self.assertFalse(despues.pop(campo))
@@ -189,6 +191,7 @@ class MigracionAuditoriaMedicaTests(TransactionTestCase):
             self.assertFalse(actual.auditoria_medica)
             self.assertFalse(actual.tesoreria_proveedores)
             self.assertEqual(actual.perfil_compras, "")
+            self.assertEqual(actual.perfil_surge, "")
             from .permisos import puede_consultar_prescripciones
             self.assertFalse(puede_consultar_prescripciones(usuario, org.pk))
             self.assertFalse(puede_consultar_prescripciones(otro, org.pk))

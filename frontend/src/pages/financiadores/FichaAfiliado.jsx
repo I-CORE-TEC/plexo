@@ -158,7 +158,7 @@ function FichaAfiliadoContenido() {
   }, gcTime: 0 });
   const seleccion = parametros.get("financiador");
   const organizacion = seleccion ? organizaciones.data?.find((item) => String(item.id) === seleccion) : plataforma ? null : organizaciones.data?.[0];
-  const id = organizacion?.id;
+  const id = organizacion?.perfil_surge ? null : organizacion?.id;
   const scope = ["financiador", user.id, id];
   const numeroPagina = Number(parametros.get("page") || 1);
   const numeroAutorizaciones = Number(parametros.get("autorizaciones_page") || 1);
@@ -195,6 +195,7 @@ function FichaAfiliadoContenido() {
     await qc.invalidateQueries({ queryKey: scope });
   }
 
+  if (organizacion?.perfil_surge) return <Navigate to={menu[0].to} replace />;
   if (plataforma && !seleccion && !organizaciones.isLoading && !organizaciones.error) return <Navigate to="/directorio?vista=financiadores" replace />;
 
   const pedida = location.hash === "#historia-clinica" ? "historia" : parametros.get("tab");

@@ -23,7 +23,7 @@ def rol_financiador(usuario, financiador_id):
     if not usuario.is_authenticated or not usuario.is_active:
         return None
     return MembresiaFinanciador.objects.filter(
-        usuario=usuario, financiador_id=financiador_id, financiador__activo=True, activo=True,
+        usuario=usuario, financiador_id=financiador_id, financiador__activo=True, activo=True, perfil_surge="",
     ).values_list("rol", flat=True).first()
 
 

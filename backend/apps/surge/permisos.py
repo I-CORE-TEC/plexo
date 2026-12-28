@@ -14,8 +14,14 @@ class PuedeConfigurarSurge(BasePermission):
 
 def puede_auditar_surge(usuario, financiador_id):
     from apps.financiadores.models import MembresiaFinanciador
-    from apps.financiadores.permisos import puede_consultar_prescripciones
+    from apps.financiadores.permisos import plataforma, puede_consultar_prescripciones
 
+    if not usuario.is_authenticated or not usuario.is_active or plataforma(usuario):
+        return False
+    if MembresiaFinanciador.objects.filter(
+        usuario=usuario, financiador_id=financiador_id, financiador__activo=True, activo=True, perfil_surge="medico",
+    ).exists():
+        return True
     return puede_consultar_prescripciones(usuario, financiador_id) and MembresiaFinanciador.objects.filter(
         usuario=usuario, financiador_id=financiador_id, activo=True, auditoria_medica=True,
     ).exists()
@@ -27,7 +33,7 @@ def integrantes_auditoria_2(financiador_id):
     return MembresiaFinanciador.objects.filter(
         financiador_id=financiador_id, financiador__activo=True, activo=True,
         usuario__is_active=True,
-        usuario__id__in=_integrantes_configurados(financiador_id),
+        usuario__id__in=_integrantes_configurados(financiador_id), perfil_surge__in=["", "externo"],
     )
 
 
