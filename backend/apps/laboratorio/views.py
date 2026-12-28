@@ -136,7 +136,7 @@ def momento_de(resultado):
     return resultado.estudio.fecha.isoformat()
 
 
-class MensajeHL7ViewSet(BaseModelViewSet):
+class MensajeHL7ViewSet(AuditaLecturaClinica, BaseModelViewSet):
     """
     Bandeja de mensajes de laboratorio.
 
@@ -164,6 +164,7 @@ class MensajeHL7ViewSet(BaseModelViewSet):
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def retrieve(self, request, *args, **kwargs):
+        # La institución va aparte: un mensaje sin paciente también es una lectura.
         mensaje = self.get_object()
         registrar_acceso(
             request, AccesoClinico.Tipo.DETALLE, "mensajehl7", ciudadano=mensaje.ciudadano,

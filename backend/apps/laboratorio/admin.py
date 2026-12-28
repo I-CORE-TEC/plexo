@@ -7,13 +7,12 @@ se ven en la bandeja y en la historia clínica, que registran cada acceso.
 from django.contrib import admin, messages
 from django.utils import timezone
 
-from apps.admin_alcance import AlcanceInstitucionalAdmin
 from apps.simulacion.contexto import usuario_real
 
 from .models import CodigoLoinc, EquivalenciaCodigo, HabilitacionPrestador, PrestadorLaboratorio
 
 
-class SoloSuperusuario(AlcanceInstitucionalAdmin):
+class SoloSuperusuario:
     def has_module_permission(self, request):
         return request.user.is_active and request.user.is_superuser
 

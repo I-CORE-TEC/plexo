@@ -60,6 +60,7 @@ ALCANCE_EN_CODIGO = {
     "instituciones": "id__in de las membresías activas; global para plataforma.",
     "estadias-cama": "cama__area__institucion de las membresías activas.",
     "notificaciones": "Por usuario, no por institución.",
+    "codigos-loinc": "Catálogo LOINC global de solo lectura: no tiene datos de pacientes ni de instituciones.",
     "redes": "Redes que incluyen una institución del usuario; global para plataforma.",
     "traslados": "motor.visibles_para + origen/destino en instituciones del usuario.",
     "accesos-clinicos": "_instituciones_que_audita: solo donde la persona conduce.",
@@ -71,7 +72,6 @@ ALCANCE_EN_CODIGO = {
 
 # Sin queryset institucional: el alcance se valida por pedido o no aplica.
 SIN_ALCANCE_EN_QUERYSET = {
-    "codigos-loinc": "Catálogo LOINC global de solo lectura: no tiene datos de pacientes ni de instituciones.",
     "internaciones-financiador": "fichas() filtra por el financiador validado del ingreso; la proyección de Liquidaciones no incluye datos clínicos.",
     "seguimiento-cobros": "Reporte agregado: list() valida la institución y el área del pedido.",
     "reportes-dinero": "Reporte agregado: list() valida la institución y el área del pedido.",
