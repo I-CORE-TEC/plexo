@@ -139,7 +139,12 @@ def _con_miles(texto):
     """El rango puede estar escrito con puntos de miles, y nada en él lo aclara."""
     cifras = re.findall(r"\d+(?:[.,]\d+)?", texto or "")
     miles = [c for c in cifras if _MILES.fullmatch(c)]
-    return bool(miles) and not any(c not in miles and re.search("[.,]", c) for c in cifras)
+    if not miles or any(c not in miles and re.search("[.,]", c) for c in cifras):
+        return False
+    # pH «7.350-7.450», densidad «1.005-1.030»: mismo entero de una cifra y sin
+    # terminar en 00. Un rango de miles no se escribe así.
+    angosto = len(cifras) == 2 and len({c[:2] for c in miles}) == 1 and miles[0][1] == "."
+    return not (angosto and len(miles) == 2 and any(not c.endswith("00") for c in miles))
 
 
 def rango_de(texto):
@@ -395,7 +400,8 @@ class Mensaje:
         elif tipo == "SN":
             leido = _NUMERO.match(dato(5, comp=2))
             signo = dato(5, comp=1)
-            if leido and not leido[1] and signo in ("", "=", "<", "<=", ">", ">=") and not dato(5, comp=3):
+            miles = leido and _MILES.fullmatch(leido[2]) and _con_miles(self._entero("OBX", 7, n))
+            if leido and not miles and not leido[1] and signo in ("", "=", "<", "<=", ">", ">=") and not dato(5, comp=3):
                 numerico, comparador = _decimal(leido[2]), signo.replace("=", "") if signo == "=" else signo
             else:
                 texto = " ".join(filter(None, (dato(5, comp=c) for c in range(1, 5))))

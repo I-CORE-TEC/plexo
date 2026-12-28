@@ -19,7 +19,10 @@ test("el rango del laboratorio usa la misma coma que el valor y no pierde el com
   assert.equal(rangoDe({ rango_texto: "<0.5" }), "<0,5");
   assert.equal(conComa("Ver nota 1.2"), "Ver nota 1.2");
   assert.equal(conComa("150.000 - 450.000"), "150.000 - 450.000");
+  assert.equal(conComa("4.000-10.000"), "4.000-10.000");
   assert.equal(conComa("0.500-1.200"), "0,500-1,200");
+  assert.equal(conComa("7.350-7.450"), "7,350-7,450");
+  assert.equal(conComa("1.005-1.030"), "1,005-1,030");
   assert.equal(rangoDe({ rango_texto: "", rango_minimo: "70.000000", rango_maximo: "110.000000" }), "70 a 110");
   assert.equal(valorDe({ valor_numerico: "0.500000", comparador: "<" }), "<0,5");
 });

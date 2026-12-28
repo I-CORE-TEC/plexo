@@ -359,8 +359,16 @@ class LecturaHL7Tests(SimpleTestCase):
     def test_con_puntos_de_miles_no_se_marca_un_desvio_falso(self):
         x = self._linea(obx("250.000", rango="150.000-450.000", bandera="N")).lineas[0]
         self.assertEqual((x.numerico, x.texto, x.minimo, x.maximo, x.rango), (None, "250.000", None, None, "150.000-450.000"))
-        x = self._linea(obx("1.015", rango="1.005-1.03", bandera="N")).lineas[0]
-        self.assertEqual((x.numerico, x.minimo), (D("1.015"), D("1.005")))
+        self.assertIsNone(self._linea(obx("^250.000", tipo="SN", rango="150.000-450.000")).lineas[0].numerico)
+        # Leucocitos: los dos límites comparten la forma, no el entero.
+        self.assertIsNone(self._linea(obx("4.500", rango="4.000-10.000")).lineas[0].numerico)
+
+    def test_tres_decimales_legitimos_siguen_siendo_numeros(self):
+        for valor, rango, minimo, maximo in (
+                ("7.400", "7.350-7.450", "7.35", "7.45"), ("1.040", "1.005-1.030", "1.005", "1.03"),
+                ("1.015", "1.000 - 1.030", "1", "1.03"), ("1.015", "1.005-1.03", "1.005", "1.03")):
+            x = self._linea(obx(valor, rango=rango)).lineas[0]
+            self.assertEqual((x.numerico, x.minimo, x.maximo), (D(valor), D(minimo), D(maximo)), rango)
 
     def test_el_nombre_que_se_muestra_es_el_del_laboratorio(self):
         x = self._linea(obx("4", codigo="2823-3^Potassium^LN^K^Potasio^L")).lineas[0]

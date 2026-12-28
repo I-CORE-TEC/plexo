@@ -47,6 +47,8 @@ export const valorDe = (r) =>
 const MILES = /^[1-9]\d{0,2}\.\d{3}$/;
 const conMiles = (rango) => {
   const cifras = rango.match(/\d+(?:[.,]\d+)?/g) || [];
+  // pH «7.350-7.450», densidad «1.005-1.030»: mismo criterio que `_con_miles` en el servidor.
+  if (cifras.length === 2 && /^(\d\.)\d{3}\|\1\d{3}$/.test(cifras.join("|")) && cifras.some((c) => !c.endsWith("00"))) return false;
   return cifras.some((c) => MILES.test(c)) && !cifras.some((c) => /[.,]/.test(c) && !MILES.test(c));
 };
 export const conComa = (rango) => (/^[<>=\d.,\s–-]+$/.test(rango) && !conMiles(rango) ? rango.replace(/(\d)\.(\d)/g, "$1,$2") : rango);
