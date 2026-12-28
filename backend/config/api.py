@@ -151,6 +151,11 @@ router.register("codigos-loinc", CodigoLoincViewSet, basename="codigo-loinc")
 router.register("resultados-laboratorio", ResultadoLaboratorioViewSet, basename="resultado-laboratorio")
 router.register("mensajes-hl7", MensajeHL7ViewSet, basename="mensaje-hl7")
 
+# Imágenes médicas (#516): referencias al PACS y apertura del visor.
+from apps.imagenes.views import ReferenciaDicomViewSet  # noqa: E402
+
+router.register("imagenes", ReferenciaDicomViewSet, basename="imagen")
+
 # Auditoría de accesos a datos clínicos (Ley 26.529).
 router.register("accesos-clinicos", AccesoClinicoViewSet, basename="acceso-clinico")
 router.register("consentimientos", ConsentimientoDatosViewSet)

@@ -185,6 +185,7 @@ INSTALLED_APPS = [
     "apps.casos",
     "apps.registros",
     "apps.laboratorio",
+    "apps.imagenes",
     "apps.agenda",
     "apps.farmacia",
     "apps.finanzas",
@@ -653,6 +654,17 @@ STORAGES = {
 }
 # Tope de subida en memoria / tamaño máximo razonable: 10 MB.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+# Imágenes médicas (#516). Sin estos valores la función no aparece para nadie.
+# Un PACS sirve a UNA institución: compartirlo mostraría estudios de otra.
+IMAGENES_INSTITUCION_ID = int(env("IMAGENES_INSTITUCION_ID") or 0)
+# Raíz DICOMweb, sólo alcanzable desde el backend y la pasarela del visor.
+IMAGENES_PACS_URL = (env("IMAGENES_PACS_URL") or "").rstrip("/")
+IMAGENES_PACS_USUARIO = env("IMAGENES_PACS_USUARIO") or ""
+IMAGENES_PACS_CLAVE = env("IMAGENES_PACS_CLAVE") or ""
+IMAGENES_PACS_TIMEOUT = float(env("IMAGENES_PACS_TIMEOUT") or 4)
+# Dirección pública de la pasarela del visor (no la del PACS).
+IMAGENES_VISOR_URL = (env("IMAGENES_VISOR_URL") or "").rstrip("/")
+IMAGENES_SESION_MINUTOS = int(env("IMAGENES_SESION_MINUTOS") or 30)
 # Tope de un mensaje HL7 v2 (#517). Tiene que ser menor que el de arriba.
 HL7_MENSAJE_MAX_BYTES = min(int(env("HL7_MENSAJE_MAX_BYTES") or 2 * 1024 * 1024), DATA_UPLOAD_MAX_MEMORY_SIZE)
 

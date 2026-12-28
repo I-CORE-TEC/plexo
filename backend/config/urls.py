@@ -32,6 +32,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from apps.imagenes.views import autorizar as visor_autorizar, canje as visor_canje
 from apps.laboratorio.views import RecepcionHL7View
 from apps.accounts.auth_views import (
     LoginInstitucionalView,
@@ -222,6 +223,9 @@ urlpatterns = [
     path("api/mi/", include("apps.portal.urls")),
     # Recepción HL7 v2 (#517): credencial propia de cada laboratorio, sin sesión.
     path("api/hl7v2/mensajes/", RecepcionHL7View.as_view(), name="recepcion_hl7"),
+    # Las consulta la pasarela del visor de imágenes (#516), con ticket o cookie propios.
+    path("api/visor/canje/", visor_canje, name="visor_canje"),
+    path("api/visor/autorizar/", visor_autorizar, name="visor_autorizar"),
     path("api/", include(router.urls)),
     # Fachada FHIR R4. Fuera de /api/ a propósito: las rutas son las del
     # estándar y un cliente FHIR las arma solo a partir de la URL base, así que
