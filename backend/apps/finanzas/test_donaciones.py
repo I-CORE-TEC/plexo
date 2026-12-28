@@ -39,6 +39,32 @@ class DonacionesTests(APITestCase):
         with self.assertRaises(ValidationError):
             Donacion.objects.create(institucion=self.institucion, periodo_economico=self.mes, valor_referencia=Decimal("0"), donante="X")
 
+    def test_valor_desconocido_se_declara_y_nunca_se_informa_como_cero(self):
+        self.donar("100.00")
+        r = self.donar(None, descripcion="Mobiliario usado")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertIsNone(r.data["valor_referencia"])
+        d = self.consultar().data["donaciones"]
+        self.assertEqual((d["total"], d["cantidad"], d["sin_valor"]), ("100.00", 2, 1))
+        listado = self.client.get(self.URL, self.parametros).data
+        self.assertEqual([f["valor_referencia"] for f in listado["resultados"]], ["100.00", None])
+        self.assertEqual(listado["resumen"]["sin_valor"], 1)
+        comparativa = self.client.get("/api/reportes-finanzas/comparativa/", self.parametros).data
+        self.assertEqual((comparativa["actual"]["donaciones"]["sin_valor"], comparativa["anterior"]["donaciones"]["sin_valor"]), (1, 0))
+
+    def test_si_ninguna_tiene_valor_conocido_no_hay_total(self):
+        self.donar(None)
+        d = self.consultar().data["donaciones"]
+        self.assertEqual((d["total"], d["cantidad"], d["sin_valor"]), (None, 1, 1))
+
+    def test_omitir_el_valor_no_equivale_a_declararlo_desconocido(self):
+        datos = {"institucion": self.institucion.pk, "periodo_economico": str(self.mes), "donante": "Fundación Vecinos"}
+        for extra in ({}, {"valor_referencia": ""}):
+            r = self.client.post(self.URL, {**datos, **extra}, format="json")
+            self.assertEqual(r.status_code, 400, r.data)
+            self.assertIn("valor_referencia", r.data)
+        self.assertEqual(Donacion.objects.count(), 0)
+
     def test_exige_permiso_de_registrar_gastos(self):
         sin = Usuario.objects.create_user("sin@demo.local", "x")
         m = Membresia.objects.create(usuario=sin, institucion=self.institucion, rol=Membresia.Rol.ADMINISTRATIVO)

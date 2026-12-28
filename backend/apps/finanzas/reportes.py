@@ -81,9 +81,14 @@ NOTA_DONACIONES = "Donaciones (valor de referencia): no es gasto ni dinero movid
 
 
 def resumir_donaciones(qs):
-    """Total y cantidad de donaciones, siempre aparte de los totales de gasto."""
-    datos = qs.aggregate(total=Coalesce(Sum("valor_referencia"), Value(Decimal("0")), output_field=DecimalField(max_digits=24, decimal_places=2)), cantidad=Count("pk"))
+    """Total conocido y cantidad, siempre aparte de los totales de gasto.
+
+    `sin_valor` cuenta las de valor desconocido. Si ninguna se conoce, el total
+    es nulo: cero queda reservado para un período sin donaciones.
+    """
+    datos = qs.aggregate(total=Sum("valor_referencia"), cantidad=Count("pk"), con_valor=Count("valor_referencia"))
+    total = datos["total"] if datos["cantidad"] else Decimal("0")
     return {
-        "total": str(datos["total"].quantize(Decimal("0.01"))), "cantidad": datos["cantidad"],
-        "moneda": "ARS", "nota": NOTA_DONACIONES,
+        "total": None if total is None else str(total.quantize(Decimal("0.01"))), "cantidad": datos["cantidad"],
+        "sin_valor": datos["cantidad"] - datos["con_valor"], "moneda": "ARS", "nota": NOTA_DONACIONES,
     }
