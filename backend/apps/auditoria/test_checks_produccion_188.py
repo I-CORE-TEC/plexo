@@ -42,6 +42,15 @@ class ChecksDeProduccionTests(SimpleTestCase):
     def test_cors_real_no_avisa_w003(self):
         self.assertNotIn("plexo.W003", self._correr())
 
+    def test_imagenes_con_valores_de_fabrica_avisan_w004(self):
+        real = dict(IMAGENES_PACS_URL="http://orthanc:8042/dicom-web", IMAGENES_VISOR_URL="https://visor.example.org",
+                    IMAGENES_PACS_CLAVE="otra", IMAGENES_INSTITUCION_ID=3)
+        self.assertNotIn("plexo.W004", self._correr(**real))
+        for cambio in (dict(IMAGENES_VISOR_URL="http://localhost:8090"), dict(IMAGENES_PACS_CLAVE="plexo-local"),
+                       dict(IMAGENES_INSTITUCION_ID=0)):
+            self.assertIn("plexo.W004", self._correr(**{**real, **cambio}), cambio)
+        self.assertNotIn("plexo.W004", self._correr(IMAGENES_PACS_URL="", IMAGENES_INSTITUCION_ID=0))
+
     def test_configuracion_completa_no_avisa(self):
         self.assertEqual(self._correr(respaldo="1"), set())
 

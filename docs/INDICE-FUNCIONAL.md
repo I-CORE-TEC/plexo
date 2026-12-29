@@ -82,7 +82,9 @@ validar.
 | Módulo | Qué contiene |
 |---|---|
 | [Auditoría, consentimiento e integridad](funcionalidades/auditoria-consentimiento/README.md) | Accesos clínicos, consentimientos, firma y cadena de sellos |
-| [Interoperabilidad FHIR](funcionalidades/interoperabilidad-fhir/README.md) | Fachada R4 de sólo lectura: Patient, Encounter, Organization, Coverage |
+| [Interoperabilidad FHIR](funcionalidades/interoperabilidad-fhir/README.md) | Fachada R4 de sólo lectura, sus diez recursos y la comparación con la guía argentina CORE-AR |
+| [Laboratorio](funcionalidades/laboratorio/README.md) | Resultados con LOINC, evolución, recepción HL7 v2 y bandeja |
+| [Imágenes médicas](funcionalidades/imagenes-medicas/README.md) | PACS, visor, permisos temporales y evaluación de herramientas |
 | [Operación y monitoreo](funcionalidades/operacion-monitoreo/README.md) | `/api/health/` y `/api/estado/`: qué contesta cada uno y por qué |
 | [Tablero, supervisión y notificaciones](funcionalidades/tablero-notificaciones/README.md) | Mi trabajo, bandeja, tablero, supervisión, campana de avisos |
 

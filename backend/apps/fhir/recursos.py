@@ -14,9 +14,10 @@ hablarlo convierte semanas de integración en configurar una URL.
     codificado y no lo está, y del otro lado alguien lo va a procesar como si
     lo estuviera. Un campo vacío se nota; uno mal codificado, no.
 
-  · No cubre FHIR entero. Se mapea lo que Salud realmente tiene: quién es la
-    persona (Patient), dónde se la atendió (Organization) y qué episodio de
-    atención hubo (Encounter). Anunciar recursos que devuelven cáscaras vacías
+  · No cubre FHIR entero. Se mapea lo que Salud realmente tiene: acá, quién es
+    la persona (Patient), dónde se la atendió (Organization), qué episodio de
+    atención hubo (Encounter) y su cobertura (Coverage); en `recursos_clinicos`,
+    lo de la historia y el equipo profesional. Anunciar recursos que devuelven cáscaras vacías
     es peor que declarar tres y que funcionen.
 
   · No es escritura. Ver el módulo de vistas.
@@ -66,24 +67,25 @@ def patient(c) -> dict:
         identificadores.append({"system": f"{SISTEMA_LOCAL}:ciu", "value": c.codigo})
     # El id interno va SIEMPRE: sin él, un paciente sin documento ni código no
     # tendría con qué ser referenciado desde su propio Encounter.
-    identificadores.append({"system": f"{SISTEMA_LOCAL}:ciudadano", "value": str(c.id)})
+    # `usual` es lo que pide CORE-AR para el identificador del propio dominio.
+    identificadores.append({"use": "usual", "system": f"{SISTEMA_LOCAL}:ciudadano", "value": str(c.id)})
 
     recurso = {
         "resourceType": "Patient",
         "id": str(c.id),
         "identifier": identificadores,
         "active": True,
-        "name": [{
-            "use": "official",
-            "family": c.apellido or "",
-            "given": [c.nombre] if c.nombre else [],
-            "text": f"{c.nombre} {c.apellido}".strip(),
-        }],
         "managingOrganization": {
             "reference": f"Organization/{c.institucion_id}",
             "display": c.institucion.nombre if c.institucion_id else None,
         },
     }
+    # FHIR no admite textos ni listas vacías: lo que falta no se emite. Alguien
+    # sin identificar puede no tener ni nombre ni apellido.
+    nombre = {"family": c.apellido, "given": [c.nombre] if c.nombre else None,
+              "text": f"{c.nombre} {c.apellido}".strip()}
+    if nombre["text"]:
+        recurso["name"] = [{"use": "official", **{k: v for k, v in nombre.items() if v}}]
     if c.fecha_nacimiento:
         recurso["birthDate"] = c.fecha_nacimiento.isoformat()
     from apps.geografia.servicios import domicilio_completo

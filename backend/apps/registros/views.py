@@ -513,6 +513,12 @@ class EstudioViewSet(AuditaLecturaClinica, BaseModelViewSet):
         # que se blindó el alta.
         estudio = serializer.instance
         reglas.exigir_clinico(estudio.historia.ciudadano.institucion, self.request.user)
+        # Un resultado confirmado se lee con la fecha y el tipo de su estudio (#515).
+        cambia = any(c in serializer.validated_data and serializer.validated_data[c] != getattr(estudio, c)
+                     for c in ("fecha", "tipo", "historia"))
+        if cambia and estudio.resultados.filter(estado="confirmado").exists():
+            raise reglas.RegistroInviolable(
+                "El estudio tiene resultados confirmados: no se pueden cambiar su fecha, su tipo ni su historia.")
         with transaction.atomic():
             estudio = serializer.save()
             self._asociar_archivo(estudio)

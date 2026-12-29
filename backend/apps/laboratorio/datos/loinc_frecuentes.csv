@@ -1,0 +1,33 @@
+LOINC_NUM,COMPONENT,PROPERTY,TIME_ASPCT,SYSTEM,SCALE_TYP,METHOD_TYP,SHORTNAME,LONG_COMMON_NAME,EXAMPLE_UCUM_UNITS,STATUS,TERMINOS_PLEXO,NOMBRE_PLEXO
+2345-7,Glucose,MCnc,Pt,Ser/Plas,Qn,,,Glucose [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,glucosa glucemia azucar,Glucemia
+14749-6,Glucose,SCnc,Pt,Ser/Plas,Qn,,,Glucose [Moles/volume] in Serum or Plasma,mmol/L,ACTIVE,glucosa glucemia,Glucemia
+718-7,Hemoglobin,MCnc,Pt,Bld,Qn,,,Hemoglobin [Mass/volume] in Blood,g/dL,ACTIVE,hemoglobina hb hemograma,Hemoglobina
+4544-3,Erythrocyte/Blood,VFr,Pt,Bld,Qn,Automated count,,Hematocrit [Volume Fraction] of Blood by Automated count,%,ACTIVE,hematocrito hto hemograma,Hematocrito
+789-8,Erythrocytes,NCnc,Pt,Bld,Qn,Automated count,,Erythrocytes [#/volume] in Blood by Automated count,10*6/uL,ACTIVE,eritrocitos globulos rojos hematies hemograma,Glóbulos rojos
+6690-2,Leukocytes,NCnc,Pt,Bld,Qn,Automated count,,Leukocytes [#/volume] in Blood by Automated count,10*3/uL,ACTIVE,leucocitos globulos blancos hemograma,Glóbulos blancos
+777-3,Platelets,NCnc,Pt,Bld,Qn,Automated count,,Platelets [#/volume] in Blood by Automated count,10*3/uL,ACTIVE,plaquetas hemograma,Plaquetas
+2160-0,Creatinine,MCnc,Pt,Ser/Plas,Qn,,,Creatinine [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,creatinina funcion renal,Creatinina
+3094-0,Urea nitrogen,MCnc,Pt,Ser/Plas,Qn,,,Urea nitrogen [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,nitrogeno ureico bun funcion renal,Nitrógeno ureico (BUN)
+2951-2,Sodium,SCnc,Pt,Ser/Plas,Qn,,,Sodium [Moles/volume] in Serum or Plasma,mmol/L,ACTIVE,sodio ionograma natremia,Sodio
+2823-3,Potassium,SCnc,Pt,Ser/Plas,Qn,,,Potassium [Moles/volume] in Serum or Plasma,mmol/L,ACTIVE,potasio ionograma kalemia,Potasio
+2075-0,Chloride,SCnc,Pt,Ser/Plas,Qn,,,Chloride [Moles/volume] in Serum or Plasma,mmol/L,ACTIVE,cloro cloruro ionograma,Cloro
+2093-3,Cholesterol,MCnc,Pt,Ser/Plas,Qn,,,Cholesterol [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,colesterol total perfil lipidico,Colesterol total
+2085-9,Cholesterol.in HDL,MCnc,Pt,Ser/Plas,Qn,,,Cholesterol in HDL [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,colesterol hdl perfil lipidico,Colesterol HDL
+13457-7,Cholesterol.in LDL,MCnc,Pt,Ser/Plas,Qn,Calculated,,Cholesterol in LDL [Mass/volume] in Serum or Plasma by calculation,mg/dL,ACTIVE,colesterol ldl calculado perfil lipidico,Colesterol LDL (calculado)
+2571-8,Triglyceride,MCnc,Pt,Ser/Plas,Qn,,,Triglyceride [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,trigliceridos perfil lipidico,Triglicéridos
+1742-6,Alanine aminotransferase,CCnc,Pt,Ser/Plas,Qn,,,Alanine aminotransferase [Enzymatic activity/volume] in Serum or Plasma,U/L,ACTIVE,alt gpt tgp transaminasa hepatograma,GPT (ALT)
+1920-8,Aspartate aminotransferase,CCnc,Pt,Ser/Plas,Qn,,,Aspartate aminotransferase [Enzymatic activity/volume] in Serum or Plasma,U/L,ACTIVE,ast got tgo transaminasa hepatograma,GOT (AST)
+6768-6,Alkaline phosphatase,CCnc,Pt,Ser/Plas,Qn,,,Alkaline phosphatase [Enzymatic activity/volume] in Serum or Plasma,U/L,ACTIVE,fosfatasa alcalina fal hepatograma,Fosfatasa alcalina
+1975-2,Bilirubin,MCnc,Pt,Ser/Plas,Qn,,,Bilirubin.total [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,bilirrubina total hepatograma,Bilirrubina total
+1968-7,Bilirubin.glucuronidated+Bilirubin.albumin bound,MCnc,Pt,Ser/Plas,Qn,,,Bilirubin.direct [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,bilirrubina directa conjugada hepatograma,Bilirrubina directa
+2885-2,Protein,MCnc,Pt,Ser/Plas,Qn,,,Protein [Mass/volume] in Serum or Plasma,g/dL,ACTIVE,proteinas totales,Proteínas totales
+1751-7,Albumin,MCnc,Pt,Ser/Plas,Qn,,,Albumin [Mass/volume] in Serum or Plasma,g/dL,ACTIVE,albumina,Albúmina
+17861-6,Calcium,MCnc,Pt,Ser/Plas,Qn,,,Calcium [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,calcio calcemia,Calcio
+4548-4,Hemoglobin A1c/Hemoglobin.total,MFr,Pt,Bld,Qn,,,Hemoglobin A1c/Hemoglobin.total in Blood,%,ACTIVE,hemoglobina glicosilada glucosilada hba1c a1c,Hemoglobina glicosilada (HbA1c)
+3016-3,Thyrotropin,ACnc,Pt,Ser/Plas,Qn,,,Thyrotropin [Units/volume] in Serum or Plasma,m[IU]/L,ACTIVE,tsh tirotrofina tiroides,TSH
+3024-7,Thyroxine.free,MCnc,Pt,Ser/Plas,Qn,,,Thyroxine (T4) free [Mass/volume] in Serum or Plasma,ng/dL,ACTIVE,t4 libre tiroxina tiroides,T4 libre
+1988-5,C reactive protein,MCnc,Pt,Ser/Plas,Qn,,,C reactive protein [Mass/volume] in Serum or Plasma,mg/L,ACTIVE,proteina c reactiva pcr,Proteína C reactiva
+5902-2,Coagulation,Time,Pt,PPP,Qn,Coag.tissue factor induced,,Prothrombin time (PT),s,ACTIVE,tiempo de protrombina tp coagulacion,Tiempo de protrombina
+6301-6,Coagulation,RelTime,Pt,PPP,Qn,Coag.tissue factor induced.INR,,INR in Platelet poor plasma by Coagulation assay,{INR},ACTIVE,rin inr coagulacion,RIN
+2276-4,Ferritin,MCnc,Pt,Ser/Plas,Qn,,,Ferritin [Mass/volume] in Serum or Plasma,ng/mL,ACTIVE,ferritina hierro,Ferritina
+3084-1,Urate,MCnc,Pt,Ser/Plas,Qn,,,Urate [Mass/volume] in Serum or Plasma,mg/dL,ACTIVE,acido urico uricemia,Ácido úrico

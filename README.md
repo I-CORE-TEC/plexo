@@ -27,6 +27,7 @@ docker compose up -d
 | API navegable | <http://localhost:8000/api/> |
 | Documentación de la API | <http://localhost:8000/api/docs/> |
 | Fachada FHIR | <http://localhost:8000/fhir/metadata> |
+| Visor de imágenes (se abre desde la ficha) | <http://localhost:8090> |
 
 Para revisar el diseño PLEXO: la landing pública está en `/` (`/presentacion` es un
 alias) y, después del login, `/directorio` resuelve el directorio de plataforma, la

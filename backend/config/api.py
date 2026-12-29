@@ -142,6 +142,21 @@ router.register("pedidos-stock", PedidoViewSet)
 router.register("redes", RedViewSet)
 router.register("traslados", TrasladoViewSet, basename="traslado")
 
+# Laboratorio: catálogo LOINC, resultados (#515) y bandeja de mensajes HL7 v2 (#517).
+from apps.laboratorio.views import (  # noqa: E402
+    CodigoLoincViewSet, EstudioPorConfirmarViewSet, MensajeHL7ViewSet, ResultadoLaboratorioViewSet,
+)
+
+router.register("codigos-loinc", CodigoLoincViewSet, basename="codigo-loinc")
+router.register("resultados-laboratorio", ResultadoLaboratorioViewSet, basename="resultado-laboratorio")
+router.register("estudios-por-confirmar", EstudioPorConfirmarViewSet, basename="estudio-por-confirmar")
+router.register("mensajes-hl7", MensajeHL7ViewSet, basename="mensaje-hl7")
+
+# Imágenes médicas (#516): referencias al PACS y apertura del visor.
+from apps.imagenes.views import ReferenciaDicomViewSet  # noqa: E402
+
+router.register("imagenes", ReferenciaDicomViewSet, basename="imagen")
+
 # Auditoría de accesos a datos clínicos (Ley 26.529).
 router.register("accesos-clinicos", AccesoClinicoViewSet, basename="acceso-clinico")
 router.register("consentimientos", ConsentimientoDatosViewSet)

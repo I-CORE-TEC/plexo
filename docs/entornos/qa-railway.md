@@ -10,6 +10,7 @@ entorno **QA** (`99fa9ab6-f0d7-4cc7-813e-60fd5a86d3e4`).
 | `plexo-qa-api` | Django + gunicorn (`backend/`) | <https://plexo-qa-api-qa.up.railway.app/api/health/> |
 | `plexo-qa-db` | PostgreSQL 16 | solo red privada |
 | `plexo-qa-tiempos`, `-repartos`, `-costos`, `-integraciones`, `-monitor`, `-respaldos` | Procesos de fondo ([workers en Railway](workers-railway.md)) | sin dominio |
+| `plexo-qa-orthanc`, `-visor`, `-pasarela-imagenes` | Imágenes médicas ([imágenes en Railway](imagenes-railway.md)) | solo la pasarela |
 | `plexo-qa-geografia` | Cron de Georef ([Georef en Railway](geografia-railway.md)) | sin dominio |
 
 ## Flujo de ramas
@@ -33,7 +34,8 @@ main ──PR──▶ qa ──PR──▶ agc        (más adelante: prd)
 La configuración de build y deploy de la API y la web vive en
 [`.railway/app.ts`](../../.railway/app.ts), un *partial* de IaC llamado `app`.
 El cron de Georef tiene su propio partial (`geografia`) en `.railway/railway.ts`
-y los procesos de fondo el suyo (`workers`) en `.railway/workers.ts`.
+los procesos de fondo el suyo (`workers`) en `.railway/workers.ts` y las imágenes
+el suyo (`imagenes`) en `.railway/imagenes.ts`.
 Cada partial solo puede tocar los servicios que declara.
 
 | Servicio | Root directory | Dockerfile |

@@ -202,6 +202,12 @@ GET /fhir/Patient/{id}
 GET /fhir/Encounter?patient=...&status=...&date=...
 GET /fhir/Organization
 GET /fhir/Coverage?beneficiary=Patient/{id}
+GET /fhir/Practitioner?identifier=...|family=...
+GET /fhir/Condition?patient=...
+GET /fhir/ServiceRequest?patient=...&status=...
+GET /fhir/Observation?patient=...&code=...
+GET /fhir/DiagnosticReport?patient=...
+GET /fhir/ImagingStudy?patient=...
 ```
 
 - Las búsquedas devuelven un `Bundle`, **también cuando no hay resultados**.
@@ -211,9 +217,18 @@ GET /fhir/Coverage?beneficiary=Patient/{id}
 - Respeta los mismos permisos que la API interna y **deja registro de acceso clínico**,
   igual que si la consulta viniera por pantalla.
 
-Los perfiles FHIR exigidos por cada jurisdicción **todavía no están definidos**, y la
+PLEXO se compara con la guía argentina CORE-AR 0.5.0; la matriz campo por campo y los
+datos que faltan están en la
+[ficha de interoperabilidad](funcionalidades/interoperabilidad-fhir/README.md). Los
+perfiles que exija cada jurisdicción **todavía no están definidos**, y la
 autenticación que se le va a pedir a un cliente externo en producción tampoco. Son
 dos decisiones abiertas.
+
+### Laboratorios: HL7 v2
+
+Un laboratorio puede enviar resultados con `POST /api/hl7v2/mensajes/` (`ORU^R01`), con su
+propia credencial y sin usuario. El formato y las respuestas están en
+[Laboratorio](funcionalidades/laboratorio/README.md#recepción-por-hl7-v2).
 
 ## 9. Integraciones salientes
 

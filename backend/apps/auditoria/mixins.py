@@ -279,18 +279,7 @@ class AuditaLecturaClinica:
         # Un listado filtrado a UNA persona se registra como acceso a esa
         # persona: es lo que ocurrió, y si no, buscar por `?ciudadano=X` sería
         # una forma de leer una historia sin dejar rastro a su nombre.
-        ciudadano = None
-        for clave in ("ciudadano", "historia__ciudadano"):
-            valor = filtros.get(clave)
-            # Sólo se consulta si el valor puede ser un id. Un `?ciudadano=undefined`
-            # buscado tal cual explota contra la base, y el listado clínico ya
-            # está resuelto: el paciente se queda sin ver su historia porque el
-            # registro no supo qué hacer con un parámetro basura.
-            if valor and str(valor).isdigit():
-                from apps.registros.models import Ciudadano
-
-                ciudadano = Ciudadano.objects.filter(pk=valor).first()
-                break
+        ciudadano = self._ciudadano_filtrado(filtros)
 
         tipo = AccesoClinico.Tipo.EXPORTACION if exportacion else AccesoClinico.Tipo.LISTADO
         texto = " ".join(f"{k}={v}" for k, v in sorted(filtros.items()))
@@ -316,6 +305,20 @@ class AuditaLecturaClinica:
             return
         for institucion_id, n in por_institucion:
             self._anotar(tipo, detalle=texto, resultados=n, institucion_id=institucion_id)
+
+    def _ciudadano_filtrado(self, filtros):
+        """La persona a la que se limitó el listado, o None."""
+        for clave in ("ciudadano", "historia__ciudadano"):
+            valor = filtros.get(clave)
+            # Sólo se consulta si el valor puede ser un id. Un `?ciudadano=undefined`
+            # buscado tal cual explota contra la base, y el listado clínico ya
+            # está resuelto: el paciente se queda sin ver su historia porque el
+            # registro no supo qué hacer con un parámetro basura.
+            if valor and str(valor).isdigit():
+                from apps.registros.models import Ciudadano
+
+                return Ciudadano.objects.filter(pk=valor).first()
+        return None
 
     def _instituciones_alcanzadas(self):
         """`[(institucion_id, cuántas filas), …]` de lo que este listado devolvió."""

@@ -152,10 +152,13 @@ LOGGING = {
     },
     "handlers": {
         "consola": {"class": "logging.StreamHandler", "formatter": "salud"},
+        "nada": {"class": "logging.NullHandler"},
     },
     "loggers": {
         "apps": {"handlers": ["consola"], "level": "INFO", "propagate": False},
         "config": {"handlers": ["consola"], "level": "INFO", "propagate": False},
+        # La librería de HL7 v2 cita el contenido del mensaje: no se escribe (#517).
+        "hl7": {"handlers": ["nada"], "propagate": False},
         # Los 500 con su traza. Django los manda por mail si hay ADMINS y si no,
         # a ningún lado.
         "django.request": {"handlers": ["consola"], "level": "WARNING", "propagate": False},
@@ -184,6 +187,8 @@ INSTALLED_APPS = [
     "apps.formularios",
     "apps.casos",
     "apps.registros",
+    "apps.laboratorio",
+    "apps.imagenes",
     "apps.agenda",
     "apps.farmacia",
     "apps.finanzas",
@@ -652,6 +657,20 @@ STORAGES = {
 }
 # Tope de subida en memoria / tamaño máximo razonable: 10 MB.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+# Imágenes médicas (#516). docker-compose.yml las trae encendidas; sin PACS la
+# función no aparece. Un PACS sirve a UNA institución: compartirlo mostraría
+# estudios de otra. Sin indicarla, es la primera que se creó.
+IMAGENES_INSTITUCION_ID = int(env("IMAGENES_INSTITUCION_ID") or 0)
+# Raíz DICOMweb, sólo alcanzable desde el backend y la pasarela del visor.
+IMAGENES_PACS_URL = (env("IMAGENES_PACS_URL") or "").rstrip("/")
+IMAGENES_PACS_USUARIO = env("IMAGENES_PACS_USUARIO") or ""
+IMAGENES_PACS_CLAVE = env("IMAGENES_PACS_CLAVE") or ""
+IMAGENES_PACS_TIMEOUT = float(env("IMAGENES_PACS_TIMEOUT") or 4)
+# Dirección pública de la pasarela del visor (no la del PACS).
+IMAGENES_VISOR_URL = (env("IMAGENES_VISOR_URL") or "").rstrip("/")
+IMAGENES_SESION_MINUTOS = int(env("IMAGENES_SESION_MINUTOS") or 30)
+# Tope de un mensaje HL7 v2 (#517). Tiene que ser menor que el de arriba.
+HL7_MENSAJE_MAX_BYTES = min(int(env("HL7_MENSAJE_MAX_BYTES") or 2 * 1024 * 1024), DATA_UPLOAD_MAX_MEMORY_SIZE)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

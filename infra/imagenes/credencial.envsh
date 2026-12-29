@@ -1,0 +1,8 @@
+#!/bin/sh
+# nginx no codifica en base64: arma acá la credencial del PACS para la plantilla.
+export PACS_BASIC="$(printf 'plexo:%s' "$IMAGENES_PACS_CLAVE" | base64 | tr -d '\n')"
+# Direcciones internas. Por defecto, los servicios de docker-compose.yml.
+export PLEXO_URL="${PLEXO_URL:-http://backend:8000}"
+export PLEXO_HOST="${PLEXO_HOST:-localhost}"  # tiene que estar en DJANGO_ALLOWED_HOSTS
+export PACS_URL="${PACS_URL:-http://orthanc:8042}"
+export VISOR_URL="${VISOR_URL:-http://visor:80}"

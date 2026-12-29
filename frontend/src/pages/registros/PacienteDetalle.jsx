@@ -100,7 +100,7 @@ function ClinicaPaciente({ id, c, tab, children }) {
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_17.5rem]">
         <div>
           {tab === "evolucion" && <Evolucion entradas={hc?.entradas || []} puedeFirmar={puedeFirmar} pacienteNombre={`${c.nombre} ${c.apellido}`.trim()} />}
-          {tab === "estudios" && <Estudios estudios={estudios} />}
+          {tab === "estudios" && <Estudios key={id} estudios={estudios} ciudadanoId={id} historiaId={hc?.id} />}
           {tab === "recetas" && <Recetas recetas={hc?.recetas || []} />}
           {tab === "cobertura" && <HistorialCoberturaPaciente key={id} ciudadanoId={id} />}
           {tab === "accesos" && <Accesos ciudadanoId={id} />}

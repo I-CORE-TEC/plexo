@@ -48,6 +48,7 @@ const TITULOS = {
   "/pacientes": "Pacientes",
   "/legajo": "Legajo profesional",
   "/accesos": "Registro de accesos",
+  "/laboratorio": "Laboratorio",
   "/flujos": "Flujos",
   "/mapa": "Mapa de flujos",
   "/formularios": "Formularios",
@@ -336,6 +337,7 @@ const GRUPOS = [
     items: [
       { to: "/casos", label: "Casos", icon: "fileText", cap: "casos_operar" },
       { to: "/supervision", label: "Supervisión", icon: "eye", cap: "supervision" },
+      { to: "/laboratorio", label: "Laboratorio", icon: "flask", cap: "historia_clinica" },
     ],
   },
   {

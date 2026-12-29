@@ -35,6 +35,14 @@ services:
       SALUD_EGRESO_PUERTOS: ${SALUD_EGRESO_PUERTOS:-80,443}
       # Portal del paciente (#120). Ver .env.example.
       PORTAL_URL_BASE: ${PORTAL_URL_BASE:-http://localhost:8080}
+      # Imágenes médicas (#516). `IMAGENES_PACS_URL=` (vacía) las apaga.
+      IMAGENES_INSTITUCION_ID: ${IMAGENES_INSTITUCION_ID:-}
+      IMAGENES_PACS_URL: ${IMAGENES_PACS_URL-http://orthanc:8042/dicom-web}
+      IMAGENES_PACS_USUARIO: plexo
+      IMAGENES_PACS_CLAVE: ${IMAGENES_PACS_CLAVE:-plexo-local}
+      IMAGENES_VISOR_URL: ${IMAGENES_VISOR_URL:-http://localhost:8090}
+      IMAGENES_SESION_MINUTOS: ${IMAGENES_SESION_MINUTOS:-30}
+      IMAGENES_PACS_TIMEOUT: ${IMAGENES_PACS_TIMEOUT:-4}
       RENAPER_MODO: ${RENAPER_MODO:-real}
       RENAPER_URL: ${RENAPER_URL:-}
       RENAPER_USUARIO: ${RENAPER_USUARIO:-}
@@ -52,6 +60,7 @@ services:
     volumes:
       - media:/app/media
       - respaldos:/respaldos
+    networks: [default, imagenes]
     # El chequeo consulta la base, no sólo que el proceso responda: una
     # instancia que contesta HTTP pero no llega a Postgres no puede atender a
     # nadie, y sin esto el orquestador la deja en rotación igual.
@@ -292,7 +301,59 @@ services:
       backend:
         condition: service_healthy
 
+  # Imágenes médicas (#516): PACS, visor y pasarela. Orthanc y OHIF no publican
+  # puertos: el único punto de entrada es la pasarela, que pregunta a PLEXO en
+  # cada pedido. Ver docs/funcionalidades/imagenes-medicas/README.md.
+  orthanc:
+    image: orthancteam/orthanc:26.12.0
+    restart: unless-stopped
+    environment:
+      ORTHANC__NAME: PLEXO
+      ORTHANC__REMOTE_ACCESS_ALLOWED: "true"
+      ORTHANC__AUTHENTICATION_ENABLED: "true"
+      ORTHANC__REGISTERED_USERS: '{"plexo": "${IMAGENES_PACS_CLAVE:-plexo-local}"}'
+      DICOM_WEB_PLUGIN_ENABLED: "true"
+      # OHIF pide los metadatos de todo el estudio: con esto no se relee cada archivo.
+      ORTHANC__DICOM_WEB__STUDIES_METADATA: MainDicomTags
+      ORTHANC__DICOM_WEB__SERIES_METADATA: Full
+      ORTHANC__DICOM_WEB__ENABLE_WADO: "false"
+    volumes:
+      - imagenes:/var/lib/orthanc/db
+    networks: [imagenes]
+    mem_limit: ${IMAGENES_PACS_MEMORIA:-2g}
+
+  visor:
+    image: ohif/app:v3.14.0
+    restart: unless-stopped
+    volumes:
+      - ./infra/imagenes/ohif-config.js:/usr/share/nginx/html/app-config.js:ro
+    networks: [imagenes]
+    mem_limit: 128m
+
+  pasarela-imagenes:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    environment:
+      IMAGENES_PACS_CLAVE: ${IMAGENES_PACS_CLAVE:-plexo-local}
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
+    volumes:
+      - ./infra/imagenes/pasarela.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./infra/imagenes/pacs.inc.template:/etc/nginx/templates/pacs.inc.template:ro
+      - ./infra/imagenes/credencial.envsh:/docker-entrypoint.d/10-credencial.envsh:ro
+    ports:
+      # Sólo local: en un servidor va detrás del mismo proxy con TLS que PLEXO.
+      - "${IMAGENES_PASARELA_PUERTO:-127.0.0.1:8090}:8090"
+    networks: [default, imagenes]
+    depends_on: [orthanc, visor]
+    mem_limit: 128m
+
+networks:
+  # `internal`: sin salida a internet ni acceso desde afuera del compose.
+  imagenes:
+    internal: true
+
 volumes:
   pgdata:
   media:
   respaldos:
+  imagenes:

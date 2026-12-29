@@ -119,6 +119,27 @@ Ciudadano ──> HistoriaClinica ──> EntradaHistoria
 | Sello encadenado | Cada `EntradaHistoria` firmada lleva autor, matrícula y un sello que encadena con la anterior. Es lo que permite demostrar que la historia no se alteró |
 | Archivos | Los adjuntos clínicos **no se sirven por `/media`**: salen por un endpoint que valida permisos |
 
+### `laboratorio`
+
+```
+Estudio ──> ResultadoLaboratorio ──> CodigoLoinc
+   └──> InformeLaboratorio ──> PrestadorLaboratorio ──> HabilitacionPrestador ──> Institucion
+                                      ├──> EquivalenciaCodigo ──> CodigoLoinc
+                                      └──> MensajeHL7 ──> EventoMensajeHL7
+```
+
+| Regla | |
+|---|---|
+| Un confirmado no se toca | Se corrige con otro (`corrige`) y quedan los dos. Sólo se anula lo que nadie confirmó |
+| Mensaje original | `MensajeHL7.contenido` guarda los bytes recibidos. Único por prestador e identificador, salvo rechazados |
+| Credencial | Del prestador se guarda sólo la huella |
+
+### `imagenes`
+
+`ReferenciaDicom` asocia un `Estudio` con un estudio del PACS, uno a uno salvo descartados.
+`AccesoVisor` es el permiso temporal de una persona para verlo; guarda huellas, no el enlace.
+Las imágenes no están en PLEXO.
+
 ---
 
 ## 4. Operación
@@ -236,7 +257,8 @@ casos.Caso ──> AfiliacionCaso ──> ReservaCobertura ──> DistribucionC
 
 **No tiene modelos.** Es una fachada de sólo lectura que proyecta `Ciudadano`,
 `Caso`, `Institucion` y las afiliaciones vigentes como `Patient`, `Encounter`,
-`Organization` y `Coverage`. `Patient.telecom` sale de los `ContactoCiudadano` activos
+`Organization` y `Coverage`; y los registros clínicos, de laboratorio y de imágenes como
+`Condition`, `ServiceRequest`, `Observation`, `DiagnosticReport` e `ImagingStudy`. `Patient.telecom` sale de los `ContactoCiudadano` activos
 (celular → `phone`/`mobile`, correo → `email`, `rank 1` para el preferido); sin contactos, se omite.
 
 ---

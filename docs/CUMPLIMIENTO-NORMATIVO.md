@@ -153,7 +153,10 @@ Ninguna de estas cosas la puede resolver el equipo de desarrollo por su cuenta:
 | **Procedimiento ante una solicitud de acceso del paciente** a sus datos | Cliente + producto: hoy no hay una pantalla que exporte todo lo de una persona |
 | **Exportación de datos del paciente** en formato portable | No está construido |
 | **Certificador y dispositivo** para la firma digital | Cliente |
-| **Perfiles FHIR** exigidos por la jurisdicción | Jurisdicción |
+| **Perfiles FHIR** exigidos por la jurisdicción. PLEXO se compara con CORE-AR 0.5.0 y [documenta qué datos faltan](funcionalidades/interoperabilidad-fhir/README.md) | Jurisdicción |
+| **Retención de los mensajes HL7** y de las imágenes médicas, y su cifrado en disco | Asesoría legal e infraestructura del cliente |
+| **Licencia de LOINC** para importar el catálogo completo | Asesoría legal |
+| **Uso del visor de imágenes** para informar estudios: no está habilitado como dispositivo de diagnóstico | Dirección médica |
 | **Autenticación exigida a clientes FHIR externos** en producción | Infraestructura del cliente |
 | **Plazos de retención propios** si la jurisdicción pide otros | Asesoría legal, y después se ajusta la política |
 | **Acuerdo de tratamiento de datos** entre hospital y financiador | Las dos partes |

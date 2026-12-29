@@ -1,0 +1,100 @@
+# Pasarela del visor de imágenes (#516).
+#
+# Es lo único expuesto. Sólo deja pasar lecturas de DICOMweb de UN estudio, y
+# antes de cada una le pregunta a PLEXO si esa cookie puede verlo. La credencial
+# del PACS se agrega acá: nunca llega al navegador.
+
+# El DNS lo toma del contenedor (NGINX_ENTRYPOINT_LOCAL_RESOLVERS). Sin IPv6:
+# gunicorn y Orthanc escuchan sólo en IPv4.
+resolver ${NGINX_LOCAL_RESOLVERS} valid=30s ipv6=off;
+
+# Diez segundos de memoria por cookie y estudio: abrir una tomografía son cientos
+# de pedidos. Es también lo máximo que tarda en cortar un permiso retirado.
+proxy_cache_path /var/cache/nginx/permisos levels=1:2 keys_zone=permisos:2m max_size=8m inactive=1m;
+
+# Sin la URL: llevaría el ticket o el identificador del estudio.
+log_format pasarela '$time_iso8601 $request_method $status $body_bytes_sent $request_time';
+
+# El estudio pedido en la búsqueda de OHIF, sólo si es un UID bien formado.
+map $arg_StudyInstanceUID $uid_buscado {
+    default "";
+    "~^(?<limpio>[0-9.]{1,64})$" $limpio;
+}
+
+server {
+    listen 8090;
+    server_tokens off;
+    access_log /dev/stdout pasarela;
+    merge_slashes on;
+
+    set $plexo ${PLEXO_URL};
+    set $pacs ${PACS_URL};
+    set $visor ${VISOR_URL};
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Frame-Options DENY always;
+    add_header X-Robots-Tag noindex always;
+
+    # 1. Canje del ticket de un solo uso por la cookie del estudio.
+    location = /abrir {
+        limit_except GET { deny all; }
+        proxy_pass $plexo/api/visor/canje/$is_args$args;
+        proxy_set_header Host ${PLEXO_HOST};
+        # Tramo interno: sin esto PLEXO redirigiría a https.
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_redirect off;
+    }
+
+    location = /_permiso {
+        internal;
+        proxy_pass $plexo/api/visor/autorizar/;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host ${PLEXO_HOST};
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Estudio-Uid $uid;
+        proxy_set_header Authorization "";
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 5s;
+        proxy_cache permisos;
+        proxy_cache_key "$http_cookie|$uid";
+        proxy_cache_valid 204 10s;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;
+    }
+
+    # 2. Búsqueda del estudio. Se reescribe entera: sólo viaja el UID validado, y
+    #    sin UID (lista de estudios, estudios previos) se rechaza. Tiene que ser
+    #    un error: con una lista vacía, OHIF deja vacío el panel de series.
+    location = /dicom-web/studies {
+        limit_except GET { deny all; }
+        default_type application/dicom+json;
+        if ($uid_buscado = "") { return 403; }
+        set $uid $uid_buscado;
+        auth_request /_permiso;
+        proxy_pass $pacs/dicom-web/studies?StudyInstanceUID=$uid_buscado&includefield=StudyDescription&includefield=ModalitiesInStudy&includefield=NumberOfStudyRelatedInstances;
+        include /etc/nginx/conf.d/pacs.inc;
+    }
+
+    # 3. Series, metadatos e imágenes. Los parámetros se descartan: podrían
+    #    apuntar a otro estudio que el de la ruta.
+    location ~ "^/dicom-web/studies/(?<uid_ruta>[0-9.]{1,64})(?<resto>(/(series|instances|metadata|frames|bulk|rendered|thumbnail|[0-9A-Fa-f][0-9A-Fa-f.,]*))*)$" {
+        limit_except GET { deny all; }
+        set $uid $uid_ruta;
+        auth_request /_permiso;
+        proxy_pass $pacs/dicom-web/studies/$uid_ruta$resto;
+        include /etc/nginx/conf.d/pacs.inc;
+    }
+
+    location /dicom-web { return 404; }
+    location @pacs_sin_dato { return 404; }
+    location @pacs_caido { return 503; }
+
+    # 4. El visor en sí es código público, sin datos.
+    location / {
+        limit_except GET { deny all; }
+        proxy_pass $visor;
+    }
+}

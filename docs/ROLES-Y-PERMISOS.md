@@ -937,6 +937,10 @@ Fuente frontend:
 | Seguimiento de cobros | `seguimiento-cobros` | `ver_dinero` de la institucion |
 | Cobertura en el caso | `casos/{id}/cobertura`, `cobertura-afiliacion`, `cobertura-evaluar`, `cobertura-confirmar` | `casos_operar` en el area del caso, mas la concesion que exija la accion |
 | FHIR | `/fhir/Patient`, `/fhir/Encounter`, `/fhir/Organization`, `/fhir/Coverage` | lectura protegida por permisos equivalentes; `Coverage` exige `padron_admision` |
+| FHIR clinico | `/fhir/Condition`, `/fhir/ServiceRequest`, `/fhir/Observation`, `/fhir/DiagnosticReport`, `/fhir/ImagingStudy`, `/fhir/Practitioner` | `historia_clinica`; `Practitioner` exige `config_institucional` |
+| Laboratorio | `codigos-loinc`, `resultados-laboratorio` (`confirmar`, `corregir`, `anular`, `evolucion`), `mensajes-hl7` (`asignar`, `reprocesar`, `descartar`) | leer: `historia_clinica`. Escribir: ademas, rol clinico. Confirmar: ademas, firmante con matricula |
+| Recepcion HL7 v2 | `hl7v2/mensajes` | credencial propia del laboratorio, sin usuario |
+| Imagenes medicas | `imagenes` (`disponible`, `candidatos`, `abrir`, `revisar`) | ver y abrir: `historia_clinica`. Asociar: `solicitud_estudios`. Revisar: `config_institucional` |
 | Monitoreo | `/api/health/`, `/api/estado/` | `health` publico; `estado` solo administradores (`config_institucional`) y operacion (superusuario o `gobierno_plataforma`), tramo 4b P4 |
 
 ## 12. Responsabilidades por rol en lenguaje operativo

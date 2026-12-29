@@ -17,7 +17,7 @@ from apps.flujos.models import Flujo, Nodo, VersionFlujo
 from apps.instituciones.models import Area, Cama, EstadiaCama, Institucion
 from apps.registros.models import Ciudadano, ContactoCiudadano
 
-from . import recursos
+from . import recursos, views
 
 
 class FhirTestCase(APITestCase):
@@ -72,7 +72,7 @@ class MetadataTests(FhirTestCase):
         """
         _, d = self.get("/fhir/metadata")
         declarados = {r["type"] for r in d["rest"][0]["resource"]}
-        self.assertEqual(declarados, {"Patient", "Encounter", "Organization", "Coverage"})
+        self.assertEqual(declarados, set(views.IMPLEMENTADOS))
 
     def test_no_declara_escritura_en_ningun_recurso(self):
         _, d = self.get("/fhir/metadata")
@@ -523,7 +523,7 @@ class CapacidadTests(FhirTestCase):
         rutas = [
             str(p.pattern) for p in fhir_urls.urlpatterns
             if getattr(p, "name", "") and (
-                "patient" in p.name or "encounter" in p.name
+                p.name.split("-")[1] not in ("metadata", "organization", "coverage")
             )
         ]
         self.assertTrue(rutas, "no se encontraron rutas clínicas: revisar el guard")
@@ -561,7 +561,7 @@ class SoloLecturaTests(FhirTestCase):
         self.assertIn("integración", d["issue"][0]["diagnostics"])
 
     def test_un_recurso_no_implementado_dice_cuales_si_estan(self):
-        r, d = self.get("/fhir/Observation")
+        r, d = self.get("/fhir/Medication")
         self.assertEqual(r.status_code, 404)
         self.assertEqual(d["resourceType"], "OperationOutcome")
         self.assertIn("Patient", d["issue"][0]["diagnostics"])
@@ -589,7 +589,7 @@ class IdConFormaRaraTests(FhirTestCase):
                 self.assertIn("sí está implementado", texto)
 
     def test_un_recurso_que_de_verdad_no_existe_sigue_diciendolo(self):
-        _, d = self.get("/fhir/Observation/abc")
+        _, d = self.get("/fhir/Medication/abc")
         self.assertIn("no está implementado", d["issue"][0]["diagnostics"])
 
 

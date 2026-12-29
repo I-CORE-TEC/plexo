@@ -132,7 +132,7 @@ Medido después del reset:
 
 ```bash
 curl -s http://localhost:8000/api/health/                 # {"status": "ok"}
-docker compose ps                                         # 7 servicios arriba
+docker compose ps                                         # todos los servicios arriba, incluidas las imágenes
 ```
 
 Y con sesión de superusuario, `GET /api/estado/` dice si el reloj del motor, los

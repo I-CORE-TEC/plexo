@@ -21,7 +21,7 @@ Mantener el registro longitudinal del ciudadano dentro de la institucion. La pan
 - Historia clinica por ciudadano.
 - Antecedentes, alergias y condiciones.
 - Entradas de historia con firma, matricula y sello encadenado.
-- Estudios.
+- Estudios, con [resultados de laboratorio](../laboratorio/README.md) estructurados e [imagenes medicas](../imagenes-medicas/README.md) asociadas.
 - Recetas.
 - Listado unico de pacientes y pestañas clinicas en su ficha.
 
@@ -42,6 +42,7 @@ Mantener el registro longitudinal del ciudadano dentro de la institucion. La pan
 - `/pacientes` — listado de pacientes: identificacion enmascarada, cobertura, domicilio y estado del consentimiento; alergias sólo con `historia_clinica`. El alta abre `/pacientes?nuevo=1`.
 - `/pacientes/:id` — ficha con pestaña Datos (documento, codigo, nacimiento, domicilio, cobertura y consentimiento). Con `historia_clinica` agrega Evolucion, Estudios, Recetas, Cobertura y Quién la miró.
 - `/padron` y `/historia`, con sus detalles, redirigen a las rutas de Pacientes para conservar enlaces anteriores.
+- `/laboratorio` — resultados sin confirmar y mensajes de laboratorios externos que necesitan una decision (`historia_clinica`).
 - Acciones clinicas dentro de `/casos/:id`.
 
 ## Entidades y endpoints
@@ -65,4 +66,4 @@ Mantener el registro longitudinal del ciudadano dentro de la institucion. La pan
 ## Puntos a validar
 
 - Politica de intercambio interinstitucional de historia clinica.
-- Estandares FHIR requeridos por jurisdiccion y alcance del consentimiento.
+- Datos que pide la guia argentina CORE-AR y PLEXO no registra (sexo, primer apellido del padre): ver [Interoperabilidad FHIR](../interoperabilidad-fhir/README.md).

@@ -60,6 +60,7 @@ ALCANCE_EN_CODIGO = {
     "instituciones": "id__in de las membresías activas; global para plataforma.",
     "estadias-cama": "cama__area__institucion de las membresías activas.",
     "notificaciones": "Por usuario, no por institución.",
+    "codigos-loinc": "Catálogo LOINC global de solo lectura: no tiene datos de pacientes ni de instituciones.",
     "redes": "Redes que incluyen una institución del usuario; global para plataforma.",
     "traslados": "motor.visibles_para + origen/destino en instituciones del usuario.",
     "accesos-clinicos": "_instituciones_que_audita: solo donde la persona conduce.",
