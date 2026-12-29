@@ -1,9 +1,9 @@
 """Verificación de permisos financieros sin ampliar las capacidades clínicas."""
-from django.db.models import Q
+from django.db.models import BooleanField, Case, Exists, OuterRef, Q, Value, When
 
 from apps.accounts.models import Membresia
 
-from .models import ConcesionFinanciera
+from .models import ConcesionFinanciera, HechoAtencionCosteable
 
 
 def concesiones_financieras_de(usuario, accion, sensible=False):
@@ -138,3 +138,25 @@ def hechos_en_alcance_financiero(queryset, usuario):
                 )
             alcance |= scope
     return queryset.filter(alcance).distinct()
+
+
+def operativos_de_casos_en_alcance(queryset, usuario):
+    """Consumos por caso o paciente, sin revelar los de una atención reservada.
+
+    Un consumo se reserva por el componente que lo valúa o por su caso.
+    También se reserva si el usuario no puede abrir ninguna atención de ese caso,
+    porque el consumo sería la única señal de que existe.
+    """
+    del_caso = HechoAtencionCosteable.objects.filter(caso_id=OuterRef("caso_id")).order_by()
+    sensibles = del_caso.filter(
+        Q(componentes_esperados__sensible=True)
+        | Q(atribuciones_reparto__reparto__gasto__sensible=True, atribuciones_reparto__reparto__reemplazado_por__isnull=True)
+    )
+    return queryset.annotate(
+        reservado=Case(
+            When(Q(costo__componente__sensible=True) | Exists(sensibles) | ~Exists(hechos_en_alcance_financiero(del_caso, usuario)), then=Value(True)),
+            default=Value(False), output_field=BooleanField(),
+        ),
+    ).filter(alcance_financiero_q(
+        usuario, ConcesionFinanciera.Accion.VER_COSTOS, area_path="area_origen_id", sensible_path="reservado",
+    ))

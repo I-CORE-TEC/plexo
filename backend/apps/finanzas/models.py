@@ -805,7 +805,8 @@ class Donacion(models.Model):
     institucion = models.ForeignKey("instituciones.Institucion", on_delete=models.PROTECT, related_name="donaciones")
     area = models.ForeignKey("instituciones.Area", on_delete=models.PROTECT, null=True, blank=True, related_name="donaciones")
     periodo_economico = models.DateField()
-    valor_referencia = models.DecimalField(max_digits=14, decimal_places=2)
+    # Nulo = se declaró que el valor no se conoce; nunca equivale a cero.
+    valor_referencia = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     moneda = models.CharField(max_length=3, default="ARS", editable=False)
     donante = models.CharField(max_length=160)
     descripcion = models.CharField(max_length=255, blank=True, default="")

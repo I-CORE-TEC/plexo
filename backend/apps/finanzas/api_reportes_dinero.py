@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from apps.instituciones.models import Area
 from .auditoria import AuditaLecturaFinanciera
 from .comparativas import ContextoComparativa, periodos_comparados, comparar
-from .reportes_dinero import filas_dinero, resumir_agrupaciones, resumir_dinero, resumir_dinero_por_area, desglosar_dinero
+from .reportes_dinero import filas_dinero, resumir_agrupaciones, resumir_dinero, resumir_dinero_por_area, desglosar_dinero, pagos_por_contraparte
 from .models import ConcesionFinanciera, EstadoAprobacion, MovimientoDinero
 from .permisos import alcance_financiero_q, concesiones_financieras_de, tiene_concesion_financiera
 
@@ -42,13 +42,14 @@ class ReporteDineroViewSet(AuditaLecturaFinanciera, viewsets.GenericViewSet):
     def comparativa(self, request):
         actual, anterior, serie = periodos_comparados(request.query_params)
         resultados, auditoria = {}, Counter()
-        desglose = []
+        desglose, contrapartes = [], []
         for mes in sorted(set([*serie, anterior])):
             parametros = request.query_params.dict()
             parametros.update(fecha_desde=mes.isoformat(), fecha_hasta=mes.replace(day=monthrange(mes.year, mes.month)[1]).isoformat())
             ctx, fuentes = self.fuentes(request, parametros)
             if mes == actual:
                 desglose, datos, grupos = desglosar_dinero(fuentes, ctx["institucion"])
+                contrapartes = pagos_por_contraparte(fuentes, ctx["institucion"], ctx)
             else:
                 datos, grupos = resumir_dinero(fuentes, ctx["institucion"])
             auditoria.update(grupos)
@@ -58,7 +59,7 @@ class ReporteDineroViewSet(AuditaLecturaFinanciera, viewsets.GenericViewSet):
         return self.auditar_respuesta(Response({
             "actual": presente, "anterior": previo, "serie": [resultados[m] for m in serie],
             "variaciones": {c: comparar(presente[c], previo[c], presente["cantidad_movimientos"] > 0 and previo["cantidad_movimientos"] > 0) for c in ("cobros_netos", "pagos_netos", "diferencia")},
-            "agrupaciones": desglose, "moneda": "ARS", "calculado_en": timezone.now(),
+            "agrupaciones": desglose, "contrapartes": contrapartes, "moneda": "ARS", "calculado_en": timezone.now(),
             "alcance": "Dinero aprobado por fecha efectiva y según tus permisos. Cobros y pagos netos de reintegros. La diferencia no es disponibilidad ni rentabilidad. Las prestaciones y los financiadores provienen de vínculos estructurados de las obligaciones.",
         }), grupos=auditoria)
 
