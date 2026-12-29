@@ -2,7 +2,7 @@
 
 Desde un estudio de la historia clínica se abren sus imágenes en un visor, sin que el servidor que las guarda (PACS) quede accesible.
 
-**Estado:** probado en local con estudios sintéticos. Encendido por defecto con Docker Compose. En Railway no está disponible hasta crear los servicios, que tienen costo de disco.
+**Estado:** probado en local con estudios sintéticos. Encendido por defecto con Docker Compose. En Railway, los servicios de QA ya existen y la función aparece al mergear el PR: ver [Imágenes en Railway](../../entornos/imagenes-railway.md).
 
 ## Uso
 
