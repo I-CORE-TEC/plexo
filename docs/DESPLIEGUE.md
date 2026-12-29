@@ -240,11 +240,6 @@ quedar en su valor de ejemplo:
       [Los adjuntos van aparte](#los-adjuntos-van-aparte)). Un valor no numérico en
       las dos variables numéricas hace fallar el arranque. Ver
       [`funcionalidades/ticketera/README.md`](funcionalidades/ticketera/README.md).
-- [ ] **Imágenes médicas (opcional, #516).** Sin `IMAGENES_INSTITUCION_ID`,
-      `IMAGENES_PACS_URL` e `IMAGENES_VISOR_URL` la función no aparece. Las demás
-      variables, el compose aparte y lo que hay que aprobar antes están en
-      [`funcionalidades/imagenes-medicas/README.md`](funcionalidades/imagenes-medicas/README.md).
-      El volumen `imagenes` **no entra en el respaldo de la base**.
 - [ ] **Recepción de laboratorio por HL7 v2 (opcional, #517).** No necesita variables:
       sin un prestador activo en el Admin, todo envío recibe 401. La procesa el
       servicio `integraciones`, así que tiene que estar corriendo.

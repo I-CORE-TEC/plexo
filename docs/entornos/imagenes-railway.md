@@ -47,9 +47,11 @@ railway config apply --file .railway/imagenes.ts
 
 ## Límites
 
+- `IMAGENES_INSTITUCION_ID`, `IMAGENES_SESION_MINUTOS` e `IMAGENES_PACS_TIMEOUT` no están en `.railway/app.ts`. Si se cargan a mano, hay que agregarlas ahí: el próximo `apply` borraría las que falten.
+- Un resembrado de la base no vacía el PACS: la nueva primera institución podría encontrar los estudios anteriores.
 - El volumen no entra en los respaldos de PLEXO. No cargar estudios reales: QA es un entorno de prueba.
 - Orthanc no publica el puerto DICOM: los equipos no pueden enviar estudios todavía.
 
 ## Apagar
 
-Poner `IMAGENES_PACS_URL` vacía en `plexo-qa-api`: PLEXO deja de ofrecer imágenes y los estudios se conservan. Para no pagar los servicios hay que borrarlos; borrar el volumen elimina los estudios sin vuelta atrás.
+Poner `IMAGENES_PACS_URL` vacía en `plexo-qa-api`: PLEXO deja de ofrecer imágenes y los estudios se conservan. Hay que vaciarla también en `.railway/app.ts`: si no, el próximo `apply` de ese archivo la vuelve a cargar. Para no pagar los servicios hay que borrarlos; borrar el volumen elimina los estudios sin vuelta atrás.
