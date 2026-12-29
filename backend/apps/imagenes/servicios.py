@@ -20,6 +20,7 @@ from rest_framework.exceptions import APIException
 
 from apps.accounts.sesiones import activar_corte_membresias, limpiar_corte_membresias
 from apps.common import tiene_capacidad
+from apps.instituciones.models import Institucion
 from apps.registros.identidad import discrepancias
 from apps.registros.reglas import RegistroInviolable
 from apps.simulacion.contexto import usuario_real
@@ -38,10 +39,20 @@ class ImagenesNoDisponibles(APIException):
     )
 
 
+def institucion_duena():
+    """
+    La institución dueña del PACS: la indicada o, si no, la primera que se creó.
+
+    No depende de cuántas haya ni de si está activa: cambiar de dueña le
+    mostraría a una institución las imágenes de otra.
+    """
+    return settings.IMAGENES_INSTITUCION_ID or Institucion.objects.order_by("pk").values_list("pk", flat=True).first()
+
+
 def habilitado(institucion_id):
-    """Un PACS sirve a una sola institución; sin configurar, nadie ve esta función."""
+    """Un PACS sirve a una sola institución; sin PACS, nadie ve esta función."""
     return bool(settings.IMAGENES_PACS_URL and settings.IMAGENES_VISOR_URL
-                and settings.IMAGENES_INSTITUCION_ID and institucion_id == settings.IMAGENES_INSTITUCION_ID)
+                and institucion_id and institucion_id == institucion_duena())
 
 
 def exigir_habilitado(institucion_id):

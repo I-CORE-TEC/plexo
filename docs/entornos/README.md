@@ -11,6 +11,7 @@ Levantados y verificados el **17/09/2026** sobre el `main` actual (commit `49476
 | Para qué | Aprender a configurar el sistema desde cero | Mostrarlo funcionando, para vender |
 | Aplicación | <http://localhost:8081> | <http://localhost:8082> |
 | API directa | <http://localhost:8001/api/docs/> | <http://localhost:8002/api/docs/> |
+| Visor de imágenes | <http://localhost:8091> | <http://localhost:8092> |
 | Proyecto Docker | `salud-vacio` | `salud-demo` |
 | Datos | ninguno, salvo un superusuario | 3 instituciones, unos 2.300 casos en 12 meses, finanzas y financiadores |
 | Guía | [Configurar desde cero](guia-configuracion-desde-cero.md) | [Guion de demo](guia-demo-comercial.md) |

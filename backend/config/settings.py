@@ -657,8 +657,9 @@ STORAGES = {
 }
 # Tope de subida en memoria / tamaño máximo razonable: 10 MB.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
-# Imágenes médicas (#516). Sin estos valores la función no aparece para nadie.
-# Un PACS sirve a UNA institución: compartirlo mostraría estudios de otra.
+# Imágenes médicas (#516). docker-compose.yml las trae encendidas; sin PACS la
+# función no aparece. Un PACS sirve a UNA institución: compartirlo mostraría
+# estudios de otra. Sin indicarla, es la primera que se creó.
 IMAGENES_INSTITUCION_ID = int(env("IMAGENES_INSTITUCION_ID") or 0)
 # Raíz DICOMweb, sólo alcanzable desde el backend y la pasarela del visor.
 IMAGENES_PACS_URL = (env("IMAGENES_PACS_URL") or "").rstrip("/")

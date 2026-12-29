@@ -155,6 +155,16 @@ class AsociacionTests(_Mundo):
             self.assertFalse(c.get("/api/imagenes/disponible/", {"institucion": self.a.pk}).json()["disponible"])
             self.assertEqual(self.asociar().status_code, 503)
 
+    def test_sin_indicar_institucion_el_servidor_es_de_la_primera(self):
+        c = self.api(self.medica)
+        def ve(institucion):
+            return c.get("/api/imagenes/disponible/", {"institucion": institucion.pk}).json()["disponible"]
+        with override_settings(IMAGENES_INSTITUCION_ID=0):
+            self.assertEqual((ve(self.a), ve(self.b)), (True, False))
+            # Desactivarla no le pasa sus imágenes a la siguiente.
+            Institucion.objects.filter(pk=self.a.pk).update(activa=False, estado=Institucion.Estado.INACTIVA)
+            self.assertEqual((ve(self.a), ve(self.b)), (True, False))
+
     def test_pacs_caido_avisa_y_la_ficha_sigue(self):
         pk = self.asociar().json()["id"]
         self.por_uid.side_effect = self.por_documento.side_effect = pacs.PacsNoDisponible

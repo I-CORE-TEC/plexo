@@ -2,7 +2,7 @@
 
 Desde un estudio de la historia clínica se abren sus imágenes en un visor, sin que el servidor que las guarda (PACS) quede accesible.
 
-**Estado:** probado en local con estudios sintéticos. Está apagado: sin configurarlo, nadie ve la función. Ponerlo en un ambiente requiere aprobar la infraestructura.
+**Estado:** probado en local con estudios sintéticos. Encendido por defecto con Docker Compose. En Railway no está disponible hasta crear los servicios, que tienen costo de disco.
 
 ## Uso
 
@@ -80,8 +80,8 @@ Con 300 días al año son unos **630 GB por año** sin comprimir, más otro tant
 ## Probarlo en local
 
 ```sh
-# 1. En .env: IMAGENES_PACS_CLAVE (una cualquiera) e IMAGENES_INSTITUCION_ID.
-docker compose -f docker-compose.yml -f docker-compose.imagenes.yml up -d
+# 1. Levanta PLEXO con el PACS, el visor (http://localhost:8090) y la pasarela.
+docker compose up -d
 
 # 2. Generar un estudio sintético con los datos de un paciente ficticio.
 mkdir -p salida
@@ -93,18 +93,22 @@ Los archivos se cargan al PACS por su API REST (`POST /instances`) desde un cont
 
 ## Configuración
 
-| Variable | Para qué |
-|---|---|
-| `IMAGENES_INSTITUCION_ID` | Institución dueña del PACS. **Un PACS sirve a una sola** |
-| `IMAGENES_PACS_URL` | Raíz DICOMweb, solo alcanzable por el backend y la pasarela |
-| `IMAGENES_PACS_USUARIO`, `IMAGENES_PACS_CLAVE` | Credencial del PACS |
-| `IMAGENES_PACS_TIMEOUT` | Segundos de espera (4) |
-| `IMAGENES_VISOR_URL` | Dirección pública de la pasarela |
-| `IMAGENES_SESION_MINUTOS` | Duración del acceso (30) |
+En local no hace falta definir nada. En una instalación real, sí: la dirección del visor, la clave y la institución. `check --deploy` avisa (`plexo.W004`) si quedaron los valores de fábrica.
+
+| Variable | Para qué | Por defecto en Compose |
+|---|---|---|
+| `IMAGENES_INSTITUCION_ID` | Institución dueña del PACS. **Un PACS sirve a una sola** | La primera que se creó |
+| `IMAGENES_PACS_URL` | Raíz DICOMweb, solo alcanzable por el backend y la pasarela. **Vacía, apaga la función** | El Orthanc incluido |
+| `IMAGENES_PACS_USUARIO`, `IMAGENES_PACS_CLAVE` | Credencial del PACS | `plexo` / `plexo-local` |
+| `IMAGENES_PACS_TIMEOUT` | Segundos de espera | 4 |
+| `IMAGENES_VISOR_URL` | Dirección pública de la pasarela | `http://localhost:8090` |
+| `IMAGENES_SESION_MINUTOS` | Duración del acceso | 30 |
+
+Las demás instituciones no ven la función: compartir el PACS les mostraría estudios ajenos. Orthanc puede usar hasta 2 GB de memoria (`IMAGENES_PACS_MEMORIA`). Con `IMAGENES_PACS_URL=` los tres servicios siguen levantados, pero PLEXO no los usa.
 
 ## Decisiones pendientes
 
-- Aprobar dónde se instala, el disco, el respaldo y la retención.
+- Aprobar dónde se instala, el disco, el respaldo y la retención. El volumen `imagenes` no entra en los respaldos de PLEXO.
 - Cómo envían los equipos: el puerto DICOM de Orthanc tampoco se publica. Hay que definir la red entre los equipos y el PACS.
 - Si el hospital ya tiene un PACS, comprobar que ofrezca DICOMweb.
 

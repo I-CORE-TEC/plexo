@@ -26,6 +26,7 @@ services:
       # navegador lo recordaría para TODOS tus proyectos en localhost.
       DJANGO_HSTS_SECONDS: "${DJANGO_HSTS_SECONDS:-0}"
       CORS_ALLOWED_ORIGINS: http://localhost:8082,http://127.0.0.1:8082
+      IMAGENES_VISOR_URL: http://localhost:8092
       # Portal del paciente: RENAPER simulado y correos por la consola.
       PORTAL_URL_BASE: http://localhost:8082
       RENAPER_MODO: simulado
@@ -78,6 +79,10 @@ services:
   geografia:
     environment:
       ENTORNO: demo
+
+  pasarela-imagenes:
+    ports: !override
+      - "127.0.0.1:8092:8090"
 
   frontend:
     ports: !override

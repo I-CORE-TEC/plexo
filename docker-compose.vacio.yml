@@ -27,6 +27,7 @@ services:
       # navegador lo recordaría para TODOS tus proyectos en localhost.
       DJANGO_HSTS_SECONDS: "${DJANGO_HSTS_SECONDS:-0}"
       CORS_ALLOWED_ORIGINS: http://localhost:8081,http://127.0.0.1:8081
+      IMAGENES_VISOR_URL: http://localhost:8091
     # Expuesto además del frontend porque nginx no proxea /fhir/ y porque es
     # cómodo para mirar /api/docs/ mientras se aprende el modelo de datos.
     ports:
@@ -63,6 +64,10 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  pasarela-imagenes:
+    ports: !override
+      - "127.0.0.1:8091:8090"
 
   frontend:
     ports: !override

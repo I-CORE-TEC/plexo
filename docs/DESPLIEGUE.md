@@ -188,6 +188,11 @@ quedar en su valor de ejemplo:
 - [ ] **`SALUD_INTEGRACIONES_PERMITIDAS`** sólo con los hosts efectivamente
       autorizados. Viene vacía a propósito: la función está apagada hasta que
       infraestructura habilite cada host.
+- [ ] **Imágenes médicas (#516).** `docker-compose.yml` las trae encendidas. Definir
+      `IMAGENES_VISOR_URL` (dirección pública, con HTTPS), `IMAGENES_PACS_CLAVE` e
+      `IMAGENES_INSTITUCION_ID`. El volumen `imagenes` **no** entra en los respaldos
+      de PLEXO. Un despliegue sin compose (Railway) no las tiene hasta crear esos
+      servicios. Ver [la guía](funcionalidades/imagenes-medicas/README.md).
 - [ ] **Envíos POST de integraciones (#172 AUD-006).** Los POST salen después del
       commit del caso con un `Idempotency-Key` y los reintenta un worker: dejar
       corriendo `python manage.py procesar_integraciones` como proceso aparte
@@ -375,7 +380,7 @@ python manage.py check --deploy
 Tiene que salir limpio. Hay un test que lo corre, así que si algo se afloja se nota
 en CI.
 
-Con `ENTORNO=produccion`, `check --deploy` suma tres avisos propios (#188,
+Con `ENTORNO=produccion`, `check --deploy` suma cuatro avisos propios (#188,
 `backend/apps/auditoria/checks.py`):
 
 | Aviso | Cuándo aparece | Cómo se resuelve |
@@ -383,6 +388,7 @@ Con `ENTORNO=produccion`, `check --deploy` suma tres avisos propios (#188,
 | `plexo.W001` | El respaldo continuo no está prendido (`RESPALDO_CONTINUO` distinto de `1`): `/api/estado/` no vigila `wal_archivado`, `respaldo_base` ni `respaldo_archivos`. | Levantar con `docker-compose.respaldo.yml` (runbook §1.3). |
 | `plexo.W002` | `DJANGO_ALLOWED_HOSTS` sólo tiene hosts locales (`localhost`, `127.0.0.1`, `::1`, `backend`). | Poner el dominio real. |
 | `plexo.W003` | `CORS_ALLOWED_ORIGINS` está vacío o sólo tiene orígenes locales. | Poner el origen real del navegador. |
+| `plexo.W004` | Las imágenes médicas están encendidas y el visor apunta a `localhost`, el PACS usa la clave publicada en el repositorio o no se indicó la institución dueña. | Definir `IMAGENES_VISOR_URL`, `IMAGENES_PACS_CLAVE` e `IMAGENES_INSTITUCION_ID`, o apagarlas con `IMAGENES_PACS_URL=` vacía. |
 
 Sólo corren con `--deploy`, nunca al arrancar: el entorno local
 `docker-compose.vacio.yml` usa `ENTORNO=produccion` sobre http a propósito y

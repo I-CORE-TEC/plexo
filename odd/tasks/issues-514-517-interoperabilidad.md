@@ -18,6 +18,7 @@ Entrega: `exception-ok` (la persona dueña autorizó un único PR que excede el 
 - [x] T4 (S2, S3, S4) pantallas — en línea — f3b5958f
 - [x] T5 documentación, evidencia, verificación independiente, PR y comentarios
 - [x] T6 (S1-S4) segunda revisión realista: datos, pantallas y PR (L2) — en línea — b8237eaa, 9639f724, a744ac3b
+- [x] T7 (S3, S4) encendido por defecto (L3) — en línea
 
 Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes concurrentes).
 
@@ -40,3 +41,5 @@ Risk: item 2 (acceso a imágenes y credencial de prestadores) e item 4 (mensajes
 - 2026-12-28, verificación independiente de L2: dos defectos graves (`10*12/L` se mostraba mal; un rango con puntos de miles marcaba desvíos falsos) y tres menores, corregidos con pruebas. También se fijó un mismo orden de bloqueo entre recibir y confirmar varios; no se probó con carreras reales.
 - Reverificación de L2: el arreglo de los puntos de miles tomaba como dudosos rangos legítimos (pH, densidad urinaria). Corregido con pruebas; ese último ajuste no volvió a pasar por el verificador.
 - El CI sobre 95aa5782 falló en «Geografía aislada (#136)»: esa configuración de pruebas tiene su propia lista de aplicaciones y faltaban `laboratorio` e `imagenes`. Agregadas; los mismos comandos del CI pasan en local.
+- L3 (2026-12-29), pedido: «Veo que dice "lo que se conecta  con terceros nace apagado". Quiero cambiarlo, que por defecto venga encendido».
+- L3, resultado: `docker-compose.yml` incluye PACS, visor y pasarela, y reemplaza a `docker-compose.imagenes.yml`. Sin indicar institución, la dueña es la primera creada; no se comparte entre varias. HL7 ya estaba encendido: solo exige la credencial de cada laboratorio, que se mantiene. Railway no cambia: crear servicios tiene costo y requiere autorización.

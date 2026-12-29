@@ -2,7 +2,7 @@
 
 Los resultados de laboratorio se guardan como datos (análisis, valor, unidad y rango), no solo como un archivo adjunto. Entran de dos formas: los carga una persona o los envía el laboratorio por HL7 v2.
 
-**Estado:** la carga manual funciona sin configurar nada. La recepción automática está apagada hasta que se habilite un laboratorio; todavía no se probó con uno real.
+**Estado:** la carga manual funciona sin configurar nada. La recepción automática viene encendida: acepta mensajes de cada laboratorio desde que se le crea una credencial. Todavía no se probó con uno real.
 
 ## Quién hace qué
 
@@ -106,6 +106,8 @@ El código propio de un laboratorio se convierte a LOINC solo con una equivalenc
 Se aceptan números con punto o con coma decimal, y con `<`, `<=`, `>` o `>=`. Un valor como `1,234` puede ser 1,234 o 1234: se guarda como texto, sin gráfico ni marca de rango. Lo mismo pasa si el valor y su rango parecen llevar puntos de miles (`250.000`, rango `150.000 - 450.000`): se muestran como llegaron y solo vale la marca que mandó el laboratorio.
 
 ### Habilitar un laboratorio
+
+No hay nada que encender. La credencial no se puede omitir: sin ella, cualquiera podría escribir resultados en una historia clínica.
 
 1. En el Admin, crear el **prestador de laboratorio**. La credencial se muestra una sola vez.
 2. Agregar la **habilitación** de cada institución, con el código que el laboratorio envía en `MSH-6`.
