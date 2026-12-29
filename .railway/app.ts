@@ -77,7 +77,14 @@ export default defineRailway((ctx) => {
       healthcheckTimeout: 240,
       restartPolicyMaxRetries: 4,
     },
-    env: preserved(API_VARIABLES),
+    env: {
+      ...preserved(API_VARIABLES),
+      // Medical imaging (#516); the services are in imagenes.ts.
+      IMAGENES_PACS_URL: `http://${entorno.prefijo}-orthanc.railway.internal:8042/dicom-web`,
+      IMAGENES_PACS_USUARIO: "plexo",
+      IMAGENES_PACS_CLAVE: `\${{${entorno.prefijo}-orthanc.IMAGENES_PACS_CLAVE}}`,
+      IMAGENES_VISOR_URL: `https://\${{${entorno.prefijo}-pasarela-imagenes.RAILWAY_PUBLIC_DOMAIN}}`,
+    },
   });
 
   const web = service(`${entorno.prefijo}-web`, {

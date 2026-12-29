@@ -4,7 +4,9 @@
 # antes de cada una le pregunta a PLEXO si esa cookie puede verlo. La credencial
 # del PACS se agrega acá: nunca llega al navegador.
 
-resolver 127.0.0.11 valid=30s;
+# El DNS lo toma del contenedor (NGINX_ENTRYPOINT_LOCAL_RESOLVERS). Sin IPv6:
+# gunicorn y Orthanc escuchan sólo en IPv4.
+resolver ${NGINX_LOCAL_RESOLVERS} valid=30s ipv6=off;
 
 # Diez segundos de memoria por cookie y estudio: abrir una tomografía son cientos
 # de pedidos. Es también lo máximo que tarda en cortar un permiso retirado.
@@ -25,9 +27,9 @@ server {
     access_log /dev/stdout pasarela;
     merge_slashes on;
 
-    set $plexo http://backend:8000;
-    set $pacs http://orthanc:8042;
-    set $visor http://visor:80;
+    set $plexo ${PLEXO_URL};
+    set $pacs ${PACS_URL};
+    set $visor ${VISOR_URL};
 
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;
@@ -38,7 +40,7 @@ server {
     location = /abrir {
         limit_except GET { deny all; }
         proxy_pass $plexo/api/visor/canje/$is_args$args;
-        proxy_set_header Host localhost;
+        proxy_set_header Host ${PLEXO_HOST};
         # Tramo interno: sin esto PLEXO redirigiría a https.
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For $remote_addr;
@@ -51,7 +53,7 @@ server {
         proxy_method GET;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
-        proxy_set_header Host localhost;
+        proxy_set_header Host ${PLEXO_HOST};
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Estudio-Uid $uid;
         proxy_set_header Authorization "";

@@ -334,6 +334,7 @@ services:
     restart: unless-stopped
     environment:
       IMAGENES_PACS_CLAVE: ${IMAGENES_PACS_CLAVE:-plexo-local}
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
     volumes:
       - ./infra/imagenes/pasarela.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./infra/imagenes/pacs.inc.template:/etc/nginx/templates/pacs.inc.template:ro
