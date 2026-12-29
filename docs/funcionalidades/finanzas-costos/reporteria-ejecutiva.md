@@ -27,6 +27,8 @@ mientras que el de gastos y pagos usa **concepto de gasto**.
 | Cobros netos | Cobros aprobados − reintegros de cobros aprobados, por fecha efectiva | Movimientos de cuentas por cobrar, incluidos reintegros |
 | Pagos netos | Pagos aprobados − reintegros de pagos aprobados, por fecha efectiva | Movimientos de cuentas por pagar, incluidos reintegros |
 | Diferencia | Cobros netos − pagos netos | Todos los movimientos aprobados del período; no es disponibilidad ni rentabilidad |
+| Disponibilidad (sin actividad) | Saldo aprobado cuyo reparto vigente quedó sin actividad acreditada, por mes económico | Ya está incluida en el aprobado; abre los repartos «Sin actividad» de ese mes |
+| Pagos por contraparte | Pagos netos agrupados por el nombre escrito en cada cuenta por pagar | Suma áreas y conceptos dentro del filtro; abre exactamente esos movimientos |
 | Variación | Actual − anterior; porcentaje = diferencia / anterior × 100 | Porcentaje sólo con base anterior positiva y registros en ambos períodos; sin inflación |
 | Área × prestación × financiador | Obligación → distribución de cobertura o resolución → reserva → financiador/prestación | Relaciones 1:1 desde la obligación; nunca una unión con todas las reservas de la atención |
 
@@ -52,9 +54,21 @@ porcentaje de cobertura hospitalaria sin un universo verificable.
 
 **Disponibilidad (#37).** El resumen operativo de gastos separa la *disponibilidad*
 (gastos aprobados cuyo reparto vigente quedó sin actividad acreditada) de «sin
-distribuir». Invariante: aprobado = distribuido + disponibilidad + sin distribuir. La
-comparativa incluye la nueva medida; los reportes ejecutivos y el PDF no la
-muestran todavía.
+distribuir». Invariante: aprobado = distribuido + disponibilidad + sin distribuir. Los
+reportes ejecutivos y el PDF la muestran para el mes elegido y el de comparación (#39).
+Mientras el reparto se recalcula dice «Actualización pendiente», nunca cero. No es
+dinero en caja.
+
+**Pagos por contraparte (#39).** Es el tercer desglose de «Detalle de pagos y cobros», en
+pantalla y en el PDF. `comparativa` agrega `contrapartes`; `agrupaciones` no cambia.
+
+- El sistema no tiene un padrón de proveedores. Se agrupa por el texto registrado, sin
+  unificar: el mismo proveedor escrito de dos formas ocupa dos filas, y dos con el mismo nombre
+  comparten una. La referencia no separa filas: identifica la factura.
+- Sólo incluye pagos. En un cobro ese texto puede nombrar a un paciente y no identifica al
+  pagador, que sigue saliendo del vínculo de cobertura.
+- La búsqueda del desglose ignora mayúsculas, tildes y espacios en los bordes.
+- `movimientos-dinero` acepta `reporte_contraparte`, limitado a cuentas por pagar.
 
 Los nombres de las dimensiones son etiquetas actuales del catálogo. Renombrar un
 concepto no divide sus importes en grupos con un mismo enlace; el detalle conserva
@@ -278,10 +292,11 @@ no aceptación funcional humana ni prueba de los escenarios pendientes de entorn
 
 Decisión del titular (#39): «Categoría aparte con valor de referencia». Las donaciones
 se registran en un modelo propio (`Donacion`) y los reportes las informan en una línea
-aparte, «Donaciones (valor de referencia)», con total y cantidad por período. Nunca
-integran Gastos aprobados, Por aprobar, repartos ni costos, ni los PDF/CSV por área y
-concepto. `GET /api/reportes-finanzas/` y `/comparativa/` devuelven
-`donaciones: {total, cantidad, moneda, nota}` por período. Detalle en
+aparte, «Donaciones (valor de referencia)», con total, cantidad y cuántas no tienen valor
+conocido, por período. Nunca
+integran Gastos aprobados, Por aprobar, repartos ni costos, ni las tablas PDF/CSV por área y
+concepto. El PDF las informa en una línea aparte del resumen de gastos. `GET /api/reportes-finanzas/` y `/comparativa/` devuelven
+`donaciones: {total, cantidad, sin_valor, moneda, nota}` por período. Detalle en
 [README](README.md#donaciones-valor-de-referencia).
 
 ## Volumen y latencia (#39)
@@ -338,8 +353,8 @@ en el servidor de destino y con varios usuarios a la vez.
 - El cálculo recorre un máximo de 13 meses (12 de serie y uno de comparación).
   La cantidad de grupos no tiene un límite artificial que omita fuentes. No hay
   un SLA de latencia; ver la medición en [Volumen y latencia](#volumen-y-latencia-39).
-- Costos integrados por paciente/profesional, disponibilidad y donaciones siguen
-  requiriendo fuentes y atribuciones válidas: este PR no cierra toda la épica #39.
+- El costo por caso o paciente es parcial: suma lo conocido y no lo llama total. Ver
+  [Costo de todo un caso o paciente](README.md#costo-de-todo-un-caso-o-paciente-39).
 - La auditoría CSS global detecta `text-2xl` y `max-w-sm` en
   `CoberturasHospital.jsx`, ya presentes en la base `0c15551`; quedan fuera del diff.
 - Reversión: revertir el cambio de aplicación. No hay esquema ni datos de negocio

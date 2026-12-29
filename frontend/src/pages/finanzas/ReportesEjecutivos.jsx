@@ -2,15 +2,17 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
-import { importeARS } from "@/api/finanzas";
+import { cantidadDonaciones, importeARS, importeDonaciones } from "@/api/finanzas";
 import { query } from "@/api/queries";
 import { Ayuda, Badge, Button, Card, Input, Modal, Select, Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { EstadoError, EstadoVacio } from "@/components/ui/estados";
 import { fechaHora } from "@/lib/format";
+import { normalizar } from "@/lib/opcionesSelect";
 import { RespaldoGrafico } from "./ResumenFinanzas";
 import { DetalleCuenta, MovimientosPeriodo } from "./DineroFinanzas";
 import { filtroAreaDinero } from "./dinero";
+import { DESGLOSES_DINERO, importeInforme } from "./reportes";
 import TablaAgregadaFinanzas from "./TablaAgregadaFinanzas";
 import { AyudaFinanzas, FiltrosActivos } from "./ControlesFinanzas";
 
@@ -35,7 +37,7 @@ function Grafico({ children, identificador }) {
 
 function Indicador({ titulo, campo, reporte, onAbrir }) {
   const a = reporte.actual, b = reporte.anterior;
-  const valor = (fila) => disponible(fila) ? importeARS(fila[campo]) : "Sin registros";
+  const valor = (fila) => disponible(fila) ? importeInforme(fila[campo]) : "Sin registros";
   return <Card className="finance-report-metric">
     <h3>{titulo}</h3>
     <button className="finance-report-amount" onClick={() => onAbrir(a, campo)} aria-label={`Ver ${titulo.toLowerCase()} de ${a.periodo_economico.slice(0, 7)}`}>{valor(a)}</button>
@@ -69,7 +71,19 @@ function Consulta({ consulta, children }) {
   return children(consulta.data);
 }
 
-export default function ReportesEjecutivos({ institucion, permisos, mes, area, areaNombre, onGastos }) {
+const SVG_GRAFICO = ".recharts-wrapper > svg.recharts-surface";
+
+// Los datos llegan antes de que se dibujen los gráficos. Quien descarga enseguida
+// espera un momento; si un gráfico no aparece, el generador informa el error.
+async function graficosDibujados(raiz, limite = 10000) {
+  const fin = Date.now() + limite;
+  while (raiz?.isConnected && Date.now() < fin
+    && [...raiz.querySelectorAll("[data-reporte-grafico]")].some((el) => !el.querySelector(SVG_GRAFICO))) {
+    await new Promise((resolver) => setTimeout(resolver, 100));
+  }
+}
+
+export default function ReportesEjecutivos({ institucion, permisos, mes, area, areaNombre, onGastos, onRepartos }) {
   const [, setSearchParams] = useSearchParams();
   const [comparar, setComparar] = useState("mes_anterior");
   const [meses, setMeses] = useState(6);
@@ -99,14 +113,15 @@ export default function ReportesEjecutivos({ institucion, permisos, mes, area, a
       setErrorPdf("Corregí los filtros de importe antes de descargar el reporte.");
       return;
     }
-    // Congelar datos, selección y SVG juntos, antes de cargar el generador.
-    const graficos = Object.fromEntries([...seccion.current.querySelectorAll("[data-reporte-grafico]")].map((el) => {
-      const svg = el.querySelector(".recharts-wrapper > svg.recharts-surface");
+    setExportando(true);
+    await graficosDibujados(seccion.current);
+    // Congelar los SVG antes de cargar el generador; datos y tablas ya lo están.
+    const graficos = !seccion.current ? {} : Object.fromEntries([...seccion.current.querySelectorAll("[data-reporte-grafico]")].map((el) => {
+      const svg = el.querySelector(SVG_GRAFICO);
       return [el.dataset.reporteGrafico, svg?.cloneNode(true)];
     }));
     const instantanea = { institucion: institucion.nombre, mes, area: areaNombre, meses, tipo, busqueda, tablas, graficos,
       gastos: permisos.tiene("ver_gastos") ? gastos.data : null, dinero: permisos.tiene("ver_dinero") ? dinero.data : null };
-    setExportando(true);
     try {
       const { descargarReportePdf } = await import("./reportePdf");
       await descargarReportePdf(instantanea);
@@ -117,6 +132,7 @@ export default function ReportesEjecutivos({ institucion, permisos, mes, area, a
     }
   }
   const abrirGasto = (fila, campo, grupo = null) => onGastos(grupo, campo === "pendientes_aprobacion" ? "pendiente_aprobacion" : "aprobado", fila.periodo_economico, false);
+  const abrirDisponibilidad = (fila) => onRepartos("sin_actividad", null, fila.periodo_economico);
   function abrirControles(fila) {
     setSearchParams((previos) => {
       const siguientes = new URLSearchParams(previos);
@@ -140,22 +156,22 @@ export default function ReportesEjecutivos({ institucion, permisos, mes, area, a
       ...(grupo ? grupo.filtros : filtroAreaDinero(area)), estado: campo === "pendientes" ? "pendiente_aprobacion" : "aprobado" };
     if (campo === "cobros_netos") contexto.tipo_cuenta = "cobrar";
     if (campo === "pagos_netos") contexto.tipo_cuenta = "pagar";
-    setDetalle({ filtros: contexto, titulo: grupo ? `${grupo.area_nombre} · ${grupo.concepto_nombre} · ${grupo.pagador_nombre}` : "Movimientos que explican el importe", periodo: fila.periodo_economico.slice(0, 7) });
+    setDetalle({ filtros: contexto, titulo: grupo?.contraparte_nombre ? grupo.contraparte_nombre : grupo ? `${grupo.area_nombre} · ${grupo.concepto_nombre} · ${grupo.pagador_nombre}` : "Movimientos que explican el importe", periodo: fila.periodo_economico.slice(0, 7) });
   }
   return <section ref={seccion} className="finance-report" aria-label="Reportes ejecutivos">
     <header className="finance-report-heading">
-      <div className="flex items-center gap-2"><h2 className="font-semibold">Comparación de períodos</h2><AyudaFinanzas titulo="Cómo leer los reportes"><p>Los importes están en pesos argentinos, sin ajuste por inflación. Se compara el mes elegido con el anterior o con el mismo mes del año anterior.</p><p>La variación es actual menos anterior. Sólo se calcula un porcentaje si ambos períodos tienen registros y la base anterior es positiva. Una suba o baja no indica por sí sola una mejora.</p><p>Gastos y movimientos de dinero son magnitudes diferentes: no se suman. El informe incluye sólo fuentes registradas dentro de tus permisos; no representa el costo total, la rentabilidad ni la disponibilidad del hospital.</p><p>Las cifras abren sus fuentes. Son consultas en vivo: nuevas cargas o aprobaciones pueden cambiar el detalle.</p></AyudaFinanzas></div>
+      <div className="flex items-center gap-2"><h2 className="font-semibold">Comparación de períodos</h2><AyudaFinanzas titulo="Cómo leer los reportes"><p>Los importes están en pesos argentinos, sin ajuste por inflación. Se compara el mes elegido con el anterior o con el mismo mes del año anterior.</p><p>La variación es actual menos anterior. Sólo se calcula un porcentaje si ambos períodos tienen registros y la base anterior es positiva. Una suba o baja no indica por sí sola una mejora.</p><p>Gastos y movimientos de dinero son magnitudes diferentes: no se suman. El informe incluye sólo fuentes registradas dentro de tus permisos; no representa el costo total, la rentabilidad ni el dinero disponible del hospital.</p><p>Las cifras abren sus fuentes. Son consultas en vivo: nuevas cargas o aprobaciones pueden cambiar el detalle.</p></AyudaFinanzas></div>
       <div className="finance-report-tools"><Select aria-label="Comparar período" value={comparar} onChange={(e) => setComparar(e.target.value)}><option value="mes_anterior">Mes anterior</option><option value="anio_anterior">Mismo mes del año anterior</option></Select><Select aria-label="Trayectoria" value={meses} onChange={(e) => setMeses(Number(e.target.value))}><option value="6">6 meses</option><option value="12">12 meses</option></Select><Button variant="secondary" onClick={descargarPdf} disabled={!listoParaPdf || exportando} aria-busy={exportando}><Icon name="download" size={16} />{exportando ? "Preparando PDF…" : "Descargar PDF"}</Button><AyudaFinanzas titulo="Qué incluye el PDF"><p>Los gráficos, los totales y todas las filas que cumplen los filtros de cada tabla, aunque estén en otra página o el detalle mensual esté cerrado. Se conserva el orden seleccionado.</p><p>Los filtros de tabla no modifican los gráficos ni los totales. El PDF identifica los períodos, el alcance y la fecha de consulta. Se descarga sólo cuando las consultas autorizadas están completas.</p></AyudaFinanzas></div>
     </header>
     {errorPdf && <p role="alert" className="text-sm text-badge-error-fg">{errorPdf}</p>}
     <div className="finance-report-columns">
     {permisos.tiene("ver_gastos") ? <Consulta consulta={gastos}>{(d) => <section aria-label="Informe de gastos" className="finance-report-section">
-      <div className="finance-report-section-title"><div><h2>Gastos</h2><p>Mes económico · {d.actual.periodo_economico.slice(0, 7)} / {d.anterior.periodo_economico.slice(0, 7)}</p></div><div className="flex items-center gap-2">{d.actual.mes_abierto && <Badge tone="amber">Mes abierto</Badge>}<AyudaFinanzas titulo="Importes y pendientes de gastos"><p>El aprobado incluye los ajustes aprobados y lo distribuido entre atenciones. Los ajustes por aprobar no modifican ese importe. Durante el procesamiento, la distribución no está disponible.</p><p>Un mes abierto puede mostrar una baja aparente frente a uno cerrado. Terminar el mes o completar sus controles no garantiza que toda la carga esté registrada. Sin controles configurados no se puede verificar su completitud.</p><p>Los pendientes de ambos períodos abren el calendario correspondiente. Cada importe abre sus gastos, incluidos los que no tienen control mensual.</p></AyudaFinanzas></div></div>
-      <div className="finance-report-metrics finance-report-metrics-two"><Indicador titulo="Gastos aprobados" campo="aprobados" reporte={d} onAbrir={abrirGasto} /><Indicador titulo="Gastos por aprobar" campo="pendientes_aprobacion" reporte={d} onAbrir={abrirGasto} /></div>
-      {d.actual.donaciones && <p className="finance-report-note" data-testid="donaciones-ejecutivo">Donaciones (valor de referencia): {importeARS(d.actual.donaciones.total)} en {d.actual.donaciones.cantidad} {d.actual.donaciones.cantidad === 1 ? "donación" : "donaciones"} · período anterior {importeARS(d.anterior.donaciones?.total ?? "0.00")}. No es gasto ni se suma a los gastos de arriba.</p>}
+      <div className="finance-report-section-title"><div><h2>Gastos</h2><p>Mes económico · {d.actual.periodo_economico.slice(0, 7)} / {d.anterior.periodo_economico.slice(0, 7)}</p></div><div className="flex items-center gap-2">{d.actual.mes_abierto && <Badge tone="amber">Mes abierto</Badge>}<AyudaFinanzas titulo="Importes y pendientes de gastos"><p>El aprobado incluye los ajustes aprobados y lo distribuido entre atenciones. Los ajustes por aprobar no modifican ese importe. Durante el procesamiento, la distribución no está disponible.</p><p>La disponibilidad es la parte del aprobado cuya área no tuvo atenciones en el mes. Ya está incluida en el aprobado: no se suma ni es dinero en caja.</p><p>Un mes abierto puede mostrar una baja aparente frente a uno cerrado. Terminar el mes o completar sus controles no garantiza que toda la carga esté registrada. Sin controles configurados no se puede verificar su completitud.</p><p>Los pendientes de ambos períodos abren el calendario correspondiente. Cada importe abre sus gastos, incluidos los que no tienen control mensual.</p></AyudaFinanzas></div></div>
+      <div className="finance-report-metrics"><Indicador titulo="Gastos aprobados" campo="aprobados" reporte={d} onAbrir={abrirGasto} /><Indicador titulo="Gastos por aprobar" campo="pendientes_aprobacion" reporte={d} onAbrir={abrirGasto} /><Indicador titulo="Disponibilidad (sin actividad)" campo="disponibilidad" reporte={d} onAbrir={abrirDisponibilidad} /></div>
+      {d.actual.donaciones && <p className="finance-report-note" data-testid="donaciones-ejecutivo">Donaciones (valor de referencia): {importeDonaciones(d.actual.donaciones)} en {cantidadDonaciones(d.actual.donaciones)} · período anterior: {importeDonaciones(d.anterior.donaciones)} en {cantidadDonaciones(d.anterior.donaciones)}. No es gasto ni se suma a los gastos de arriba.</p>}
       <div className="finance-report-status" role="status">{[d.actual, d.anterior].map((fila) => <span key={fila.periodo_economico}>
         <strong>{fila.periodo_economico.slice(0, 7)}:</strong>{" "}{!fila.controles ? "Sin controles configurados" : fila.controles_sin_completar > 0 ? <button className="finance-report-link" onClick={() => abrirControles(fila)}>{fila.controles_sin_completar} {fila.controles_sin_completar === 1 ? "control pendiente" : "controles pendientes"} de carga · revisar</button> : "Controles sin pendientes"}
-      </span>)}{d.actual.ajustes_pendientes > 0 && <button className="finance-report-link" onClick={() => abrirGasto(d.actual, "aprobados")}>{d.actual.ajustes_pendientes} ajustes por aprobar · revisar gastos</button>}{d.actual.actualizando && <Badge tone="amber">Distribución en actualización</Badge>}</div>
+      </span>)}{d.actual.ajustes_pendientes > 0 && <button className="finance-report-link" onClick={() => abrirGasto(d.actual, "aprobados")}>{d.actual.ajustes_pendientes} {d.actual.ajustes_pendientes === 1 ? "ajuste" : "ajustes"} por aprobar · revisar gastos</button>}{d.actual.actualizando && <Badge tone="amber">Distribución en actualización</Badge>}</div>
       <SerieMensual reporte={d} medidas={medidasGastos} onAbrir={abrirGasto} exportacion={exportacion} />
       <Card className="finance-report-panel finance-report-charts">
         <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Gastos por área y concepto · ARS</h3><AyudaFinanzas titulo="Cómo comparar los grupos de gastos"><p>Se muestran hasta ocho grupos con mayor gasto aprobado actual. Las barras comparan ambos períodos en la misma escala.</p><p>La tabla incluye todos los grupos. Sus filtros y orden no cambian los gráficos ni los totales. Cada importe abre los gastos del área, concepto y mes seleccionados.</p></AyudaFinanzas></div>
@@ -175,25 +191,32 @@ export default function ReportesEjecutivos({ institucion, permisos, mes, area, a
       <p className="finance-report-cut">Consultado {fechaHora(d.calculado_en)}</p>
     </section>}</Consulta> : <p className="finance-report-scope">Los gastos no están incluidos en tu acceso. No se representan como cero.</p>}
     {permisos.tiene("ver_dinero") ? <Consulta consulta={dinero}>{(d) => {
-      const grupos = d.agrupaciones.filter((g) => g.filtros.tipo_cuenta === tipo && `${g.area_nombre} ${g.concepto_nombre} ${g.pagador_nombre}`.toLocaleLowerCase("es").includes(busqueda.toLocaleLowerCase("es")));
+      const porContraparte = tipo === "contraparte";
+      const campoNeto = tipo === "cobrar" ? "cobros_netos" : "pagos_netos";
+      const grupos = (porContraparte ? d.contrapartes || [] : d.agrupaciones.filter((g) => g.filtros.tipo_cuenta === tipo))
+        .filter((g) => normalizar(porContraparte ? g.contraparte_nombre : `${g.area_nombre} ${g.concepto_nombre} ${g.pagador_nombre}`).includes(normalizar(busqueda)));
       return <section aria-label="Informe de dinero" className="finance-report-section">
         <div className="finance-report-section-title"><div><h2>Pagos y cobros</h2><p>Fecha efectiva · {d.actual.fecha_desde} al {d.actual.fecha_hasta}</p></div><div className="flex items-center gap-2">{d.actual.mes_abierto && <Badge tone="amber">Mes abierto</Badge>}<AyudaFinanzas titulo="Importes y pendientes de dinero"><p>Cobros y pagos netos de devoluciones, según la fecha efectiva de cada movimiento. La diferencia es cobros menos pagos: no es saldo disponible ni rentabilidad.</p><p>Los movimientos por aprobar se consultan aparte y están excluidos de los totales. Un mes abierto se compara de forma provisional.</p><p>Las cifras abren movimientos, luego su cuenta y origen. Las cuentas pueden pertenecer a otro mes económico.</p></AyudaFinanzas></div></div>
         <div className="finance-report-metrics">{[...medidasDinero, ["diferencia", "Diferencia del período"]].map(([campo, titulo]) => <Indicador key={campo} titulo={titulo} campo={campo} reporte={d} onAbrir={abrirDinero} />)}</div>
-        <div className="finance-report-status"><button className="finance-report-link" onClick={() => abrirDinero(d.actual, "pendientes")}>{d.actual.por_aprobar.cantidad} movimientos por aprobar</button></div>
+        <div className="finance-report-status"><button className="finance-report-link" onClick={() => abrirDinero(d.actual, "pendientes")}>{d.actual.por_aprobar.cantidad} {d.actual.por_aprobar.cantidad === 1 ? "movimiento" : "movimientos"} por aprobar</button></div>
         <SerieMensual reporte={d} medidas={medidasDinero} onAbrir={abrirDinero} exportacion={exportacion} />
-        <Card className="finance-report-panel"><div className="finance-report-table-heading"><div className="flex items-center gap-2"><h3 className="font-semibold">Detalle de pagos y cobros</h3><AyudaFinanzas titulo="Cómo se agrupa el dinero"><p>Cobros por área, prestación y financiador; pagos por área y concepto de gasto. Los copagos se muestran a nombre del paciente.</p><p>El financiador proviene del vínculo de cobertura de la cuenta, no de coincidencias de nombres. Sin ese vínculo, queda sin identificar.</p><p>La búsqueda y el tipo de movimiento filtran esta tabla, no los totales del informe. Cada importe abre sus movimientos.</p></AyudaFinanzas></div><div className="finance-report-tools"><Select aria-label="Desglose de dinero" value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="cobrar">Cobros por financiador</option><option value="pagar">Pagos por concepto</option></Select><Input aria-label="Buscar en desglose" placeholder="Buscar área, prestación, financiador…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></div></div>
+        <Card className="finance-report-panel"><div className="finance-report-table-heading"><div className="flex items-center gap-2"><h3 className="font-semibold">Detalle de pagos y cobros</h3><AyudaFinanzas titulo="Cómo se agrupa el dinero"><p>Cobros por área, prestación y financiador; pagos por área y concepto de gasto. Los copagos se muestran a nombre del paciente.</p><p>El financiador proviene del vínculo de cobertura de la cuenta, no de coincidencias de nombres. Sin ese vínculo, queda sin identificar.</p><p>Los pagos por contraparte usan el nombre escrito en cada cuenta y suman sus facturas. Un mismo proveedor escrito de dos formas ocupa dos filas.</p><p>La búsqueda y el tipo de movimiento filtran esta tabla, no los totales del informe. Cada importe abre sus movimientos.</p></AyudaFinanzas></div><div className="finance-report-tools"><Select aria-label="Desglose de dinero" value={tipo} onChange={(e) => setTipo(e.target.value)}>{Object.entries(DESGLOSES_DINERO).map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}</Select><Input aria-label="Buscar en desglose" placeholder={porContraparte ? "Buscar contraparte…" : "Buscar área, prestación, financiador…"} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></div></div>
           <FiltrosActivos filtros={{ valores: { search: busqueda }, cambiar: ({ search }) => setBusqueda(search || "") }} definiciones={[{ key: "search", label: "Buscar en desglose" }]} />
-          <TablaAgregadaFinanzas exportacion={exportacion} clave={`reporte_grupos_${tipo}`} titulo="Desglose de dinero por área, concepto y financiador"
+          <TablaAgregadaFinanzas exportacion={exportacion} clave={`reporte_grupos_${tipo}`} titulo={porContraparte ? "Pagos por contraparte" : "Desglose de dinero por área, concepto y financiador"}
             contexto={`Fecha efectiva: ${d.actual.fecha_desde} al ${d.actual.fecha_hasta}`}
             filas={grupos.map((g) => ({ ...g, id: JSON.stringify(g.filtros) }))} vacio={{ titulo: "Sin movimientos para este desglose", detalle: "Revisá el tipo de movimiento y los filtros." }}
             columnas={[
+              ...(porContraparte ? [
+                { key: "contraparte_nombre", label: "Contraparte", render: (g) => <strong>{g.contraparte_nombre}</strong> },
+              ] : [
               { key: "area_concepto", label: "Área / concepto", valor: (g) => `${g.area_nombre} ${g.concepto_nombre}`, render: (g) => <><strong>{g.concepto_nombre}</strong><p className="text-texto-debil">{g.area_nombre}</p></> },
               { key: "pagador_nombre", label: tipo === "cobrar" ? "Responsable del pago" : "Destino" },
-              { key: "neto", label: "Neto confirmado", numerica: true, valor: (g) => g.cantidad_movimientos ? g[tipo === "cobrar" ? "cobros_netos" : "pagos_netos"] : null,
-                exportar: (g) => g.cantidad_movimientos ? importeARS(g[tipo === "cobrar" ? "cobros_netos" : "pagos_netos"]) : "Sin movimientos aprobados",
-                render: (g) => <button className="finance-report-link" onClick={() => abrirDinero(d.actual, tipo === "cobrar" ? "cobros_netos" : "pagos_netos", g)}>{g.cantidad_movimientos ? importeARS(g[tipo === "cobrar" ? "cobros_netos" : "pagos_netos"]) : "Sin movimientos aprobados"}</button> },
+              ]),
+              { key: "neto", label: "Neto confirmado", numerica: true, valor: (g) => g.cantidad_movimientos ? g[campoNeto] : null,
+                exportar: (g) => g.cantidad_movimientos ? importeARS(g[campoNeto]) : "Sin movimientos aprobados",
+                render: (g) => <button className="finance-report-link" onClick={() => abrirDinero(d.actual, campoNeto, g)}>{g.cantidad_movimientos ? importeARS(g[campoNeto]) : "Sin movimientos aprobados"}</button> },
               { key: "pendientes", label: "Por aprobar", numerica: true, valor: (g) => g.por_aprobar.cantidad,
-                render: (g) => <button className="finance-report-link" onClick={() => abrirDinero(d.actual, "pendientes", g)}>{g.por_aprobar.cantidad} registros</button> },
+                render: (g) => <button className="finance-report-link" onClick={() => abrirDinero(d.actual, "pendientes", g)}>{g.por_aprobar.cantidad} {g.por_aprobar.cantidad === 1 ? "registro" : "registros"}</button> },
             ]} />
         </Card><p className="finance-report-cut">Consultado {fechaHora(d.calculado_en)}</p>
       </section>;

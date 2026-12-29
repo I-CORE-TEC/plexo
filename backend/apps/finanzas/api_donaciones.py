@@ -21,11 +21,16 @@ class DonacionSerializer(serializers.ModelSerializer):
             "donante", "descripcion", "registrado_por", "registrado",
         ]
         read_only_fields = ["id", "moneda", "registrado_por", "registrado"]
+        # Desconocido se declara con null: omitirlo sigue siendo un error de carga.
+        extra_kwargs = {"valor_referencia": {"required": True, "allow_null": True}}
 
     def validate(self, attrs):
         if attrs["periodo_economico"].day != 1:
             raise serializers.ValidationError({"periodo_economico": "Indicá el primer día del mes económico."})
-        if attrs["valor_referencia"] <= 0:
+        if attrs["valor_referencia"] is None and self.initial_data.get("valor_referencia") is not None:
+            # DRF convierte un texto vacío en null: un campo sin completar no declara nada.
+            raise serializers.ValidationError({"valor_referencia": "Indicá el valor de referencia o declará que no se conoce."})
+        if attrs["valor_referencia"] is not None and attrs["valor_referencia"] <= 0:
             raise serializers.ValidationError({"valor_referencia": "El valor de referencia debe ser mayor que cero."})
         if not attrs["donante"].strip():
             raise serializers.ValidationError({"donante": "Indicá quién donó."})

@@ -121,6 +121,8 @@ class FiltrosDesglose(serializers.Serializer):
     reporte_financiador = serializers.RegexField(r"^(null|[1-9][0-9]*)$", required=False)
     reporte_prestacion = serializers.RegexField(r"^(null|[1-9][0-9]*)$", required=False)
     reporte_concepto = serializers.RegexField(r"^(null|[1-9][0-9]*)$", required=False)
+    # Texto registrado, comparado tal cual: "null" puede ser un nombre real.
+    reporte_contraparte = serializers.CharField(max_length=160, trim_whitespace=False, required=False)
 
 
 def filtrar_desglose(fuentes, parametros):
@@ -129,6 +131,10 @@ def filtrar_desglose(fuentes, parametros):
     datos = entrada.validated_data
     if "tipo_cuenta" in datos:
         fuentes = fuentes.filter(obligacion__tipo=datos.pop("tipo_cuenta"))
+    contraparte = datos.pop("reporte_contraparte", None)
+    if contraparte is not None:
+        # Sólo pagos: en un cobro ese texto puede nombrar a un paciente.
+        fuentes = fuentes.filter(obligacion__tipo="pagar", obligacion__contraparte_nombre=contraparte)
     if datos:
         fuentes = dimensiones_dinero(fuentes)
         for nombre, valor in datos.items():
@@ -161,3 +167,24 @@ def desglosar_dinero(fuentes, institucion):
             "filtros": filtros, **importes,
         })
     return sorted(resultado, key=lambda g: (g["area_nombre"], g["concepto_nombre"], g["pagador_nombre"], str(g["filtros"]))), resumen, auditoria
+
+
+def pagos_por_contraparte(fuentes, institucion, ctx):
+    """Pagos por el nombre registrado en cada cuenta por pagar.
+
+    No hay un padrón de proveedores: dos escrituras distintas son dos filas. La
+    referencia no separa, porque identifica la factura y no a quien cobra. Los
+    cobros no participan.
+    """
+    nombre = "obligacion__contraparte_nombre"
+    grupos = defaultdict(list)
+    for fila in fuentes.filter(obligacion__tipo="pagar").order_by().values(
+        nombre, "tipo", "estado", "obligacion__tipo", "obligacion__area_id", "obligacion__sensible", "obligacion__periodo_economico",
+    ).annotate(importe=Sum("importe"), excedente=Sum("excedente"), cantidad=Count("id")):
+        grupos[fila[nombre]].append(fila)
+    ambito = {"area": ctx["area"]} if ctx.get("area") else {"area_sin_asignar": True} if ctx.get("area_sin_asignar") else {}
+    return [{
+        "contraparte_nombre": contraparte,
+        "filtros": {"tipo_cuenta": "pagar", "reporte_contraparte": contraparte, **ambito},
+        **resumir_agrupaciones(filas, institucion)[0],
+    } for contraparte, filas in sorted(grupos.items())]

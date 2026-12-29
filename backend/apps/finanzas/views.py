@@ -13,9 +13,12 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
 from apps.auditoria.mixins import AuditaLecturaClinica
+from apps.auditoria.models import AccesoClinico
+from apps.casos.models import Caso
 from apps.common import BaseModelViewSet, tiene_capacidad
 from apps.accounts.models import Membresia
 from apps.flujos.models import Nodo, VersionFlujo
+from apps.registros.models import Ciudadano
 
 from .models import (
     AjusteCosto,
@@ -27,13 +30,14 @@ from .models import (
     ExpectativaGasto,
     Gasto,
     HechoAtencionCosteable,
+    HechoCosteableOperativo,
     ObligacionFinanciera,
     PendienteCosteo,
     Prestacion,
     TrabajoReparto,
     ValorComponente,
 )
-from .permisos import alcance_financiero_q, concesiones_financieras_de, hechos_en_alcance_financiero, tiene_concesion_financiera, tiene_accion_financiera, instituciones_admin_financiero, gastos_en_alcance_financiero
+from .permisos import alcance_financiero_q, concesiones_financieras_de, hechos_en_alcance_financiero, operativos_de_casos_en_alcance, tiene_concesion_financiera, tiene_accion_financiera, instituciones_admin_financiero, gastos_en_alcance_financiero
 from .auditoria import AuditaLecturaFinanciera
 from .filtros import filtrar_rangos
 from .calendario import gastos_de_control_mensual
@@ -47,13 +51,15 @@ from .serializers import (
     CorreccionSnapshotCosteoSerializer,
     DefinicionComponenteSerializer,
     GastoSerializer,
+    CostoConocidoSerializer,
+    FiltroCostoConocidoSerializer,
     HechoAtencionCosteableSerializer,
     PendienteValorComponenteSerializer,
     PrestacionSerializer,
     RechazoGastoSerializer,
     ValorComponenteSerializer,
 )
-from .reportes_costos import rango_mes_local
+from .reportes_costos import rango_mes_local, resumir_costo_conocido
 from .services import ConflictoClaveReintento, aprobar_gasto, corregir_snapshot_componentes, decidir_ajuste, rechazar_gasto, registrar_ajuste_costo, registrar_ajuste_gasto, registrar_gasto
 
 
@@ -986,6 +992,38 @@ class HechoAtencionCosteableViewSet(AuditaLecturaClinica, BaseModelViewSet):
                 raise ValidationError({"area_sin_asignar": "Usá true o false."})
             queryset = queryset.filter(area_origen_id__isnull=sin_area == "true")
         return super().filter_queryset(queryset)
+
+    @extend_schema(parameters=[FiltroCostoConocidoSerializer], responses=CostoConocidoSerializer)
+    @action(detail=False, methods=["get"], pagination_class=None, serializer_class=CostoConocidoSerializer)
+    def resumen(self, request):
+        """Costo conocido de un caso o de un paciente, en todos sus meses.
+
+        Suma exactamente las atenciones que este usuario puede abrir en el
+        listado. Un caso ajeno responde igual que uno inexistente.
+        """
+        entrada = FiltroCostoConocidoSerializer(data=request.query_params)
+        entrada.is_valid(raise_exception=True)
+        filtros = entrada.validated_data
+        operativos = operativos_de_casos_en_alcance(HechoCosteableOperativo.objects.all(), request.user)
+        if "institucion" in filtros:
+            operativos = operativos.filter(institucion_id=filtros["institucion"])
+        if "caso" in filtros:
+            operativos = operativos.filter(caso_id=filtros["caso"])
+            caso = Caso.objects.select_related("ciudadano").filter(pk=filtros["caso"]).first()
+            persona = caso and caso.ciudadano
+        else:
+            operativos = operativos.filter(caso__ciudadano_id=filtros["ciudadano"])
+            persona = Ciudadano.objects.filter(pk=filtros["ciudadano"]).first()
+        # `get_queryset` ya aplica caso, paciente e institución, además del alcance.
+        datos = resumir_costo_conocido(self.get_queryset(), operativos)
+        datos.update(caso=filtros.get("caso"), ciudadano=filtros.get("ciudadano"))
+        clave = "caso" if "caso" in filtros else "ciudadano"
+        # Sin nada visible no hubo lectura: no se anota en la historia de esa persona.
+        self._anotar(
+            AccesoClinico.Tipo.LISTADO, ciudadano=persona if datos["casos"] else None, detalle=f"resumen {clave}={filtros[clave]}",
+            resultados=datos["atenciones"] + sum(f["hechos"] for f in datos["operativos"]),
+        )
+        return Response(CostoConocidoSerializer(datos).data)
 
     @action(
         detail=True,
