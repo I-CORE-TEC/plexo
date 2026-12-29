@@ -320,10 +320,9 @@ def resumir_costos(hechos, institucion, periodo, area=None, operativos=None):
 
 
 ALCANCE_CASO = (
-    "Costos conocidos de las atenciones completadas y de los consumos registrados, de todos los meses y "
-    "según tus permisos: puede haber otros fuera de tu acceso. El directo, el compartido y el operativo se "
-    "leen por separado. El compartido explica gasto ya aprobado, no es un costo adicional. No es el costo "
-    "total del caso ni del paciente y no incluye cobros ni pagos."
+    "Reúne las atenciones completadas y los consumos registrados de todos los meses que tu acceso permite "
+    "ver; puede haber otros. Leé cada importe por separado: el gasto compartido ya forma parte de los gastos "
+    "aprobados y no es un costo adicional. No es el costo total del caso ni del paciente y no incluye cobros ni pagos."
 )
 
 

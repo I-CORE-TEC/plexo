@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
-import { importeARS } from "@/api/finanzas";
+import { cantidadDonaciones, importeARS, importeDonaciones } from "@/api/finanzas";
 import { fechaHora } from "@/lib/format";
 import { NOMBRE_SISTEMA } from "@/lib/marca";
 import { DESGLOSES_DINERO, gruposComparados, importeInforme } from "./reportes";
@@ -149,18 +149,17 @@ export async function descargarReportePdf(informe) {
   parrafo(`Área: ${informe.area}. Moneda: ARS, sin ajuste por inflación.`);
   parrafo("Consulta de registros vigentes, incluidos los meses anteriores; no es una versión histórica congelada ni un cierre contable. El PDF conserva los datos consultados en las fechas indicadas para cada fuente.");
   parrafo("Los filtros de cada tabla se identifican junto a ella y no alteran los gráficos ni los totales. Las tablas incluyen todas las filas filtradas, sin el límite de página de la pantalla.");
-  parrafo("Verde indica aumento y rojo disminución; no implican mejora o deterioro. Sin base comparable y sin registros no equivalen a cero. Gastos y dinero son magnitudes diferentes y no se suman.");
-  parrafo("El alcance se limita a las fuentes autorizadas; no representa el costo total del hospital.", { tamano: 8 });
+  parrafo("Verde indica aumento y rojo disminución; no implican mejora o deterioro. Sin base comparable y sin registros no equivalen a cero. Gastos y dinero son magnitudes diferentes y no se suman. El alcance se limita a las fuentes autorizadas; no representa el costo total del hospital.");
 
   if (informe.gastos) {
     const g = informe.gastos;
     titulo("Gastos · mes económico");
     resumen(g, [["aprobados", "Gastos aprobados"], ["pendientes_aprobacion", "Gastos por aprobar"], ["disponibilidad", "Disponibilidad (sin actividad)"]]);
     parrafo("Disponibilidad: parte del aprobado cuya área no tuvo atenciones en el mes. Ya está incluida en el aprobado y no es dinero en caja.", { tamano: 8 });
-    for (const fila of [g.actual, g.anterior]) {
-      parrafo(`${fila.periodo_economico.slice(0, 7)}: ${fila.mes_abierto ? "mes abierto" : "mes finalizado"}. ${!fila.controles ? "Sin controles configurados" : `${fila.controles_sin_completar} controles de carga pendientes de ${fila.controles}`}.`, { tamano: 8 });
-    }
-    parrafo(`Ajustes por aprobar: ${g.actual.ajustes_pendientes}. ${g.actual.actualizando ? "Distribución en actualización." : ""} El aprobado ya incluye lo distribuido.`, { tamano: 8 });
+    if (g.actual.donaciones) parrafo(`Donaciones (valor de referencia; no es gasto): ${[g.actual, g.anterior].map((fila) => `${fila.periodo_economico.slice(0, 7)}: ${importeDonaciones(fila.donaciones)} en ${cantidadDonaciones(fila.donaciones)}`).join(". ")}.`, { tamano: 8 });
+    // Notas agrupadas: el resumen debe entrar completo en la primera hoja.
+    parrafo(`${[g.actual, g.anterior].map((fila) =>
+      `${fila.periodo_economico.slice(0, 7)}: ${fila.mes_abierto ? "mes abierto" : "mes finalizado"}. ${!fila.controles ? "Sin controles configurados" : `${fila.controles_sin_completar} controles de carga pendientes de ${fila.controles}`}.`).join(" ")} Ajustes por aprobar: ${g.actual.ajustes_pendientes}. ${g.actual.actualizando ? "Distribución en actualización." : ""} El aprobado ya incluye lo distribuido.`, { tamano: 8 });
   } else {
     titulo("Gastos");
     parrafo("No incluidos en tu acceso. No se representan como cero.");
@@ -169,8 +168,7 @@ export async function descargarReportePdf(informe) {
     const d = informe.dinero;
     titulo("Pagos y cobros · fecha efectiva");
     resumen(d, [["cobros_netos", "Cobros netos"], ["pagos_netos", "Pagos netos"], ["diferencia", "Diferencia del período"]]);
-    parrafo(`Seleccionado: ${d.actual.fecha_desde} al ${d.actual.fecha_hasta}. Comparado: ${d.anterior.fecha_desde} al ${d.anterior.fecha_hasta}. ${d.actual.mes_abierto ? "Mes seleccionado abierto." : ""}`, { tamano: 8 });
-    parrafo(`${d.actual.por_aprobar.cantidad} movimientos por aprobar, excluidos de los netos. La diferencia es cobros menos pagos; no es saldo disponible ni rentabilidad.`, { tamano: 8 });
+    parrafo(`Seleccionado: ${d.actual.fecha_desde} al ${d.actual.fecha_hasta}. Comparado: ${d.anterior.fecha_desde} al ${d.anterior.fecha_hasta}. ${d.actual.mes_abierto ? "Mes seleccionado abierto. " : ""}${d.actual.por_aprobar.cantidad} movimientos por aprobar, excluidos de los netos. La diferencia es cobros menos pagos; no es saldo disponible ni rentabilidad.`, { tamano: 8 });
   } else {
     titulo("Pagos y cobros");
     parrafo("No incluidos en tu acceso. No se representan como cero.");

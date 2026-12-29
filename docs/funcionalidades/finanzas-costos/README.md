@@ -264,11 +264,12 @@ valor de referencia».
   (o institucional); verlas, **ver gastos**, con el mismo alcance por área.
 - **Dónde se ve**: tarjeta «Donaciones (valor de referencia)» en Resumen (total y
   cantidad del mes y filtro de área, con botón para registrar), y una línea aparte en
-  Reportes ejecutivos (mes actual y anterior). La API de resumen y de comparativa
+  Reportes ejecutivos y en su PDF (mes actual y anterior). **Ver detalle de donaciones** lista
+  donante, descripción, área y valor, y permite saber cuál no lo tiene. La API de resumen y de comparativa
   incluye `donaciones: {total, cantidad, sin_valor, moneda, nota}` por período; `total` es
   nulo si ninguna tiene valor conocido.
 - **Límites**: las tablas exportadas (CSV/PDF) listan gastos por área y concepto y no
-  incluyen donaciones; la donación es de un mes económico (día 1), sin ajustes.
+  incluyen donaciones (el PDF las informa en una línea aparte del resumen); la donación es de un mes económico (día 1), sin ajustes.
 
 Objetivo de volumen y latencia, confirmado por el titular: hasta 20.000 atenciones por mes,
 con respuesta del servidor en 5 segundos o menos. Medición en
@@ -462,7 +463,8 @@ con el mismo calendario y alcance de gastos; quien no tiene permiso de gastos re
 ### Costo de todo un caso o paciente (#39)
 
 En **Costos por atención**, filtrá un número de caso y elegí **Ver costo de todo el caso**, o
-abrí **Ver composición** y elegí el caso o el paciente. Reúne **todos los meses y áreas** de tu
+abrí **Ver composición** y elegí el caso o el paciente; **Volver a la atención** regresa a esa
+composición. El número debe ser entero y mayor que cero. Reúne **todos los meses y áreas** de tu
 acceso, no sólo el mes elegido.
 
 | Cifra | Qué suma |

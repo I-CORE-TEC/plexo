@@ -22,6 +22,7 @@ Supuestos (reversibles):
 - [x] T3 · S3 · inline · Risk: item 1 (migración)
 - [x] T4 · S4 · inline · Risk: item 2 (acceso a datos por paciente)
 - [x] T5 · verificación independiente, navegador, evidencia y PR · inline
+- [x] T6 · S1–S4 · recorrido funcional como usuario poco entrenado y correcciones · inline · Risk: none
 
 ## Log
 
@@ -34,3 +35,12 @@ Supuestos (reversibles):
 - Suite de contratos de interfaz: 46 fallas en esta rama, todas presentes también en `qa` sin este cambio. Las 4 pruebas nuevas pasan.
 - Reversión de la migración 0034: falla si ya hay donaciones sin valor; habría que valuarlas o quitarlas antes.
 - Segunda revisión del bloqueo: quedaba un camino, un consumo valuado con un componente sensible. Corregido con prueba que falló antes.
+- L4 (2026-12-29): `pegale una testeada funcional, como si fueses un usuario real y no tan capacitado. arregla los hallazgos y pushea al pr`
+- Recorrido en Orca con datos ficticios, tres cuentas (dirección, configuración y administrativa), escritorio y 390 px. Corregido:
+  - S3: guardar una donación no confirmaba nada y no se podía saber cuál quedó sin valor. Ahora avisa y hay un detalle a pedido.
+  - S3: el PDF omitía las donaciones que la pantalla sí informa.
+  - S2: la fila de disponibilidad desbordaba el resumen y el PDF dejaba una hoja con un solo renglón.
+  - PDF: descargar antes de que se dibujaran los gráficos fallaba y pedía recargar. Ahora espera.
+  - S1: buscar «electrica» no encontraba «Eléctrica». «1 registros» en singular.
+  - S4: un número de caso inválido ofrecía la consulta y devolvía un error técnico; un caso inexistente no sugería revisar el número; cerrar el costo del paciente perdía la atención de origen; el botón se recortaba en el teléfono; el texto de alcance usaba vocabulario interno.
+- Suite `finanzas-ui.spec.js`: 22 fallas con y sin estas correcciones, las mismas; las pruebas nuevas fallan antes y pasan después.

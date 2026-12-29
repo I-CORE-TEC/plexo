@@ -1990,3 +1990,116 @@ test("costo conocido de un caso o paciente se consulta a pedido y separa lo desc
   await expect(dialogo).toContainText("Actualizando reparto");
   expect(consultas).toEqual(["institucion=2&caso=21", "institucion=2&ciudadano=9"]);
 });
+
+test("registrar una donación lo confirma y el detalle dice cuál no tiene valor", async ({ page }) => {
+  const { db } = await escenario(page);
+  db.reporte = { ...db.reporte, donaciones: { total: "0.00", cantidad: 0, sin_valor: 0, moneda: "ARS", nota: "No es gasto" } };
+  const registradas = [];
+  await page.route("**/api/reportes-finanzas/donaciones/**", (route) => {
+    if (route.request().method() === "POST") {
+      registradas.push({ id: 1, area_nombre: null, descripcion: "Sillas de ruedas", ...route.request().postDataJSON() },
+        { id: 2, area_nombre: "Consultorios Escuela", donante: "Club ficticio", descripcion: "", valor_referencia: "5000.00" });
+      db.reporte = { ...db.reporte, donaciones: { total: "5000.00", cantidad: 2, sin_valor: 1, moneda: "ARS", nota: "No es gasto" } };
+      return route.fulfill({ status: 201, json: registradas[0] });
+    }
+    return route.fulfill({ json: { resultados: registradas } });
+  });
+  await page.goto("/finanzas?mes=2026-09");
+  const tarjeta = page.getByTestId("donaciones-resumen");
+  await expect(tarjeta.getByRole("button", { name: "Ver detalle de donaciones" })).toHaveCount(0);
+  await tarjeta.getByRole("button", { name: "Registrar donación" }).click();
+  await tarjeta.getByLabel("Donante").fill("Cooperadora ficticia");
+  await tarjeta.getByRole("checkbox", { name: "No se conoce el valor" }).check();
+  await tarjeta.getByRole("form").getByRole("button", { name: "Registrar donación" }).click();
+  await expect(page.getByText("Donación de Cooperadora ficticia registrada sin valor conocido.")).toBeVisible();
+  await tarjeta.getByRole("button", { name: "Ver detalle de donaciones" }).click();
+  const detalle = tarjeta.getByRole("list", { name: "Donaciones de 2026-09" });
+  await expect(detalle.getByRole("listitem").filter({ hasText: "Cooperadora ficticia" })).toContainText("Sin valor conocido");
+  await expect(detalle.getByRole("listitem").filter({ hasText: "Club ficticio" })).toContainText("ARS 5.000,00");
+});
+
+test("la búsqueda del desglose ignora tildes y espacios sobrantes", async ({ page }) => {
+  await escenarioEjecutivo(page);
+  await page.goto("/finanzas?tab=reportes&mes=2026-09");
+  await elegirOpcion(page.getByRole("combobox", { name: "Desglose de dinero" }), "contraparte");
+  const informe = page.getByRole("region", { name: "Informe de dinero" });
+  await page.getByRole("textbox", { name: "Buscar en desglose" }).fill(" electrica ");
+  await expect(informe.getByText("Cooperativa Eléctrica Ficticia", { exact: true })).toBeVisible();
+  await expect(informe.getByText("Insumos del Sur (ficticio)", { exact: true })).toHaveCount(0);
+  await expect(informe.getByRole("button", { name: "1 registro", exact: true })).toBeVisible();
+});
+
+test("el PDF informa las donaciones y su resumen no deja una hoja casi vacía", async ({ page }, testInfo) => {
+  await escenarioEjecutivo(page, { transformar: (datos, esDinero) => {
+    if (!esDinero) {
+      datos.actual.donaciones = { total: "180000.00", cantidad: 2, sin_valor: 1 };
+      datos.anterior.donaciones = { total: null, cantidad: 1, sin_valor: 1 };
+      datos.actual.ajustes_pendientes = 1;
+    }
+    // Largo real de las notas del servidor: con textos cortos el resumen siempre entra.
+    datos.alcance = esDinero
+      ? "Dinero aprobado por fecha efectiva y según tus permisos. Cobros y pagos netos de reintegros. La diferencia no es disponibilidad ni rentabilidad. Las prestaciones y los financiadores provienen de vínculos estructurados de las obligaciones."
+      : "Gastos registrados visibles, con ajustes aprobados, por mes económico. Valores nominales sin ajuste por inflación. Una baja no demuestra ahorro ni carga completa.";
+    return datos;
+  } });
+  await page.goto("/finanzas?tab=reportes&mes=2026-09");
+  const { contenido } = await descargarPdf(page, testInfo);
+  expect(contenido).toContain("ARS 180.000,00 en 2 donaciones");
+  expect(contenido).toContain("2026-08: Sin valor conocido");
+  // El primer gráfico abre la segunda hoja: el resumen entra completo en la primera.
+  const hojas = contenido.split("REPORTE EJECUTIVO");
+  expect(hojas[0]).toContain("movimientos por aprobar");
+  expect(hojas[0]).not.toContain("evoluci");
+});
+
+test("descargar el PDF antes de que se dibujen los gráficos espera en vez de fallar", async ({ page }, testInfo) => {
+  await escenarioEjecutivo(page);
+  await page.route("**/GraficoReportes.jsx*", async (route) => {
+    await new Promise((resolver) => setTimeout(resolver, 1500));
+    await route.continue();
+  });
+  await page.goto("/finanzas?tab=reportes&mes=2026-09");
+  const { pdf } = await descargarPdf(page, testInfo);
+  expect(pdf.match(/\/Subtype \/Image/g)?.length).toBeGreaterThanOrEqual(3);
+  await expect(page.getByRole("alert").filter({ hasText: "No se pudo generar el PDF" })).toHaveCount(0);
+});
+
+test("el costo de un caso no se ofrece con un número inválido y vuelve a la atención de origen", async ({ page }) => {
+  await escenario(page);
+  await page.route("**/api/hechos-costo/resumen/**", (route) => route.fulfill({ json: { caso: null, ciudadano: 9, casos: 0, atenciones: 0, atenciones_incompletas: 0,
+    primera_atencion: null, ultima_atencion: null, directo_conocido: null, ajustes_pendientes: 0, compartido_conocido: null, reparto_actualizando: false,
+    total_es_completo: false, moneda: "ARS", alcance: "", operativos: [] } }));
+  await page.goto("/finanzas?tab=costos&mes=2026-09");
+  const numero = page.getByLabel("Número de caso");
+  const ver = page.getByRole("button", { name: "Ver costo de todo el caso" });
+  for (const invalido of ["-5", "0", "1.5"]) {
+    await numero.fill(invalido);
+    await expect(page.getByText("Ingresá un número entero, mayor que cero.")).toBeVisible();
+    await expect(ver).toHaveCount(0);
+  }
+  await numero.fill("21");
+  await expect(page.getByText("Ingresá un número entero, mayor que cero.")).toHaveCount(0);
+  await ver.click();
+  await expect(page.getByRole("dialog")).toContainText("Revisá que el número sea correcto");
+  await page.getByRole("dialog").getByRole("button", { name: "Cerrar", exact: true }).last().click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Ver composición" }).click();
+  await page.getByRole("button", { name: "Ver costo de todo el paciente" }).click();
+  await page.getByRole("dialog", { name: "Costo conocido · Paciente #9" }).getByRole("button", { name: "Volver a la atención" }).click();
+  await expect(page.getByRole("dialog", { name: "Costo de atención · Caso #21" })).toBeVisible();
+});
+
+test("la acción de costo por caso no se recorta en un teléfono angosto", async ({ page }) => {
+  await escenario(page);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/finanzas?tab=costos&mes=2026-09");
+  await page.getByLabel("Número de caso").fill("21");
+  const ver = page.getByRole("button", { name: "Ver costo de todo el caso" });
+  await expect(ver).toBeVisible();
+  // El texto debe quedar dentro del borde del botón, también si ocupa dos renglones.
+  expect(await ver.evaluate((el) => {
+    const r = document.createRange(); r.selectNodeContents(el);
+    const texto = r.getBoundingClientRect(), caja = el.getBoundingClientRect();
+    return texto.top >= caja.top && texto.bottom <= caja.bottom;
+  })).toBe(true);
+});

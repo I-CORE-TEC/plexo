@@ -67,6 +67,7 @@ pantalla y en el PDF. `comparativa` agrega `contrapartes`; `agrupaciones` no cam
   comparten una. La referencia no separa filas: identifica la factura.
 - Sólo incluye pagos. En un cobro ese texto puede nombrar a un paciente y no identifica al
   pagador, que sigue saliendo del vínculo de cobertura.
+- La búsqueda del desglose ignora mayúsculas, tildes y espacios en los bordes.
 - `movimientos-dinero` acepta `reporte_contraparte`, limitado a cuentas por pagar.
 
 Los nombres de las dimensiones son etiquetas actuales del catálogo. Renombrar un
@@ -293,8 +294,8 @@ Decisión del titular (#39): «Categoría aparte con valor de referencia». Las 
 se registran en un modelo propio (`Donacion`) y los reportes las informan en una línea
 aparte, «Donaciones (valor de referencia)», con total, cantidad y cuántas no tienen valor
 conocido, por período. Nunca
-integran Gastos aprobados, Por aprobar, repartos ni costos, ni los PDF/CSV por área y
-concepto. `GET /api/reportes-finanzas/` y `/comparativa/` devuelven
+integran Gastos aprobados, Por aprobar, repartos ni costos, ni las tablas PDF/CSV por área y
+concepto. El PDF las informa en una línea aparte del resumen de gastos. `GET /api/reportes-finanzas/` y `/comparativa/` devuelven
 `donaciones: {total, cantidad, sin_valor, moneda, nota}` por período. Detalle en
 [README](README.md#donaciones-valor-de-referencia).
 

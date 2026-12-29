@@ -5,6 +5,7 @@ import { query } from "@/api/queries";
 import { cantidadDonaciones, importeARS, importeDonaciones } from "@/api/finanzas";
 import { Badge, Button, Card, Checkbox, Input, Select, Spinner } from "@/components/ui";
 import { EstadoError, EstadoVacio } from "@/components/ui/estados";
+import { useToast } from "@/components/ui/toast";
 import { fechaHora } from "@/lib/format";
 import TablaAgregadaFinanzas from "./TablaAgregadaFinanzas";
 import { AyudaFinanzas, PanelFlotante } from "./ControlesFinanzas";
@@ -240,6 +241,7 @@ function FormularioDonacion({ institucion, mes, area, onListo }) {
   const [datos, setDatos] = useState(vacio);
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const toast = useToast();
   const cambiar = (campo) => (e) => setDatos((previo) => ({ ...previo, [campo]: e.target.value }));
   const enviar = async (e) => {
     e.preventDefault();
@@ -247,6 +249,7 @@ function FormularioDonacion({ institucion, mes, area, onListo }) {
     const { sin_valor: sinValor, ...registro } = datos;
     try {
       await api.post("/reportes-finanzas/donaciones/", { ...registro, valor_referencia: sinValor ? null : registro.valor_referencia, institucion: institucion.id, periodo_economico: `${mes}-01`, area: area && area !== "null" ? Number(area) : null });
+      toast.ok(`Donación de ${registro.donante.trim()} registrada${sinValor ? " sin valor conocido" : ""}.`);
       setDatos(vacio); onListo();
     } catch (fallo) {
       setError(mensajeError(fallo, "No se pudo registrar la donación. Revisá los datos e intentá de nuevo."));
@@ -263,9 +266,25 @@ function FormularioDonacion({ institucion, mes, area, onListo }) {
   </form>;
 }
 
+// A pedido: el total no dice de quién es cada donación ni cuál no tiene valor.
+function DetalleDonaciones({ institucion, usuarioId, mes, area }) {
+  const filtros = parametros(institucion, mes, area);
+  const consulta = useQuery({ queryKey: ["finanzas", usuarioId, institucion.id, "donaciones", filtros],
+    queryFn: () => api.get(`/reportes-finanzas/donaciones/${query(filtros)}`), gcTime: 0 });
+  if (consulta.error) return <EstadoError error={consulta.error} titulo="No se pudo consultar el detalle de donaciones" onReintentar={consulta.refetch} />;
+  if (!consulta.data) return <Spinner label="Consultando donaciones…" />;
+  return <ul aria-label={`Donaciones de ${mes}`} className="mt-3 border-t border-division">
+    {consulta.data.resultados.map((d) => <li key={d.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-b border-division py-2 text-sm">
+      <div className="min-w-0 break-words"><strong>{d.donante}</strong>{d.descripcion && <span> · {d.descripcion}</span>}<p className="text-texto-debil">{d.area_nombre || "Sin área asignada"}</p></div>
+      <span className="tabular-nums">{d.valor_referencia == null ? "Sin valor conocido" : importeARS(d.valor_referencia)}</span>
+    </li>)}
+  </ul>;
+}
+
 function BloqueGastos({ institucion, usuarioId, mes, area, permisos, onGastos, onRepartos, onMensuales }) {
   const clienteConsultas = useQueryClient();
   const [registrando, setRegistrando] = useState(false);
+  const [verDonaciones, setVerDonaciones] = useState(false);
   const [representacion, setRepresentacion] = useState("listado");
   const [vista, setVista] = useState("gastos");
   const filtros = parametros(institucion, mes, area);
@@ -291,8 +310,10 @@ function BloqueGastos({ institucion, usuarioId, mes, area, permisos, onGastos, o
     {d.donaciones && <Card className="min-w-0 p-4" data-testid="donaciones-resumen">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm text-texto-debil">Donaciones (valor de referencia)</h3>
         {permisos?.permite?.("registrar_gastos", area && area !== "null" ? area : null) && <Button size="sm" variant="ghost" aria-expanded={registrando} onClick={() => setRegistrando((v) => !v)}>{registrando ? "Cerrar" : "Registrar donación"}</Button>}</div>
-      <p className="mt-2 break-all text-lg font-semibold tabular-nums">{importeDonaciones(d.donaciones)} <span className="text-sm font-normal text-texto-debil">· {cantidadDonaciones(d.donaciones)}</span></p>
+      <p className="mt-2 break-words text-lg font-semibold tabular-nums">{importeDonaciones(d.donaciones)} <span className="text-sm font-normal text-texto-debil">· {cantidadDonaciones(d.donaciones)}</span></p>
       <p className="text-sm text-texto-debil">No es gasto: no integra Gastos aprobados, Por aprobar, repartos ni costos.</p>
+      {d.donaciones.cantidad > 0 && <Button size="sm" variant="ghost" className="mt-1 -ml-3" aria-expanded={verDonaciones} onClick={() => setVerDonaciones((v) => !v)}>{verDonaciones ? "Ocultar detalle de donaciones" : "Ver detalle de donaciones"}</Button>}
+      {verDonaciones && d.donaciones.cantidad > 0 && <DetalleDonaciones institucion={institucion} usuarioId={usuarioId} mes={mes} area={area} />}
       {registrando && <FormularioDonacion institucion={institucion} mes={mes} area={area} onListo={() => { setRegistrando(false); clienteConsultas.invalidateQueries({ queryKey: ["finanzas", usuarioId, institucion.id] }); }} />}
     </Card>}
     <p className="text-sm text-texto-debil">Aprobado = distribuido + disponibilidad + sin distribuir. Disponibilidad es gasto aprobado cuya área no tuvo atenciones en el mes: no es un dato faltante ni un reparto pendiente.</p>
