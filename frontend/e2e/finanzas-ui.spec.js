@@ -465,7 +465,13 @@ async function escenario(page, { permisos = acciones, pendientes = false, conces
     if (req.method() !== "GET") {
       const body = req.postDataJSON(); escrituras.push({ path, body });
       const coleccion = { "/prestaciones-costo/": "prestaciones", "/componentes-costo/": "componentes", "/valores-componentes/": "valores" }[path];
-      if (coleccion) { data = { id: db[coleccion].length + 1, ...body }; db[coleccion].push(data); }
+      const catalogo = req.method() === "PATCH" && path.match(/^\/(prestaciones-costo|componentes-costo)\/(\d+)\/$/);
+      if (catalogo) {
+        const fila = db[catalogo[1] === "prestaciones-costo" ? "prestaciones" : "componentes"].find((f) => f.id === Number(catalogo[2]));
+        Object.assign(fila, body);
+        return route.fulfill({ status: 200, json: fila });
+      }
+      if (coleccion) { data = { id: (db[coleccion].at(-1)?.id || 0) + 1, ...body }; db[coleccion].push(data); }
       else if (path === "/concesiones-financieras/editar-membresia/") { db.concesiones = body.concesiones.map((c, n) => ({ ...c, membresia: 8, id: 20 + n })); data = { membresia: 8, activo: true, concesiones: db.concesiones, heredadas: [], otras_membresias: [], version_esperada: "b".repeat(64) }; }
       else if (path === "/expectativas-gasto/") data = { id: 2, ...body };
       else if (path === "/ajustes-costo/") data = { id: 90, estado: "pendiente_aprobacion", ...body };
@@ -1802,6 +1808,90 @@ test("la configuración lista los pendientes y Cargar valor selecciona el compon
   await seccion.getByRole("button", { name: "Cargar valor de Materiales" }).click();
   await expect(page.getByRole("button", { name: "Agregar intervalo de valor" })).toBeVisible();
   expect(peticiones.some((u) => u.pathname === "/api/componentes-costo/pendientes-valor/" && u.searchParams.get("institucion") === "2")).toBe(true);
+});
+
+test("baja y reactivación de atención y componente desde la configuración, sin borrar historial", async ({ page }, testInfo) => {
+  const { db, escrituras } = await escenario(page);
+  db.prestaciones.push({ ...consultaMedica }); db.componentes.push({ ...materiales });
+  await page.goto("/finanzas?mes=2026-09&tab=costos");
+  await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
+  await elegirOpcion(page.getByLabel("Atención configurada"), "4");
+  await page.getByRole("button", { name: /^Materiales/ }).click();
+  await page.getByRole("button", { name: "Dar de baja el componente", exact: true }).click();
+  await expect(page.getByText("Las atenciones nuevas de Consulta médica dejan de incluir este componente.", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("baja-componente-confirmacion.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Dar de baja", exact: true }).click();
+  await expect(page.getByText("Componente inactivo", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Agregar intervalo de valor" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("componente-inactivo.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Reactivar el componente", exact: true }).click();
+  await page.getByRole("button", { name: "Reactivar", exact: true }).click();
+  await expect(page.getByText("Componente inactivo", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Dar de baja la atención", exact: true }).click();
+  await page.getByRole("button", { name: "Dar de baja", exact: true }).click();
+  await expect(page.getByText("Inactiva: sólo historial", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Agregar componente", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Reactivar la atención", exact: true }).click();
+  await page.getByRole("button", { name: "Reactivar", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Agregar componente", exact: true })).toBeVisible();
+  expect(escrituras).toEqual([
+    { path: "/componentes-costo/1/", body: { activo: false } },
+    { path: "/componentes-costo/1/", body: { activo: true } },
+    { path: "/prestaciones-costo/4/", body: { activo: false } },
+    { path: "/prestaciones-costo/4/", body: { activo: true } },
+  ]);
+});
+
+test("no ofrece reactivar una atención cuyo nodo ya tiene otra configuración activa", async ({ page }) => {
+  const { db } = await escenario(page);
+  db.prestaciones.push({ ...consultaMedica }, { id: 5, institucion: 2, nodo: 44, codigo: "CONS-V", nombre: "Consulta anterior", activo: false });
+  await page.goto("/finanzas?mes=2026-09&tab=costos");
+  await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
+  await elegirOpcion(page.getByLabel("Atención configurada"), "5");
+  await expect(page.getByRole("button", { name: "Reactivar la atención", exact: true })).toBeDisabled();
+  await expect(page.getByText("Otra configuración activa ya usa esta atención del flujo", { exact: false })).toBeVisible();
+});
+
+test("corregir importe conserva la vigencia exacta, exige motivo y deja el anterior en el historial", async ({ page }, testInfo) => {
+  const { db, escrituras } = await escenario(page, { permisos: [...acciones, "corregir_costos"] });
+  db.prestaciones.push({ ...consultaMedica }); db.componentes.push({ ...materiales });
+  db.valores.push({ id: 11, componente: 1, importe: "1500.00", moneda: "ARS", vigente_desde: "2026-09-01T10:00:00Z", vigente_hasta: "2026-12-01T03:00:00Z", fuente: "" });
+  await page.goto("/finanzas?mes=2026-09&tab=costos");
+  await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
+  await elegirOpcion(page.getByLabel("Atención configurada"), "4");
+  await page.getByRole("button", { name: /^Materiales/ }).click();
+  await page.getByRole("button", { name: /^Corregir importe de ARS 1\.500,00/ }).click();
+  await expect(page.getByLabel("Importe corregido en ARS")).toHaveValue("1500.00");
+  await page.getByLabel("Motivo de la corrección").fill("Error de tipeo en la factura");
+  await page.getByRole("button", { name: "Guardar corrección", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("El importe corregido es igual al registrado");
+  await page.screenshot({ path: testInfo.outputPath("corregir-importe-formulario.png"), animations: "disabled" });
+  expect(escrituras).toEqual([]);
+  await page.getByLabel("Importe corregido en ARS").fill("1450,50");
+  await page.getByRole("button", { name: "Guardar corrección", exact: true }).click();
+  await expect(page.getByText("Motivo: Error de tipeo en la factura", { exact: true })).toBeVisible();
+  await expect(page.getByText("ARS 1.450,50", { exact: true })).toBeVisible();
+  await expect(page.getByText("Tiene sucesor; este registro se conserva", { exact: false })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("corregir-importe-historial.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("corregir-importe-historial-movil.png"), animations: "disabled" });
+  expect(escrituras).toEqual([{ path: "/valores-componentes/", body: {
+    componente: 1, importe: "1450.50", moneda: "ARS", vigente_desde: "2026-09-01T10:00:00Z", vigente_hasta: "2026-12-01T03:00:00Z",
+    fuente: "", reemplaza: 11, motivo_correccion: "Error de tipeo en la factura",
+  } }]);
+});
+
+test("sin permiso de corrección no ofrece corregir importes", async ({ page }) => {
+  const { db } = await escenario(page);
+  db.prestaciones.push({ ...consultaMedica }); db.componentes.push({ ...materiales });
+  db.valores.push({ id: 11, componente: 1, importe: "1500.00", vigente_desde: "2026-09-01T10:00:00Z", vigente_hasta: null });
+  await page.goto("/finanzas?mes=2026-09&tab=costos");
+  await page.getByRole("button", { name: "Configurar costos por atención", exact: true }).click();
+  await elegirOpcion(page.getByLabel("Atención configurada"), "4");
+  await page.getByRole("button", { name: /^Materiales/ }).click();
+  await expect(page.getByRole("button", { name: "Cambiar valor desde otra fecha" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Corregir importe/ })).toHaveCount(0);
 });
 
 test("la configuración sin pendientes no muestra la sección", async ({ page }) => {

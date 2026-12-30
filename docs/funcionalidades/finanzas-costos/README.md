@@ -418,6 +418,38 @@ inactiva: no admite nuevos componentes ni valores.») y la pantalla muestra
 Reactivarla vuelve a habilitarlos. Verificado con pruebas de API
 (`apps.finanzas.test_tramo1_validacion`) y de interfaz (`frontend/e2e/finanzas-ui.spec.js`).
 
+**Bajas, reactivaciones y corrección de importes desde la pantalla (30/12/2026, #9).**
+Antes sólo se podían hacer por API. Ahora la configuración de costos ofrece:
+
+| Acción | Dónde | Permiso | Qué envía |
+|---|---|---|---|
+| Dar de baja / Reactivar la atención | Encabezado «Componentes de …» | `configurar_componentes` | `PATCH /api/prestaciones-costo/<id>/` con `{activo}` |
+| Dar de baja / Reactivar el componente | Tarjeta «Valores y vigencias» | `configurar_componentes` (con alcance sensible si el componente lo es) | `PATCH /api/componentes-costo/<id>/` con `{activo}` |
+| Corregir importe | Cada valor sin sucesor | `corregir_costos` (con alcance sensible si corresponde) | `POST /api/valores-componentes/` con `reemplaza`, `motivo_correccion` y **la misma vigencia** del valor corregido |
+
+- Cada baja o reactivación pide confirmación y explica el efecto: afecta sólo a las
+  atenciones que se completen desde ahora; las ya registradas conservan sus componentes
+  e importes. Nada se borra.
+- Un componente inactivo muestra «Componente inactivo» y sigue admitiendo valores, para
+  completar atenciones anteriores que lo tenían y quedaron «Sin valor vigente».
+- «Reactivar la atención» queda deshabilitado, con una explicación, si otra
+  configuración activa ya usa el mismo nodo del flujo. Así se evita contar dos veces sus
+  componentes. **Límite:** la API no bloquea ese caso; la protección está sólo en la
+  pantalla.
+- «Corregir importe» reenvía sin cambios las fechas que devolvió el servidor, porque la
+  API sólo trata como corrección un valor con la vigencia idéntica. Exige motivo, rechaza
+  un importe igual al registrado y pide «Motivo del valor cero» si el importe es $0. El
+  valor anterior queda en el historial («Tiene sucesor; este registro se conserva»).
+  Las atenciones que se costeen desde ese momento usan el importe corregido. Las ya
+  costeadas conservan el suyo y se corrigen con «Registrar ajuste» en «Ver composición».
+- «Cambiar valor desde otra fecha» (sucesor con nueva vigencia) no cambia.
+
+Verificación: pruebas de interfaz con API simulada en `frontend/e2e/finanzas-ui.spec.js`
+(baja y reactivación de ambos, reactivación bloqueada, corrección con vigencia exacta y
+sin permiso). Las pruebas de backend existentes cubren las mismas operaciones
+(`test_configurador_da_de_baja_logica_prestacion_y_componente`,
+`test_corregir_un_valor_requiere_concesion_especifica` y `test_un_valor_solapado_exige_correccion_explicita`).
+
 **Valor cero con motivo, pendientes y ajustes desde la pantalla (02/12/2026, #10).**
 
 - **Valor cero.** Un valor de $0 exige un «Motivo del valor cero» (texto libre, hasta

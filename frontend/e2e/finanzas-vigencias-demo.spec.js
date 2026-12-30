@@ -107,7 +107,7 @@ test("cambiar un intervalo futuro sigue exigiendo inicio posterior y un fin vál
   await page.getByRole("button", { name: "Cambiar valor desde otra fecha" }).click();
   await page.getByLabel("Motivo del cambio").fill("Cambio programado");
   await page.getByRole("button", { name: "Guardar este paso", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText("El nuevo valor debe empezar después del anterior. Este formulario no corrige importes históricos.");
+  await expect(page.getByRole("alert")).toHaveText("El nuevo valor debe empezar después del anterior. Para corregir el importe de ese mismo intervalo se usa “Corregir importe”, que requiere permiso de corrección de costos.");
   await page.getByLabel("Vigente desde", { exact: false }).fill("2026-11-01T10:00");
   await page.getByLabel("Vigente hasta (opcional)", { exact: false }).fill("2026-11-01T09:00");
   await page.getByRole("button", { name: "Guardar este paso", exact: true }).click();
