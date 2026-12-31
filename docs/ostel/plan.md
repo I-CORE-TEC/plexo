@@ -107,7 +107,7 @@ El plan de días hábiles es la **referencia del programa**. Dentro de cada mód
 |---|---|---|
 | 1 · Padrón, Afiliaciones y Aportes | :material-circle:{ style="color: #4f46e5" } Aprobada (04/12/2026) | Plan de referencia (25 días). |
 | 2 · Mesa de Entradas | :material-circle:{ style="color: #f59e0b" } Parcial | Plan de referencia (25 días). Se estima en horas al validar la documentación. |
-| 3 · Auditoría Médica | :material-circle:{ style="color: #f59e0b" } Parcial | Plan de referencia (25 días). Se estima en horas al validar la documentación. |
+| 3 · Auditoría Médica | :material-circle:{ style="color: #f59e0b" } Documentada (v2) — validación pendiente | Plan de referencia (25 días). Se estima en horas al validar la documentación. |
 | 4 · Liquidaciones y Reintegros | :material-circle:{ style="color: #f59e0b" } Parcial | Plan de referencia (20 días). Se estima en horas al validar la documentación. |
 | 6 · Compras y Suministros | :material-circle:{ style="color: #f59e0b" } Documentada — validación pendiente | 15 días hábiles propuestos en el documento funcional. |
 | 5, 7, 8 y 9 | :material-circle:{ style="color: #dc2626" } Sin documentación | Preliminar (*). Se estima al recibir su documentación. |

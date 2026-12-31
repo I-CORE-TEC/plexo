@@ -5,7 +5,9 @@
 
 !!! warning "Estado de la documentación"
     - El documento funcional del **módulo 1** está **aprobado por OSTEL** (04/12/2026). Sigue faltando información de datos para la migración.
-    - Los módulos **2 a 4** tienen documentación **parcial**, con la validación de OSTEL pendiente.
+    - El **módulo 2** tiene su propuesta presentada, con la aprobación pendiente.
+    - El **módulo 3** tiene su documento funcional v2 publicado (16/12/2026), con la validación pendiente.
+    - El **módulo 4** tiene documentación **parcial**, con la validación de OSTEL pendiente.
     - El **módulo 6** tiene su documento funcional presentado (10/12/2026), con la validación pendiente.
     - Los módulos **5, 7, 8 y 9** todavía **no tienen documentación**: hasta recibirla no se pueden analizar, proponer ni estimar.
 
@@ -22,7 +24,7 @@
 |:-:|---|---|:-:|---|---|---|
 | 1 | :material-account-group-outline: **Padrón, Afiliaciones y Aportes** | :material-circle:{ style="color: #4f46e5" } Aprobado (04/12/2026) | 1 – 25 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am1-padron) | [Ver](pendientes.md#m1) |
 | 2 | :material-ticket-outline: **Mesa de Entradas** | :material-circle:{ style="color: #f59e0b" } Propuesta presentada — aprobación pendiente | 1 – 25 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am2-mesa-entradas) | [Ver](pendientes.md#m2) |
-| 3 | :material-stethoscope: **Auditoría Médica** | :material-circle:{ style="color: #f59e0b" } Parcial — validación pendiente | 16 – 40 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am3-autorizaciones) | [Ver](pendientes.md#m3) |
+| 3 | :material-stethoscope: **Auditoría Médica** | :material-circle:{ style="color: #f59e0b" } Documentado (v2) — validación pendiente | 16 – 40 | [Ver](propuestas/ostel-m3-auditoria-autorizaciones-v2.html) | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am3-autorizaciones) | [Ver](pendientes.md#m3) |
 | 4 | :material-cash-multiple: **Liquidaciones y Reintegros** | :material-circle:{ style="color: #f59e0b" } Parcial — validación pendiente | 31 – 50 | Pendiente de publicación | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am4-liquidaciones) | [Ver](pendientes.md#m4) |
 | 5 | :material-wheelchair-accessibility: **Integración / Discapacidad** | :material-circle:{ style="color: #dc2626" } Sin documentación | 41 – 60 (*) | Pendiente de OSTEL | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am5-discapacidad) | [Ver](pendientes.md#m5) |
 | 6 | :material-package-variant: **Compras y Suministros** | :material-circle:{ style="color: #f59e0b" } Documentado — validación pendiente | Etapa 1 (†) | [Ver](propuestas/ostel-m6-compras-recupero-v1.html) | [Ver](https://github.com/I-CORE-TEC/plexo/issues?q=label%3Am6-compras) | [Ver](pendientes.md#m6) |
@@ -66,7 +68,9 @@ flowchart LR
 
     **Estado:** documento funcional aprobado por OSTEL el 04/12/2026.
 
-    **Pendiente:** completar el diccionario de datos y las exportaciones para migrar (P-09 a P-14 y P-26 a P-29), y el fin de cobertura para los motivos 89 y 05 (P-30).
+    **Avance:** la importación se probó en un entorno aislado con el padrón de octubre de 2026: 5.746 de las 5.754 personas se importaron sin observaciones. Las 8 restantes requieren corrección (P-32). Queda por desarrollar la asignación de planes y grupos familiares para todo el padrón.
+
+    **Pendiente:** completar el diccionario de datos y las exportaciones para migrar (P-09 a P-14 y P-26 a P-29), el fin de cobertura para los motivos 89 y 05 (P-30) y las correcciones del padrón (P-32).
 
 === "2 · Mesa de Entradas"
 
@@ -77,7 +81,9 @@ flowchart LR
     - Trámites de afiliados y soporte de uso de PLEXO sobre el mismo motor, en bandejas separadas.
     - Cerrar un ticket no ejecuta operaciones: la decisión de fondo se toma en Auditoría Médica (autorizar) y en Liquidaciones (pagar).
 
-    **Pendiente:** aprobación de la propuesta de la ticketera (P-15), que se trata en la reunión del 11/12/2026.
+    **Avance:** circuito de tickets desarrollado y probado internamente: bandejas por área, toma, derivación y avisos al coordinador.
+
+    **Pendiente:** aprobación por email de la propuesta de la ticketera (P-15), tratada en la reunión del 11/12/2026.
 
 === "3 · Auditoría Médica"
 
@@ -88,7 +94,11 @@ flowchart LR
     - Validaciones de cobertura contra el padrón (módulo 1).
     - Las autorizaciones vinculadas a discapacidad se coordinan con el módulo 5.
 
-    **Pendiente:** validación de OSTEL.
+    **Estado:** documento funcional v2 publicado el 16/12/2026, con las respuestas de OSTEL recibidas ese día. [:octicons-arrow-right-16: Ver documento funcional](propuestas/ostel-m3-auditoria-autorizaciones-v2.html)
+
+    **Avance:** circuito principal desarrollado y probado internamente, desde el pedido hasta el comprobante o la nota de negativa. Quedan funciones por desarrollar.
+
+    **Pendiente:** validar las definiciones D1 a D12 y enviar la documentación que lista el documento (P-16).
 
 === "4 · Liquidaciones y Reintegros"
 
@@ -98,7 +108,9 @@ flowchart LR
     - Reintegros a afiliados con su documentación, aprobación y pase a pago.
     - El pase a pago y los registros contables se coordinan con el módulo 8.
 
-    **Pendiente:** validación de OSTEL.
+    **Avance:** versión de prueba del circuito de reintegros, probada internamente. La liquidación a prestadores está en análisis.
+
+    **Pendiente:** validación de OSTEL (P-17).
 
 === "6 · Compras y Suministros"
 
@@ -112,7 +124,9 @@ flowchart LR
 
     **Estado:** documento funcional v1 presentado el 10/12/2026. [:octicons-arrow-right-16: Ver documento funcional](propuestas/ostel-m6-compras-recupero-v1.html)
 
-    **Pendiente:** validar las definiciones D1 a D10 (P-31) y el listado de proveedores (P-21).
+    **Avance:** circuito desarrollado y probado internamente, desde el presupuesto hasta el recupero. Quedan correcciones pendientes.
+
+    **Pendiente:** validar las definiciones que siguen abiertas (P-31) y enviar el listado de proveedores (P-21). Las reglas acordadas en diciembre se incorporan en la próxima versión del documento.
 
 ---
 
