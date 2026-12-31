@@ -20,7 +20,7 @@ hide:
 
     :material-circle:{ .lg .middle style="color: #f59e0b" } **Etapa 1 — relevamiento y validación**
 
-    Kick off realizado el 24/11/2026. Documento funcional del Padrón aprobado; Mesa de Entradas y Compras y Suministros en validación.
+    Kick off realizado el 24/11/2026. Documento funcional del Padrón aprobado; Mesa de Entradas, Auditoría Médica y Compras y Suministros en validación. Recibido el padrón de octubre con el CUIL del titular: ya se probó su importación.
 
 -   :material-flag-checkered: **Próximo hito**
 
@@ -40,7 +40,7 @@ hide:
 
     ---
 
-    **11 de diciembre 2026**
+    **30 de diciembre 2026**
 
     Documentación viva — se actualiza al cierre de cada versión.
 
