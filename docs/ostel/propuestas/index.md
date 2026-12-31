@@ -44,7 +44,8 @@
 | Propuesta de implementación | 3 | 20/11/2026 | Presentada a OSTEL. En el kick off (24/11/2026) se acordó pasar Compras y Suministros a la Etapa 1; el plan ajustado está en preparación |
 | Documento funcional — Padrón, Afiliaciones y Aportes | 1 | 20/11/2026 | :material-circle:{ style="color: #4f46e5" } **Aprobado por OSTEL (04/12/2026)** — publicación en este sitio pendiente |
 | Documento funcional — Mesa de Entradas (ticketera) | 1 | 20/11/2026 | Presentado — reenviado por email el 01/12/2026; aprobación pendiente |
-| Documento funcional — Auditoría Médica | 1 | 20/11/2026 | Parcial — pendiente de validación de OSTEL |
+| Documento funcional — Auditoría Médica | 1 | 20/11/2026 | Reemplazado por la versión 2 |
+| [Documento funcional — Auditoría Médica y Autorizaciones](ostel-m3-auditoria-autorizaciones-v2.html) | 2 | 16/12/2026 | Publicado — pendiente de validación de OSTEL |
 | Documento funcional — Liquidaciones y Reintegros | 1 | 20/11/2026 | Parcial — pendiente de validación de OSTEL |
 | [Documento funcional — Compras de medicamentos, prótesis y órtesis, y Recupero SURGE](ostel-m6-compras-recupero-v1.html) | 1 | 10/12/2026 | Presentado — pendiente de validación de OSTEL |
 
